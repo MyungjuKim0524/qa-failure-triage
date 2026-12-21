@@ -1,0 +1,489 @@
+"""Scorer: stored predictions + frozen labels -> metrics (EVALUATION_PLAN §4).
+
+Determinism (AC-032): the result depends only on label content and prediction content, never
+on row order. Cases are visited in ``case_id`` order, every ratio is an integer division done
+once, and averages use ``math.fsum``. The stored result has no timestamp, so re-scoring the
+same inputs writes byte-identical JSON.
+
+Strictness (so a run cannot look better by omission): every condition must cover exactly the
+cases of the scored split in every repetition (``B0`` may cover a subset: the plan measures it
+on 6 stratified cases), predictions for cases outside the split are refused, and a field that
+is filled for some cases of a condition but not for all is an error.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+from collections import defaultdict
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict
+
+from qa_agent.domain.models import AnalysisOutcome, Category, Verdict
+from qa_agent.eval.dataset import Dataset, LabelRecord
+from qa_agent.eval.records import CONDITIONS, Prediction
+
+SCORER_VERSION = "1"
+RESULT_SCHEMA_VERSION = 1
+PARTIAL_OK = frozenset({"B0"})
+MACRO_CLASSES: tuple[Category, ...] = (
+    Category.PRODUCT_DEFECT,
+    Category.TEST_DEFECT,
+    Category.ENVIRONMENT,
+    Category.FLAKY,
+    Category.NOT_RUN,
+)
+_FILE_CATEGORIES = frozenset({Category.PRODUCT_DEFECT, Category.TEST_DEFECT})
+_RESPONSES = frozenset(
+    {
+        AnalysisOutcome.ACCEPTED,
+        AnalysisOutcome.REJECTED_UNGROUNDED,
+        AnalysisOutcome.PROVIDER_INVALID,
+    }
+)
+
+
+class ScoringError(Exception):
+    """The predictions cannot be scored against this dataset/split."""
+
+
+class ResultConflictError(Exception):
+    """A different result already exists at the target path."""
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+# ----------------------------------------------------------------------- result models
+class ClassMetrics(_Strict):
+    category: Category
+    support: int
+    predicted: int
+    true_positive: int
+    precision: float | None
+    recall: float | None
+    f1: float | None  # None = class absent from labels and predictions (left out of the macro)
+
+
+class Classification(_Strict):
+    n: int
+    accuracy: float
+    macro_f1: float | None
+    macro_classes: list[Category]
+    per_class: list[ClassMetrics]
+    abstained: int
+    abstain_rate: float
+    selective_accuracy: float | None  # accuracy over non-abstained cases
+
+
+class GroupMetrics(_Strict):
+    n: int
+    accuracy: float | None
+    macro_f1: float | None
+    false_pass: int | None
+
+
+class LatencyStats(_Strict):
+    n: int
+    p50_ms: int | None
+    p95_ms: int | None
+
+
+class RepeatMetrics(_Strict):
+    repeat: int
+    n: int
+    false_pass: int | None
+    false_pass_cases: list[str]
+    classification: Classification | None
+    hit_at_1: float | None
+    hit_at_3: float | None
+    hit_eligible: int
+    outcome_counts: dict[str, int]
+    evidence_valid_rate: float | None
+    llm_call_reduction: float | None
+    compression_ratio: float | None
+    latency: LatencyStats
+    tokens_estimated_total: int | None
+    groups: dict[str, GroupMetrics]
+
+
+class ConditionResult(_Strict):
+    condition: str
+    partial: bool
+    n_cases: int
+    repeats: list[int]
+    per_repeat: list[RepeatMetrics]
+    mean: dict[str, float | None]
+    consistency: float | None
+
+
+class CaseRow(_Strict):
+    case_id: str
+    condition: str
+    repeat: int
+    expected_category: Category
+    predicted_category: Category | None
+    correct: bool | None
+    expected_verdict: Verdict
+    reported_verdict: Verdict | None
+    false_pass: bool | None
+
+
+class ScoreResult(_Strict):
+    schema_version: Literal[1] = RESULT_SCHEMA_VERSION
+    scorer_version: str = SCORER_VERSION
+    split: str
+    labels_sha256: str
+    splits_sha256: str
+    predictions_sha256: str
+    n_cases: int
+    conditions: list[ConditionResult]
+    cases: list[CaseRow]
+
+
+# ------------------------------------------------------------------------------ helpers
+def _ratio(num: int, den: int) -> float | None:
+    return num / den if den else None
+
+
+def _percentile(values: Sequence[int], pct: int) -> int | None:
+    """Nearest-rank percentile (no interpolation, so no floating-point drift)."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    rank = max(1, -(-pct * len(ordered) // 100))  # ceil(pct/100 * n)
+    return ordered[rank - 1]
+
+
+def _mean(values: Sequence[float | None]) -> float | None:
+    if not values or any(v is None for v in values):
+        return None
+    return math.fsum(v for v in values if v is not None) / len(values)
+
+
+def _presence(rows: Sequence[Prediction], field: str, where: str) -> bool:
+    flags = [getattr(p, field) is not None for p in rows]
+    if all(flags):
+        return True
+    if not any(flags):
+        return False
+    raise ScoringError(f"{where}: '{field}' is set for some cases only")
+
+
+def _classification(pairs: Sequence[tuple[Category, Category]]) -> Classification:
+    n = len(pairs)
+    correct = sum(1 for t, p in pairs if t == p)
+    abstained = sum(1 for _, p in pairs if p is Category.TO_INVESTIGATE)
+    per_class: list[ClassMetrics] = []
+    f1_values: list[float] = []
+    macro_classes: list[Category] = []
+    for cls in MACRO_CLASSES:
+        support = sum(1 for t, _ in pairs if t == cls)
+        predicted = sum(1 for _, p in pairs if p == cls)
+        tp = sum(1 for t, p in pairs if t == cls and p == cls)
+        f1 = 2 * tp / (support + predicted) if support + predicted else None
+        per_class.append(
+            ClassMetrics(
+                category=cls,
+                support=support,
+                predicted=predicted,
+                true_positive=tp,
+                precision=_ratio(tp, predicted),
+                recall=_ratio(tp, support),
+                f1=f1,
+            )
+        )
+        if f1 is not None:
+            f1_values.append(f1)
+            macro_classes.append(cls)
+    return Classification(
+        n=n,
+        accuracy=correct / n,
+        macro_f1=math.fsum(f1_values) / len(f1_values) if f1_values else None,
+        macro_classes=macro_classes,
+        per_class=per_class,
+        abstained=abstained,
+        abstain_rate=abstained / n,
+        # labels are never TO_INVESTIGATE, so every correct case was answered
+        selective_accuracy=_ratio(correct, n - abstained),
+    )
+
+
+def _norm_path(path: str) -> str:
+    path = path.replace("\\", "/")
+    return path[2:] if path.startswith("./") else path
+
+
+def _hit(pred: Prediction, label: LabelRecord, k: int) -> bool:
+    gold = {_norm_path(f) for f in label.root_cause_files}
+    return any(_norm_path(f) in gold for f in (pred.suspected_files or [])[:k])
+
+
+# ------------------------------------------------------------------- one repeat of one condition
+def _repeat_metrics(
+    repeat: int, rows: list[Prediction], labels: dict[str, LabelRecord], where: str
+) -> RepeatMetrics:
+    rows = sorted(rows, key=lambda p: p.case_id)
+    by_case = {p.case_id: labels[p.case_id] for p in rows}
+    has_verdict = _presence(rows, "reported_verdict", where)
+    has_category = _presence(rows, "category", where)
+    has_files = _presence(rows, "suspected_files", where)
+    has_handled = _presence(rows, "handled_by", where)
+    has_sizes = _presence(rows, "raw_log_chars", where) and _presence(rows, "pack_chars", where)
+
+    false_pass_cases: list[str] = []
+    if has_verdict:
+        false_pass_cases = [
+            p.case_id
+            for p in rows
+            if by_case[p.case_id].expected_verdict is not Verdict.PASS
+            and p.reported_verdict is Verdict.PASS
+        ]
+
+    classification = None
+    if has_category:
+        classification = _classification(
+            [(by_case[p.case_id].category, p.category) for p in rows if p.category is not None]
+        )
+
+    hit1 = hit3 = None
+    eligible = 0
+    if has_files:
+        pool = [
+            p
+            for p in rows
+            if by_case[p.case_id].category in _FILE_CATEGORIES
+            and by_case[p.case_id].root_cause_files
+        ]
+        eligible = len(pool)
+        if pool:
+            hit1 = sum(_hit(p, by_case[p.case_id], 1) for p in pool) / eligible
+            hit3 = sum(_hit(p, by_case[p.case_id], 3) for p in pool) / eligible
+
+    outcome_counts: dict[str, int] = {}
+    for outcome in sorted({p.outcome for p in rows if p.outcome is not None}, key=str):
+        outcome_counts[str(outcome)] = sum(1 for p in rows if p.outcome == outcome)
+    responses = sum(1 for p in rows if p.outcome in _RESPONSES)
+    accepted = sum(1 for p in rows if p.outcome is AnalysisOutcome.ACCEPTED)
+
+    compression = None
+    if has_sizes:
+        pack_total = sum(p.pack_chars or 0 for p in rows)
+        compression = _ratio(sum(p.raw_log_chars or 0 for p in rows), pack_total)
+
+    latencies = [p.latency_ms for p in rows if p.latency_ms is not None]
+    tokens = [p.tokens_estimated for p in rows if p.tokens_estimated is not None]
+
+    return RepeatMetrics(
+        repeat=repeat,
+        n=len(rows),
+        false_pass=len(false_pass_cases) if has_verdict else None,
+        false_pass_cases=false_pass_cases,
+        classification=classification,
+        hit_at_1=hit1,
+        hit_at_3=hit3,
+        hit_eligible=eligible,
+        outcome_counts=outcome_counts,
+        evidence_valid_rate=_ratio(accepted, responses),
+        llm_call_reduction=(
+            _ratio(sum(1 for p in rows if p.handled_by == "RULE"), len(rows))
+            if has_handled
+            else None
+        ),
+        compression_ratio=compression,
+        latency=LatencyStats(
+            n=len(latencies), p50_ms=_percentile(latencies, 50), p95_ms=_percentile(latencies, 95)
+        ),
+        tokens_estimated_total=sum(tokens) if tokens else None,
+        groups=_groups(rows, by_case, has_category, has_verdict),
+    )
+
+
+def _groups(
+    rows: list[Prediction],
+    labels: dict[str, LabelRecord],
+    has_category: bool,
+    has_verdict: bool,
+) -> dict[str, GroupMetrics]:
+    keyers: list[tuple[str, Callable[[LabelRecord], str | None]]] = [
+        ("source", lambda r: r.source),
+        ("authored_by", lambda r: None if r.authored_by == "NA" else r.authored_by),
+    ]
+    members: dict[str, list[Prediction]] = defaultdict(list)
+    for p in rows:
+        for name, key in keyers:
+            value = key(labels[p.case_id])
+            if value is not None:
+                members[f"{name}={value}"].append(p)
+    result: dict[str, GroupMetrics] = {}
+    for key in sorted(members):
+        group = members[key]
+        cls = (
+            _classification([(labels[p.case_id].category, p.category) for p in group if p.category])
+            if has_category
+            else None
+        )
+        result[key] = GroupMetrics(
+            n=len(group),
+            accuracy=cls.accuracy if cls else None,
+            macro_f1=cls.macro_f1 if cls else None,
+            false_pass=sum(
+                1
+                for p in group
+                if labels[p.case_id].expected_verdict is not Verdict.PASS
+                and p.reported_verdict is Verdict.PASS
+            )
+            if has_verdict
+            else None,
+        )
+    return result
+
+
+# ---------------------------------------------------------------------------- whole score
+def score(
+    dataset: Dataset, predictions: Sequence[Prediction], *, split: str, predictions_sha256: str
+) -> ScoreResult:
+    """Score every condition found in ``predictions`` against one split."""
+    if not predictions:
+        raise ScoringError("no predictions")
+    cases = {r.case_id: r for r in dataset.cases(split)}
+    if not cases:
+        raise ScoringError(f"split {split!r} has no cases")
+
+    outside = sorted({p.case_id for p in predictions if p.case_id not in cases})
+    if outside:
+        raise ScoringError(
+            f"predictions for cases outside the {split!r} split (or unknown): {outside}"
+        )
+
+    grouped: dict[str, dict[int, dict[str, Prediction]]] = defaultdict(lambda: defaultdict(dict))
+    for p in predictions:
+        slot = grouped[p.condition][p.repeat]
+        if p.case_id in slot:
+            raise ScoringError(f"duplicate prediction: {p.condition} repeat {p.repeat} {p.case_id}")
+        slot[p.case_id] = p
+
+    conditions: list[ConditionResult] = []
+    rows_out: list[CaseRow] = []
+    for condition in CONDITIONS:
+        if condition not in grouped:
+            continue
+        by_repeat = grouped[condition]
+        repeats = sorted(by_repeat)
+        if repeats != list(range(1, len(repeats) + 1)):
+            raise ScoringError(f"{condition}: repeats must be numbered 1..N, got {repeats}")
+        partial = condition in PARTIAL_OK
+        per_repeat: list[RepeatMetrics] = []
+        for repeat in repeats:
+            slot = by_repeat[repeat]
+            missing = sorted(set(cases) - set(slot))
+            if missing and not partial:
+                raise ScoringError(f"{condition} repeat {repeat}: missing cases {missing}")
+            per_repeat.append(
+                _repeat_metrics(repeat, list(slot.values()), cases, f"{condition} repeat {repeat}")
+            )
+            for case_id in sorted(slot):
+                p, label = slot[case_id], cases[case_id]
+                rows_out.append(
+                    CaseRow(
+                        case_id=case_id,
+                        condition=condition,
+                        repeat=repeat,
+                        expected_category=label.category,
+                        predicted_category=p.category,
+                        correct=None if p.category is None else p.category == label.category,
+                        expected_verdict=label.expected_verdict,
+                        reported_verdict=p.reported_verdict,
+                        false_pass=(
+                            None
+                            if p.reported_verdict is None
+                            else label.expected_verdict is not Verdict.PASS
+                            and p.reported_verdict is Verdict.PASS
+                        ),
+                    )
+                )
+        conditions.append(
+            ConditionResult(
+                condition=condition,
+                partial=partial,
+                n_cases=len({c for slot in by_repeat.values() for c in slot}),
+                repeats=repeats,
+                per_repeat=per_repeat,
+                mean=_condition_mean(per_repeat),
+                consistency=_consistency(by_repeat),
+            )
+        )
+    return ScoreResult(
+        split=split,
+        labels_sha256=dataset.labels_sha256,
+        splits_sha256=dataset.splits_sha256,
+        predictions_sha256=predictions_sha256,
+        n_cases=len(cases),
+        conditions=conditions,
+        cases=rows_out,
+    )
+
+
+def _condition_mean(per_repeat: list[RepeatMetrics]) -> dict[str, float | None]:
+    def cls(get: Callable[[Classification], float | None]) -> list[float | None]:
+        return [get(r.classification) if r.classification else None for r in per_repeat]
+
+    return {
+        "accuracy": _mean(cls(lambda c: c.accuracy)),
+        "macro_f1": _mean(cls(lambda c: c.macro_f1)),
+        "abstain_rate": _mean(cls(lambda c: c.abstain_rate)),
+        "selective_accuracy": _mean(cls(lambda c: c.selective_accuracy)),
+        "false_pass": _mean(
+            [None if r.false_pass is None else float(r.false_pass) for r in per_repeat]
+        ),
+        "hit_at_1": _mean([r.hit_at_1 for r in per_repeat]),
+        "hit_at_3": _mean([r.hit_at_3 for r in per_repeat]),
+        "evidence_valid_rate": _mean([r.evidence_valid_rate for r in per_repeat]),
+    }
+
+
+def _consistency(by_repeat: dict[int, dict[str, Prediction]]) -> float | None:
+    """Share of cases whose category is identical in every repetition."""
+    if len(by_repeat) < 2:
+        return None
+    common = set.intersection(*(set(slot) for slot in by_repeat.values()))
+    if not common:
+        return None
+    same = 0
+    for case_id in common:
+        cats = {slot[case_id].category for slot in by_repeat.values()}
+        if None in cats:
+            return None
+        same += len(cats) == 1
+    return same / len(common)
+
+
+# ------------------------------------------------------------------------------ storage
+def render_result(result: ScoreResult) -> str:
+    return json.dumps(result.model_dump(mode="json"), indent=2, sort_keys=True) + "\n"
+
+
+def write_result(result: ScoreResult, path: Path, *, overwrite: bool = False) -> bool:
+    """Store the result. Returns False if an identical file already existed (no-op)."""
+    rendered = render_result(result)
+    if path.exists():
+        if path.read_text(encoding="utf-8") == rendered:
+            return False
+        if not overwrite:
+            raise ResultConflictError(
+                f"{path.name} exists with different content; a re-score must reproduce it"
+            )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(rendered, encoding="utf-8", newline="\n")
+    os.replace(tmp, path)
+    return True
+
+
+def read_result(path: Path) -> ScoreResult:
+    return ScoreResult.model_validate(json.loads(path.read_text(encoding="utf-8")))
