@@ -9,7 +9,7 @@
     "suspected_files only contains paths that appear verbatim in the pack",
     "confidence is LOW, MEDIUM or HIGH",
     "hypothesis is 1-600 chars, next_check is 1-300 chars",
-    "insufficient_evidence=true implies category=TO_INVESTIGATE"
+    "insufficient_evidence=true implies category=TO_INVESTIGATE and confidence=LOW"
   ],
   "packs": {
     "pack-01-product-defect.json": {
