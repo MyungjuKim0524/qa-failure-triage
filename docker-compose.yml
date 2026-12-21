@@ -1,0 +1,14 @@
+# Written in T-002; NOT started until T-301. Port 55441 avoids SUT's 55431/55432.
+# Data volume must live on D drive (bind mount) - confirm actual path in T-301.
+services:
+  postgres:
+    image: postgres:17
+    container_name: qa-agent-postgres
+    environment:
+      POSTGRES_USER: qa
+      POSTGRES_PASSWORD: qa_fake_password   # local-only dev value; override via env at T-301
+      POSTGRES_DB: qa_agent
+    ports:
+      - "127.0.0.1:55441:5432"
+    volumes:
+      - D:/dev-data/qa-agent-pg:/var/lib/postgresql/data

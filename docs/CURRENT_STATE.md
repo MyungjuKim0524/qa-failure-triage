@@ -1,6 +1,6 @@
 # 현재 상태
 
-상태: PLAN 완료 → BUILD 대기 | 버전: 0.1 | 담당/승인: 프로젝트 오너
+상태: BUILD 진행(T-002·T-003 작성 완료, 커밋 승인 대기) | 버전: 0.1 | 담당/승인: 프로젝트 오너
 
 ## 프로젝트 목적 / 대상 / 제약 / 비목표
 - **목적**: CI 테스트 증적을 보존하고 결정적으로 판정한다. 실패 원인 후보는 근거가 검증된 LLM 분석으로 제시하는 Evidence-driven QA Agent(`qa-failure-triage`)다. 1인 개발 공개 프로젝트다.
@@ -21,7 +21,7 @@
 | 요구사항 | `docs/planning/PRD.md` | v0.1 APPROVED |
 | **평가 계획** | `docs/planning/EVALUATION_PLAN.md` | v0.1 APPROVED (동결 전) |
 | 기술 설계 | `docs/engineering/ARCHITECTURE.md` | v0.1 APPROVED |
-| 기반 | `docs/engineering/FOUNDATION.md` | A 확인 / B 미실행 |
+| 기반 | `docs/engineering/FOUNDATION.md` | A 확인 / B 실행(T-002) |
 | 작업 | `docs/engineering/TASKS.md` | v0.1 계획 |
 | 결정 | `docs/records/DECISIONS.md` | DEC-001~013 |
 | 배포 | `docs/engineering/DEPLOYMENT.md` | 미작성(T-108에서 be-myagent 릴리즈 절차 작성) |
@@ -44,7 +44,9 @@
 ## 현재 Task / 상태 / 승인 범위
 - 설계 문서 일괄 승인(2026-12-21): 추천안 전체, slug `qa-failure-triage`
 - T-001 완료(2026-12-21): git init, `.gitignore`, README 골격, 공개 원격 생성, 커밋 대상 개인정보 검사 통과
-- 다음 Task: **T-002**(FOUNDATION B: 의존성 설치)
+- T-002 작업 완료(2026-12-21, 브랜치 `t-002-foundation`, **미커밋**): venv·의존성 고정·골격·ruff/pytest/CLI 통과. 증거는 FOUNDATION B·C
+- T-003 작성 완료(미커밋): `.github/workflows/ci.yml`. 완료 조건인 Actions 1회 성공은 push 승인 후 확인
+- 다음 행동: 사용자 검토 → 커밋·push 승인 → Actions 결과 확인 → T-003 종결 → T-101
 
 ## 완료 작업 요약 및 증거
 - 2026-12-21 SUT, CI, VibeCoding 표준, gstack, be-myagent 문서, AI-Secretary-Pro를 분석했다. 결론은 DECISIONS에 있다.
@@ -71,10 +73,10 @@
 - 읽을 문서: AGENTS.md, 이 문서, TASKS.md의 해당 행, PRD의 해당 AC, ARCHITECTURE의 해당 절
 
 ## 마지막 갱신 시점
-- 2026-12-21
+- 2026-12-21(T-002·T-003 작성 후)
 
 ## 기반 및 서비스 생명주기 상태
-- FOUNDATION A 확인, B 미실행
+- FOUNDATION A 확인, B 실행(2026-12-21)
 - be-myagent 릴리즈 없음(T-108)
 
 ## 보안 관련 차단 및 인계
@@ -83,4 +85,4 @@
 - 가드레일 Task(T-106, T-109, T-110)는 L3 독립 검수가 필수다.
 
 ## 선택 운영 상태
-- CI: 미구성(T-003). lab fork: 미생성(T-202).
+- CI: 워크플로 작성(T-003), Actions 실행 미확인. lab fork: 미생성(T-202).

@@ -1,5 +1,5 @@
 # 개발 기초 구축 및 재현 가능한 실행 환경
-상태: A 확인(2026-12-21) / B 미실행 | 승인: 프로젝트 오너 | 대상 환경: Windows 11 로컬 + GitHub Actions(ubuntu)
+상태: A 확인(2026-12-21) / B 실행(2026-12-21, T-002) / CI 작성(T-003, Actions 실행은 push 승인 후) | 승인: 프로젝트 오너 | 대상 환경: Windows 11 로컬 + GitHub Actions(ubuntu)
 
 ## A. 공통 기반 (단계 00)
 - **프로젝트**: 신규. 경로 `D:\QA_agent`. Windows 11 Home, 셸은 PowerShell 5.1과 Git Bash. AI 도구는 Claude Code(설계·검증·git), 그 밖의 에이전트는 사용자가 지정한다.
@@ -45,11 +45,28 @@
   - 표준 라이브러리로 대체: `tomllib`(설정), `argparse`(CLI)
   - 목록 밖의 추가는 별도 승인(SEC-006)
 - **환경변수 이름(값은 기록하지 않음)**: `QA_GITHUB_TOKEN`, `QA_BEMYAGENT_URL`, `QA_BEMYAGENT_API_KEY`, `QA_DATABASE_URL`(P3), `QA_DATA_DIR`
-- **명령, 포트, 최소 실행 경로**: 미정(T-002 실행 후 실제 결과로 기록). API는 127.0.0.1:8100 예정이고, PG는 SUT의 55431·55432와 겹치지 않게 55441 예정.
+- **고정된 버전(2026-12-21 실제 설치, `pyproject.toml`에 `==` 고정)**: pydantic 2.14.4, httpx 0.29.0, defusedxml 0.7.1, sqlalchemy 2.1.10, alembic 1.20.1, psycopg[binary] 3.3.10, fastapi 0.168.3, uvicorn 0.58.0, jinja2 3.1.6 / 개발: pytest 9.2.0, ruff 0.17.8. 전이 의존성은 pip가 함께 설치(예: starlette 1.11.2, opentelemetry-api 1.46.2). 전이 의존성은 고정하지 않았다(락 파일은 미도입).
+- **명령(PowerShell, 세션 환경변수는 매 세션 설정)**
+  ```powershell
+  New-Item -ItemType Directory -Force D:\dev-cache\pip, D:\dev-tmp
+  $env:PIP_CACHE_DIR='D:\dev-cache\pip'; $env:TMP='D:\dev-tmp'; $env:TEMP='D:\dev-tmp'
+  python -m venv D:\QA_agent\.venv
+  D:\QA_agent\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+  D:\QA_agent\.venv\Scripts\ruff.exe check .
+  D:\QA_agent\.venv\Scripts\pytest.exe --junitxml=reports/junit.xml
+  D:\QA_agent\.venv\Scripts\qa-agent.exe --help
+  ```
+- **포트**: API는 127.0.0.1:8100 예정(미기동). PG는 55441(`docker-compose.yml` 작성만, 기동은 T-301). 볼륨 경로 `D:/dev-data/qa-agent-pg`는 **임시 제안값**이며 T-301에서 실제 위치를 확인한다.
 
 ## C. 기반 완료 확인
 - A: 위 실측으로 확인했다(설치나 변경은 없음).
-- B: **미실행**(T-002)
+- B: **실행**(T-002, 2026-12-21). 실제 결과:
+  - `pip install`(승인 목록 11종 + 전이 의존성) 성공, `pip check`: No broken requirements found
+  - `ruff check .`: All checks passed
+  - `pytest --junitxml=reports/junit.xml`: 15 passed
+  - `qa-agent --help`: 사용법 출력, exit 0
+  - 저장 위치: venv·pip 캐시·임시 모두 D. 작업 후 C 여유 66.5GB(작업 전 67GB, Python 설치 자체는 기존 C 경로의 기존 설치)
+  - 미검증: GitHub Actions 실제 실행(T-003 완료 조건, push 승인 필요), 컨테이너 기동(T-301; `docker compose config -q`는 문법만 통과, rc=0), Linux에서의 설치
 - 관련 결정: DEC-001, DEC-008, DEC-009, DEC-012
 
 ## 보안 기반
