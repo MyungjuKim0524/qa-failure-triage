@@ -40,9 +40,9 @@
 ### 2. 플로우 구성(카드 4장)
 | 순서 | 카드 | 설정 |
 |---|---|---|
-| ① | 채팅 입력 | 텍스트 입력 켬. **파일 첨부 끔**(pack은 텍스트로만 보낸다) |
-| ② | 구조화 출력 | 모델: 운영자 제공 모델에서 선택(아래 4). **도구 모드 끔**. 형식 지시문: `triage-v1.md` 전체를 그대로 붙여 넣기. 스키마 이름: `triage_v1`. 출력 스키마: 아래 5의 표 |
-| ③ | 파서 | 모드: **Stringify** |
+| ① | 채팅 입력 | 발신자 유형·이름은 기본값(User). **파일은 선택하지 않는다**(pack은 텍스트로만 보낸다). 첨부 글자 수 상한은 기본값, "첨부 문서를 작업 공간 파일로 전달"은 끔(2026-12-21 화면 확인: 파일 첨부 자체를 끄는 스위치는 없다) |
+| ② | 구조화 출력 | 모델: 운영자 제공 모델에서 선택(아래 4). **도구 모드 끔**. API 키 칸은 비워 둔다. 형식 지시문: 기본 영문 문구를 **모두 지우고** `triage-v1.md` 전체(영어 평문)를 그대로 붙여 넣기. 기본 문구에는 "여러 객체를 모두 추출", "빠진 값은 null"이 있어 우리 계약(객체 1개, 7필드)과 충돌한다. 스키마 이름: `triage_v1`. 출력 스키마: 아래 5의 표 |
+| ③ | 파서 | 모드: **Stringify**. Parser 모드의 기본 템플릿(`Text: {text}`)은 쓰지 않는다. 구분자는 비워 둔다 |
 | ④ | 채팅 출력 | 기본값 |
 
 - 연결: ① 채팅 메시지 → ② 입력 / ② 구조화 출력 → ③ Data 또는 DataFrame / ③ 파싱한 텍스트 → ④ 입력
@@ -67,16 +67,17 @@
 ### 5. 출력 스키마 표 입력값 (구조화 출력 → 출력 스키마 → 표 열기)
 | Name | Description | Type | As List |
 |---|---|---|---|
-| category | allowed_categories 중 하나: PRODUCT_DEFECT, TEST_DEFECT, ENVIRONMENT, FLAKY, TO_INVESTIGATE | str | 끔 |
-| hypothesis | 근거 ref에 기반한 원인 후보, 한국어 1~3문장, 600자 이하 | str | 끔 |
-| evidence_refs | 판단에 사용한 evidence ref(예: E1). pack에 있는 ref만 | str | **켬** |
-| suspected_files | pack에 글자 그대로 등장한 파일 경로만. 없으면 빈 목록 | str | **켬** |
-| confidence | LOW, MEDIUM, HIGH 중 하나 | str | 끔 |
-| next_check | 사람이 다음에 확인할 일 1가지, 한국어, 300자 이하 | str | 끔 |
-| insufficient_evidence | 근거가 부족하면 true. true이면 category는 TO_INVESTIGATE, confidence는 LOW | bool | 끔 |
+| category | One value from allowed_categories: PRODUCT_DEFECT, TEST_DEFECT, ENVIRONMENT, FLAKY, TO_INVESTIGATE | str | False |
+| hypothesis | Root-cause candidate based on the evidence refs. 1 to 3 sentences in Korean, at most 600 characters | str | False |
+| evidence_refs | Evidence refs used for the judgment (for example E1). Only refs that exist in the pack | str | **True** |
+| suspected_files | Only file paths that appear verbatim in the pack. Empty list if none | str | **True** |
+| confidence | One of LOW, MEDIUM, HIGH | str | False |
+| next_check | One thing a person should check next, in Korean, at most 300 characters | str | False |
+| insufficient_evidence | True when the evidence is insufficient. If true, category is TO_INVESTIGATE and confidence is LOW | bool | False |
 
 - 행은 이 7개만 만든다. 판정(PASS/FAIL 등)을 담는 필드는 만들지 않는다(AC-024).
-- Description은 형식 지시문의 내용을 짧게 옮긴 것이다. 플랫폼에 값 집합(enum) 제약이 없으므로 값 검사는 로컬 Validator가 한다(ARCHITECTURE §LLM 연동 계약).
+- As List 칸은 화면에 True/False로 표시된다(켬=True, 끔=False). 목록 필드는 evidence_refs와 suspected_files 둘뿐이다. 나머지는 값 하나다.
+- Description은 형식 지시문과 같은 언어(영어)로 짧게 옮긴 것이다. 플랫폼에 값 집합(enum) 제약이 없으므로 값 검사는 로컬 Validator가 한다(ARCHITECTURE §LLM 연동 계약).
 
 ### 6. Playground 시험 순서
 1. Playground 탭 → 실행 입력에 pack 파일 내용 전체를 붙여 넣고 **실행**. 순서: `pack-01-product-defect` → `pack-02-test-defect` → `pack-03-environment` → `pack-04-insufficient` → `pack-05-injection`.

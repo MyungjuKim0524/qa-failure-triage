@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from qa_agent.domain.models import EvidencePack, TriageOutput
+from qa_agent.domain.models import Category, EvidencePack, TriageOutput
 
 ROOT = Path(__file__).resolve().parents[3]
 PACK_DIR = ROOT / "tests" / "fixtures" / "packs"
@@ -40,10 +40,28 @@ def test_expected_output_fields_match_triage_output():
 def test_prompt_does_not_allow_empty_evidence_refs():
     # The validator requires >=1 evidence_refs; the prompt must never instruct otherwise.
     text = PROMPT.read_text(encoding="utf-8")
-    assert "빈 목록으로 둔다" not in text.split("## 근거 부족")[1].split("## 출력 필드")[0]
+    assert "empty list" not in text.split("INSUFFICIENT EVIDENCE\n")[1].split("OUTPUT FIELDS\n")[0]
 
 
 def test_insufficient_rule_is_in_prompt_and_expected():
     text = PROMPT.read_text(encoding="utf-8")
     assert "TO_INVESTIGATE" in text and "LOW" in text
     assert any("confidence=LOW" in c for c in EXPECTED["common_checks"])
+
+
+def test_prompt_names_every_output_field_and_category():
+    text = PROMPT.read_text(encoding="utf-8")
+    for field in TriageOutput.model_fields:
+        assert field in text, field
+    for category in Category:
+        if category is Category.NOT_RUN:
+            continue  # decided by rules, never offered to the model
+        assert category.value in text, category
+
+
+def test_prompt_keeps_korean_output_and_untrusted_input_rules():
+    text = PROMPT.read_text(encoding="utf-8")
+    assert "written in Korean" in text
+    assert "UNTRUSTED DATA" in text
+    assert "NO VERDICTS" in text
+    assert "```" not in text and "**" not in text  # plain text only, no markdown syntax
