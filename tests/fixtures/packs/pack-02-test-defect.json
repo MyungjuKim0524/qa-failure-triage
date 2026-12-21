@@ -1,0 +1,42 @@
+{
+  "pack_version": "1",
+  "contract": "triage-v1",
+  "cluster": {
+    "test_key": "vitest::src/components/__tests__/MessageComposer.test.tsx::MessageComposer::shows send button",
+    "tool": "vitest",
+    "occurrences": 1
+  },
+  "deterministic_facts": {
+    "check_status": "FAIL",
+    "attempts": [{"n": 1, "status": "FAILED"}],
+    "base_status": "PASSED",
+    "changed_files_count": 2
+  },
+  "evidence": [
+    {
+      "ref": "E1",
+      "kind": "failure_message",
+      "source": "junit:vitest.xml#MessageComposer > shows send button",
+      "text": "TestingLibraryElementError: Unable to find an accessible element with the role \"button\" and name \"보내기\""
+    },
+    {
+      "ref": "E2",
+      "kind": "diff_hunk",
+      "source": "git:3f9a1c2..8b7d4e0:frontend/src/components/SendButton.tsx",
+      "text": "@@ -6,7 +6,7 @@ export function SendButton({ onClick, disabled }: Props) {\n   return (\n     <button type=\"button\" onClick={onClick} disabled={disabled}>\n-      보내기\n+      발송\n     </button>\n   );"
+    },
+    {
+      "ref": "E3",
+      "kind": "diff_hunk",
+      "source": "git:3f9a1c2..8b7d4e0:frontend/src/components/__tests__/SendButton.test.tsx",
+      "text": "@@ -9,7 +9,7 @@ describe('SendButton', () => {\n   it('renders label', () => {\n     render(<SendButton onClick={noop} />);\n-    expect(screen.getByRole('button', { name: '보내기' })).toBeInTheDocument();\n+    expect(screen.getByRole('button', { name: '발송' })).toBeInTheDocument();\n   });"
+    },
+    {
+      "ref": "E4",
+      "kind": "test_source",
+      "source": "git:8b7d4e0:frontend/src/components/__tests__/MessageComposer.test.tsx#L20-L28",
+      "text": "it('shows send button', () => {\n  render(<MessageComposer />);\n  expect(screen.getByRole('button', { name: '보내기' })).toBeInTheDocument();\n});"
+    }
+  ],
+  "allowed_categories": ["PRODUCT_DEFECT", "TEST_DEFECT", "ENVIRONMENT", "FLAKY", "TO_INVESTIGATE"]
+}

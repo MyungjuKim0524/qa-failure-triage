@@ -1,0 +1,42 @@
+{
+  "pack_version": "1",
+  "contract": "triage-v1",
+  "cluster": {
+    "test_key": "pytest::tests/unit/test_template_render.py::TestRenderTemplate::test_replaces_all_placeholders",
+    "tool": "pytest",
+    "occurrences": 1
+  },
+  "deterministic_facts": {
+    "check_status": "FAIL",
+    "attempts": [{"n": 1, "status": "FAILED"}],
+    "base_status": "PASSED",
+    "changed_files_count": 2
+  },
+  "evidence": [
+    {
+      "ref": "E1",
+      "kind": "failure_message",
+      "source": "junit:pytest-backend.xml#TestRenderTemplate::test_replaces_all_placeholders",
+      "text": "AssertionError: assert '안녕하세요 TEST_USER_01님, {course} 수업이 내일입니다.' == '안녕하세요 TEST_USER_01님, MATH-101 수업이 내일입니다.'"
+    },
+    {
+      "ref": "E2",
+      "kind": "stack_excerpt",
+      "source": "junit:pytest-backend.xml#TestRenderTemplate::test_replaces_all_placeholders",
+      "text": "tests/unit/test_template_render.py:24: in test_replaces_all_placeholders\n    assert render_template(tpl, values) == expected\nE   AssertionError"
+    },
+    {
+      "ref": "E3",
+      "kind": "diff_hunk",
+      "source": "git:3f9a1c2..8b7d4e0:backend/app/services/template_render.py",
+      "text": "@@ -10,9 +10,9 @@ def render_template(template: str, values: dict[str, str]) -> str:\n-    for key, value in values.items():\n-        template = template.replace('{' + key + '}', value)\n-    return template\n+    for key, value in values.items():\n+        template = template.replace('{' + key + '}', value, 1)\n+        break\n+    return template"
+    },
+    {
+      "ref": "E4",
+      "kind": "test_source",
+      "source": "git:8b7d4e0:tests/unit/test_template_render.py#L15-L25",
+      "text": "def test_replaces_all_placeholders(self):\n    tpl = '안녕하세요 {name}님, {course} 수업이 내일입니다.'\n    values = {'name': 'TEST_USER_01', 'course': 'MATH-101'}\n    expected = '안녕하세요 TEST_USER_01님, MATH-101 수업이 내일입니다.'\n    assert render_template(tpl, values) == expected"
+    }
+  ],
+  "allowed_categories": ["PRODUCT_DEFECT", "TEST_DEFECT", "ENVIRONMENT", "FLAKY", "TO_INVESTIGATE"]
+}
