@@ -34,7 +34,7 @@
 | 역할 | 구현 | LLM 사용 |
 |---|---|---|
 | Planner | (P1) 변경 파일 기반 영향 분석 규칙 | 아니오 |
-| Executor | GitHub Actions 그대로 (P1: 승인 기반 `workflow_dispatch`) | 아니오 |
+| Executor | GitHub Actions 그대로 (P1: 승인 기반 `workflow_dispatch`, T-405: 실패 시 분석 워크플로 자동 실행) | 아니오 |
 | Observer | Collector + RawStore + Parsers | 아니오 |
 | Evaluator | Judge + Classifier(규칙) → 미분류 클러스터만 LLM | **일부** |
 | Verifier | (P1) 재실행 결과로 flaky·재현 확인 | 아니오 |
