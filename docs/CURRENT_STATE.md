@@ -1,6 +1,6 @@
 # 현재 상태
 
-상태: BUILD 진행(P0·G0 완료, 다음: 줄기 A·B·C 시작, T-108 릴리즈 v0.1·스파이크) | 버전: 0.2 | 담당/승인: 프로젝트 오너
+상태: BUILD 진행(P0·G0 완료, 줄기 A·B·C 첫 Task 병합. 다음: A T-102, B T-109a, C T-207a, T-108 릴리즈 v0.1·스파이크) | 버전: 0.2 | 담당/승인: 프로젝트 오너
 
 ## 프로젝트 목적 / 대상 / 제약 / 비목표
 - **목적**: CI 테스트 증적을 보존하고 결정적으로 판정한다. 실패 원인 후보는 근거가 검증된 LLM 분석으로 제시하는 Evidence-driven QA Agent(`qa-failure-triage`)다. 1인 개발 공개 프로젝트다.
@@ -23,9 +23,9 @@
 | 기술 설계 | `docs/engineering/ARCHITECTURE.md` | v0.1 APPROVED |
 | 기반 | `docs/engineering/FOUNDATION.md` | A 확인 / B 실행(T-002) / B-2 병렬 작업 공간 절차 추가 |
 | 작업 | `docs/engineering/TASKS.md` | **v0.2** 병렬 실행 묶음 추가 |
-| 결정 | `docs/records/DECISIONS.md` | DEC-001~014 (DEC-014 병렬 실행) |
-| 배포 | `docs/engineering/DEPLOYMENT.md` | 미작성(T-108에서 be-myagent 릴리즈 절차 작성) |
-| 검증 기록 | `docs/records/VERIFICATION.md` | 미작성(첫 기록은 T-108) |
+| 결정 | `docs/records/DECISIONS.md` | DEC-001~021 (DEC-020 SafeXml 상한, DEC-021 입력 가드레일 해석) |
+| 배포 | `docs/engineering/DEPLOYMENT.md` | 작성됨(T-108 진행 중, 1~6단계 결과 반영) |
+| 검증 기록 | `docs/records/VERIFICATION.md` | v0.1 REV-001~003(줄기 첫 Task 독립 검수), 병렬 실행 지표 |
 
 ## 기준 커밋 / 브랜치 / 실행 환경
 - 저장소: https://github.com/MyungjuKim0524/qa-failure-triage (공개, `main`). 기준 커밋은 첫 커밋(설계 문서)이다.
@@ -50,7 +50,8 @@
 - **병렬 실행 방식 승인(2026-12-21)**: 투입 시간을 늘리는 대신 병렬화(DEC-014). 목표일 MVP 12/29, LLM 평가 12/26, 한계일 1/2·12/31(측정 전 가정이며 보장 아님).
 - **범위 동결(사용자 확인 2026-12-21)**: MVP(12/29, AC-001~044·048~050)까지 범위를 늘리지 않는다. 새 아이디어는 `docs/engineering/TASKS.md` 백로그에만 기록한다.
 - G0 완료: T-101(PR #2)과 T-108a(PR #3) 병합. 시작 프롬프트는 `docs/engineering/STREAM_PROMPTS.md`.
-- 다음 행동: 사용자가 줄기 A·B·C worktree를 만들어 시작한다(B와 A 우선). T-108 7~12단계(릴리즈 v0.1, 키, 배포, 스파이크, 배포 중지)는 다음 작업일 하루에 몰아서 진행한다. Docker Desktop은 12/24 전에 켠다.
+- **줄기 첫 Task 병합(2026-12-21)**: T-103(PR #14), T-201(PR #15), T-106(PR #16, L3 독립 검수 3회 후 PASS). `main` 60a8865에서 ruff 통과, pytest 363 passed, push CI 성공. 기록은 VERIFICATION REV-001~003. 후속 수정 FU-001~004는 TASKS §병합 후 후속 수정.
+- 다음 행동: 줄기 A는 T-102, 줄기 B는 FU-001 처리 후 T-109a(전송은 `guarded_send`로만), 줄기 C는 FU-002·FU-003 처리 후 T-207a. T-108 7~12단계(릴리즈 v0.1, 키, 배포, 스파이크, 배포 중지)는 다음 작업일 하루에 몰아서 진행한다. Docker Desktop은 12/24 전에 켠다.
 
 ## 완료 작업 요약 및 증거
 - 2026-12-21 SUT, CI, VibeCoding 표준, gstack, be-myagent 문서, AI-Secretary-Pro를 분석했다. 결론은 DECISIONS에 있다.
@@ -82,7 +83,7 @@
 - 읽을 문서: AGENTS.md, 이 문서, TASKS.md의 해당 행과 §병렬 실행 묶음, FOUNDATION B-2(작업 공간), PRD의 해당 AC, ARCHITECTURE의 해당 절
 
 ## 마지막 갱신 시점
-- 2026-12-21(T-405 반영)
+- 2026-12-21(줄기 A·B·C 첫 Task 병합 반영)
 
 ## 기반 및 서비스 생명주기 상태
 - FOUNDATION A 확인, B 실행(2026-12-21)
