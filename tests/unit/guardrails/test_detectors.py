@@ -166,6 +166,13 @@ ADVERSARIAL = {
     "unterminated-quotes": 'password="' * 1300,
     "escaped-quote-run": 'password=\\"' + "\\\\" * 6000,
     "authorization-repeated": "Authorization: " * 800,
+    "authorization-key-run-no-colon": "x_authorization\"" * 750,
+    "authorization-bracket-run": "headers[Authorization]" * 550,
+    "authorization-assign-run": "A=authorization=" * 750,
+    "users-path-no-delimiter": "C:\\Users\\" + "word " * 2400,
+    "users-path-repeated": "C:\\Users\\a b " * 750,
+    "phone-prefix-run": "tel" * 4000,
+    "hex-digit-run": "ab0212345678" * 1000,
 }
 
 

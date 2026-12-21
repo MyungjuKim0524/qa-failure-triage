@@ -130,10 +130,18 @@ _API_TOKEN = re.compile(
     + r"|glpat-[A-Za-z0-9_-]{20,})"  # GitLab
 )
 
-# Authorization / Proxy-Authorization header: the whole value up to the end of the
-# line, whatever the scheme (Bearer, Basic, token, Digest with quoted parameters).
+# Any key whose name contains "authorization" (Authorization, Proxy-Authorization,
+# HTTP_AUTHORIZATION, X-Authorization, headers[Authorization], headers["Authorization"],
+# {'Authorization': ...}): the whole value up to the end of the line, whatever the
+# scheme (Bearer, Basic, token, Digest with quoted parameters). Ambiguity rule: mask
+# more, so the value is never cut at a quote or comma. Like _SECRET_KV, the key is one
+# whole token that starts at a token boundary and is matched possessively (linear time);
+# a lookahead confined to that token requires the keyword in it.
+_AUTH_KEY_CHARS = r"[A-Za-z0-9_.\[\"'-]"
 _AUTH_HEADER = re.compile(
-    r"(?<![A-Za-z0-9_])(?i:(?:proxy-)?authorization)(?:\\?[\"'])?[ \t]*+[:=][ \t]*+"
+    r"(?<!" + _AUTH_KEY_CHARS + r")(?=" + _AUTH_KEY_CHARS + r"*?(?i:authorization))"
+    + _AUTH_KEY_CHARS + r"++"
+    r"[\]\"'\\]*+[ \t]*+[:=][ \t]*+"
     r"([^\r\n]++)"
 )
 
@@ -159,12 +167,14 @@ _EMAIL = re.compile(
 # C:\Users\<name>, C:/Users/<name>, JSON-escaped C:\\Users\\<name>, c$\Users (UNC),
 # /mnt/c/Users/<name> (WSL), /c/Users/<name> (Git Bash). The name may contain spaces:
 # it runs to the next path separator, quote, other delimiter, line end or text end
-# (at most 64 characters; beyond that only the first word is taken).
+# (at most 64 characters). When no delimiter is found within that range the end of the
+# name is unknown, so the first three words are masked (ambiguous -> mask more; names
+# have at most three parts in practice).
 _WINDOWS_USER_PATH = re.compile(
     r"(?i:(?<![A-Za-z0-9])[a-z][:$]|/mnt/[a-z]|(?<![A-Za-z0-9./_-])/[a-z])"
     r"(?:\\+|/)(?i:users)(?:\\+|/)"
     r"([^\\/\r\n\t\"'<>|:*?\[\];,=]{1,64}?(?=[\\/\r\n\t\"'<>|:*?\[\];,=]|$)"
-    r"|[^\\/\s\"'<>|:*?\[\];,=]+)"
+    r"|[^\\/\s\"'<>|:*?\[\];,=]++(?:[ ]++[^\\/\s\"'<>|:*?\[\];,=]++){0,2})"
 )
 
 # Korean resident registration number format: YYMMDD-GNNNNNN (hyphen optional).
@@ -173,10 +183,17 @@ _RRN = re.compile(
     r"[ ]?[-]?[ ]?[1-8][0-9]{6}(?![0-9])"
 )
 
-# Only digits/'.'/'+' block the start, so "tel010-..." and "번호0200000000" are found.
+# A national number does not start right after an ASCII letter or digit, '.' or '+'
+# (so hex hashes such as "deadbeef0212345678ab" are left alone), unless the letters
+# are a phone-like prefix ("tel010-...", "FAX0200000000"). Non-ASCII text before the
+# number ("번호0200000000") is fine. Ambiguous prefixes are masked.
+_PHONE_START = (
+    r"(?:(?<![A-Za-z0-9.+])|(?<=[Tt][Ee][Ll])|(?<=[Pp][Hh][Oo][Nn][Ee])"
+    r"|(?<=[Mm][Oo][Bb][Ii][Ll][Ee])|(?<=[Cc][Ee][Ll][Ll])|(?<=[Ff][Aa][Xx])|(?<=[Hh][Pp]))"
+)
 _PHONE = re.compile(
-    r"(?<![0-9.+])01[016789][-. ]?[0-9]{3,4}[-. ]?[0-9]{4}(?![0-9])"  # KR mobile
-    r"|(?<![0-9.+])0(?:2|[3-6][1-5]|70|50[0-9]?)[-. )]?[0-9]{3,4}[-. ]?[0-9]{4}(?![0-9])"
+    _PHONE_START + r"01[016789][-. ]?[0-9]{3,4}[-. ]?[0-9]{4}(?![0-9])"  # KR mobile
+    r"|" + _PHONE_START + r"0(?:2|[3-6][1-5]|70|50[0-9]?)[-. )]?[0-9]{3,4}[-. ]?[0-9]{4}(?![0-9])"
     r"|\+[0-9]{1,3}[-. ]?\(?[0-9]{1,4}\)?(?:[-. ]?[0-9]{2,4}){2,3}(?![0-9])"  # international
     r"|\([0-9]{2,4}\)[ ]?[0-9]{3,4}[-. ][0-9]{4}(?![0-9])"  # (area) local
 )
@@ -200,7 +217,7 @@ _SECRET_KEY_WORDS = (
 _SECRET_KV = re.compile(
     r"(?<![A-Za-z0-9_.-])(?=[A-Za-z0-9_.-]*?(?i:" + _SECRET_KEY_WORDS + r"))"
     r"[A-Za-z0-9_.-]++"
-    r"(?:\\?[\"'])?\s*+[:=]\s*+"
+    r"(?:\\?[\"'])?\]?\s*+[:=]\s*+"
     r"(?:\"((?:\\.|[^\"\\\r\n])*+)\"?"  # "double quoted"
     r"|'((?:\\.|[^'\\\r\n])*+)'?"  # 'single quoted'
     # \"JSON-escaped quotes\": tokens are an escaped original escape (\\ + X),
