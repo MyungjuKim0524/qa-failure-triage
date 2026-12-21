@@ -240,7 +240,7 @@ class Collector:
         listed: list[_ApiArtifact] = [
             _ApiArtifact.model_validate(a) for a in self._client.list_artifacts(owner, repo, run_id)
         ]
-        names = [a.name for a in listed]
+        names = [a.name.lower() for a in listed]  # case-insensitive: same dir on Windows (FU-003)
         if len(names) != len(set(names)):
             raise CollectError("duplicate artifact names in run")
         result: list[IndexArtifact] = []
