@@ -80,7 +80,7 @@ tests/         unit/, golden/, fixtures/(백업에서 잘라낸 최소 파일)
 | DB | PostgreSQL 17 (Docker, D 드라이브 볼륨) + SQLAlchemy 2 + Alembic + psycopg 3 | 유니크 제약으로 멱등 적재, JSONB, SUT와 같은 스택 | SQLite: MVP는 가능하나 SUT 경험을 살리기 어렵고 동시 접근에 약함 (DEC-008) |
 | API·화면 | FastAPI + Jinja2 서버 렌더 | OpenAPI 자동 생성, 화면 3개에 SPA 불필요 (DEC-009) | React: P1 |
 | 테스트·품질 | pytest, ruff | SUT와 같음 | — |
-| LLM | be-myagent 릴리즈 + 직접 만든 `LLMProvider` | 프로젝트 제약. 단일 구조화 호출이라 프레임워크 불필요 (DEC-002, DEC-005) | LangChain·LangGraph: 기각 |
+| LLM | be-myagent 릴리즈 + 직접 만든 `LLMProvider`(구현: BeMyAgent, Fake(테스트), Replay(녹화 응답 재생, 네트워크 없음, DEC-018)) | 프로젝트 제약. 단일 구조화 호출이라 프레임워크 불필요 (DEC-002, DEC-005) | LangChain·LangGraph: 기각 |
 
 정확한 버전 고정은 FOUNDATION B(T-002)에서 실제 설치 결과로 기록한다.
 

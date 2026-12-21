@@ -1,8 +1,9 @@
 # 로드맵 및 작업 명세
 
-상태: APPROVED (계획) | 버전: 0.3 | 담당: 프로젝트 오너 / 승인: 프로젝트 오너 (병렬 실행 방식 승인 2026-12-21)
+상태: APPROVED (계획) | 버전: 0.4 | 담당: 프로젝트 오너 / 승인: 프로젝트 오너 (병렬 실행 방식 승인 2026-12-21)
 > 날짜는 **하루 약 12시간 투입** 기준 **목표**이며 보장이 아니다. 작업 하나는 1~2시간, 검증까지 포함한다. 모드는 기본 BUILD, 모델 등급은 Task별로 표시한다. 일정에 포함되지 않은 가정: 사용자의 승인·직접 작업(be-myagent, 라벨링)이 지연 없이 이루어짐, be-myagent 릴리즈 검수 약 30분, 세션 제한이 문서대로 동작.
 > v0.2 변경: 병렬 실행(DEC-014) 도입. 실제 의존 관계를 재분석해 직렬이던 선행 관계를 정정하고, T-108a·T-109a/b·T-207a/b를 분리했다.
+> v0.4 변경: 검토에서 나온 보완 3건 반영. 평가의 독립 설계분(DEC-016, T-202), 자체 CI 품질 게이트(DEC-017, 선택 T-404a), 녹화 응답 재생(DEC-018, T-109b·T-402). MVP 100% 정의에 AC-048·049 추가.
 > v0.3 변경: MVP 이후 선택 작업 T-405(CI 연동, DEC-015) 추가. MVP 100% 정의와 임계 경로는 바뀌지 않는다.
 
 ## Phase / 목표 / 의존성 / 종료 게이트
@@ -16,7 +17,7 @@
 | P4 화면과 마무리 | 12/27~12/29 | 시연 가능한 공개 프로젝트 | 3화면, README, 보안 점검, **독립 검수** |
 | P5 (P1 기능, 선택) | MVP 이후 | **T-405 CI 연동(F-108, 첫 번째 선택 작업)**, F-101 주장 vs 증적 대조 등 | 별도 승인 |
 
-- **MVP 100% 정의**: P0 기능 F-001~F-012 전체 구현, PRD 완료 조건 AC-001~044 전부 PASS(사유가 있는 N/A 제외), 평가 결과 기록, L3 독립 검수 PASS. 이 밖의 기능은 MVP 이후다.
+- **MVP 100% 정의**: P0 기능 F-001~F-012 전체 구현, PRD 완료 조건 AC-001~044와 AC-048·049 전부 PASS(사유가 있는 N/A 제외), 평가 결과 기록, L3 독립 검수 PASS. 이 밖의 기능은 MVP 이후다.
 - **목표일**: MVP 12/29, LLM 평가 12/26. **한계일**(이후는 범위 축소 논의): MVP 1/2, LLM 평가 12/31(무료 기간).
 - **임계 경로**: G0 → 줄기 A(T-103→102→104→105→107→111→112) → P1 독립 검수 → T-207b → T-208 → T-209 → T-403. 다른 줄기는 이 경로를 기다리게 하지 않도록 설계했다.
 
@@ -47,7 +48,7 @@
 | T-107 | A | PackBuilder: 허용 필드, ref 부여, 크기 상한. 변경 diff·테스트 소스는 `DiffSource` 프로토콜로 받고(테스트는 가짜 구현), 실제 GitHub 구현은 T-201 | AC-019, AC-020 | T-105, T-106 | L2 | 실제 실패 5건 pack 생성(T-201 이후 실제 diff), 상한 준수 |
 | T-108 ✋ | U | **be-myagent**(사용자 직접): Agent `qa-failure-triage` 생성, T-108a의 프롬프트로 플로우 구성(도구 카드 없음), Playground 시험 → 릴리즈 v0.1 → 배포 → **스파이크 측정**(응답 경로, 세션 동작, 200 안내문, 지연, 모델) → 배포 중지. 측정은 합성 샘플만 사용 | AC-042, DEC-005 | T-108a | L2 | 측정 결과를 M에게 전달 → VERIFICATION 기록, 키는 환경변수로만 |
 | T-109a | B | LLMProvider 프로토콜, FakeProvider, BeMyAgentProvider(문서화된 요청·응답 형태, MockTransport), 호출 제한·백오프·감사 로그, **HTTP 200 안내문을 실패로 처리** | AC-021, AC-022, AC-025, AC-039, AC-040 | T-101 | **L3** | MockTransport 테스트 통과 |
-| T-109b | B | 스파이크 결과 반영(응답 경로, `session_id` 사용 여부) + 실제 호출 1회(합성 샘플) | AC-025 | T-108, T-109a | L2 | 실제 응답이 Validator를 통과하는 기록 |
+| T-109b | B | 스파이크 결과 반영(응답 경로, `session_id` 사용 여부) + 실제 호출 1회(합성 샘플) + **ReplayProvider**(녹화 응답 재생, 네트워크 없음, 미등록 pack은 명시적 오류)와 `examples/replay/` 녹화본(T-108 스파이크의 **합성 pack 응답 중 Validator 통과분**, 모델명·릴리즈·기록 시각 포함) | AC-025, AC-048 | T-108, T-109a | L2 | 실제 응답이 Validator를 통과하는 기록, 재생 테스트 통과(네트워크 차단 상태) |
 | T-110 | B | **출력 가드레일**: Validator(JSON, 스키마, 근거 실존, 값 집합, 개인정보 재검사), 판정 불변 속성 테스트, 인젝션 테스트 | AC-023, AC-024, AC-036, AC-041 | T-106, T-109a | **L3** | 속성 테스트 통과 |
 | T-111 | A | Markdown 리포트(섹션 순서, "후보" 표기, ref 링크). LLM 분석은 계약 모델과 FakeProvider 결과로 시험 | AC-026 | T-105, T-101 | L1 | 골든 리포트 일치 |
 | T-112 | A | CLI `qa-agent analyze --run-dir`, 실제 실패 5건 끝까지 실행(실제 LLM 호출은 T-108·T-109b 이후) + **P1 독립 검수(새 세션, 가드레일 중심)** | AC-027 | T-107, T-110, T-111, T-201 | **L3** | 리포트 5건, 검수 기록 |
@@ -56,7 +57,7 @@
 | ID | 줄기 | 목표 | REQ·AC | 선행 | L | 완료 조건 |
 |---|---|---|---|---|---|---|
 | T-201 | C | Collector + RawStore(GitHub REST: runs, attempts, jobs, artifacts, logs), 매니페스트, `verify-archive`, 백업 가져오기, **DiffSource·소스 조회 GitHub 구현**(읽기 전용) | AC-001~004 | T-101 | L2 | 백업과 같은 sha256으로 재수집 |
-| T-202 ✋ | C+U | lab fork 생성(승인), Actions 활성화, **주입 카탈로그**(`docs/planning/INJECTION_CATALOG.md`) 확정 | DEC-010 | – | L2 | 카탈로그 27건, 해시 |
+| T-202 ✋ | C+U | lab fork 생성(승인), Actions 활성화, **주입 카탈로그**(`docs/planning/INJECTION_CATALOG.md`) 확정. **27건 중 9건은 다른 계열 에이전트가 독립 설계**(설계 요청서 `eval/injection_brief.md`에 fork 코드·분류별 할당량·카탈로그 형식만 담고 분석기 정보는 제외, 사용자가 해당 에이전트 세션을 실행해 결과를 전달, 실현 가능성만 검토, `authored_by` 기록) | DEC-010, DEC-016 | – | L2 | 카탈로그 27건(독립 9건, 할당량 충족), 설계 요청 원문, 해시 |
 | T-203 | C | 주입 배치 1: NOT_RUN·ENVIRONMENT (fork 브랜치, CI 실행, 수집) | – | T-202, T-201 | L1 | run 수집 완료 |
 | T-204 | C | 주입 배치 2: PRODUCT·TEST | – | T-202, T-201 | L1 | 〃 |
 | T-205 | C | 주입 배치 3: FLAKY (반복 실행) | – | T-202, T-201 | L1 | 〃 |
@@ -79,8 +80,9 @@
 | ID | 줄기 | 목표 | REQ·AC | 선행 | L | 완료 조건 |
 |---|---|---|---|---|---|---|
 | T-401 | D | 웹 3화면(Jinja2) + 상태 처리 | AC-030 | T-304 | L1 | 스크린샷 3장 |
-| T-402 | M | README(문제, 구조, 가드레일, 결과표, 실행 방법), 다이어그램, 데모 스크립트, gstack 비교 커밋 고정 | – | T-209, T-401 | L1 | 외부 독자 기준 검토 |
+| T-402 | M | README(문제, 구조, 가드레일, 결과표, 실행 방법), 다이어그램, **be-myagent 없이 재생 모드로 돌아가는 데모 스크립트**(README에 녹화 응답이며 실시간 호출이 아님을 명시, 라이브 실행 방법은 별도 안내), gstack 비교 커밋 고정 | AC-048 | T-209, T-401, T-109b | L1 | 외부 독자 기준 검토, 키 없이 데모 재현 확인 |
 | T-403 | M+R | 결과 문서 확정 + **독립 검수(새 세션)** | AC-033 | T-209 | L3 | 검수 PASS |
+| T-404a ✋ | M | **자체 CI 품질 게이트**: `scripts/scan_repo.py`(PRIV-001 패턴 중 이메일(예약 도메인 제외)·토큰 형식·Windows 사용자 경로·전화번호 스캔, 허용 목록은 가드레일 합성 fixture 경로뿐), `pip-audit` 단계(**새 dev 의존성 도입은 사용자 승인**, `pyproject.toml`은 M만 수정), Actions를 커밋 SHA로 고정. **게이트 자체 검증**: 의도적 위반 브랜치(가짜 토큰, 취약 버전)에서 CI가 실패함을 확인하고 run 링크를 기록(병합하지 않음). 금지어 스캔은 목록을 저장소에 둘 수 없어 계속 로컬 절차로 한다 | AC-047, AC-044 | T-003 (언제든, 권장: MVP 이전) | L2 | 위반 브랜치 CI 실패 run, 정상 변경 통과 run, 스캐너 단위 테스트 |
 | T-404 | M+R | 보안 점검(QUICK_START §3), 공개 전 비밀 스캔, 의존성 검사 | AC-043, AC-044 | T-403 | L3 | 차단 0건 |
 
 ### P5 MVP 이후 선택 작업 (MVP 100%에 포함되지 않음, 시작 전 별도 승인)
@@ -101,12 +103,13 @@
 | **G0-1** | – | T-101 | Sonnet · BUILD | `src/qa_agent/domain/**`, `src/qa_agent/cli.py`, `tests/unit/domain/**` | 지금 |
 | **G0-2** | – | T-108a | **Opus** · BUILD | `src/qa_agent/llm/flow/**`, `tests/fixtures/packs/**`, `docs/engineering/DEPLOYMENT.md` | 지금(G0-1과 동시) |
 | **A** 본 흐름 | A | T-103→T-102→T-104→T-105→T-107→T-111→T-112 | Sonnet · BUILD (T-112 검수는 Opus 새 세션) | `src/qa_agent/{parsers,rules,evidence,report}/**`, `tests/unit/{parsers,rules,evidence,report}/**`, `tests/fixtures/junit/**`, `config/policy*.toml` | G0 병합 후 |
-| **B** 가드레일 | B | T-106→T-109a→T-110→T-109b | **Opus** · BUILD | `src/qa_agent/{guardrails,llm}/**`(단 `llm/flow/**`는 G0-2 병합 후 인수), `tests/unit/{guardrails,llm}/**`, `tests/fixtures/guardrails/**`, `config/sanitizer.toml` | G0 병합 후 |
+| **B** 가드레일 | B | T-106→T-109a→T-110→T-109b | **Opus** · BUILD | `src/qa_agent/{guardrails,llm}/**`, `examples/replay/**`(단 `llm/flow/**`는 G0-2 병합 후 인수), `tests/unit/{guardrails,llm}/**`, `tests/fixtures/guardrails/**`, `config/sanitizer.toml` | G0 병합 후 |
 | **C** 평가 준비 | C | T-201→T-207a→T-202(✋)→T-203~205 | Sonnet · BUILD | `src/qa_agent/{collect,eval}/**`, `eval/**`(라벨·카탈로그 산출물), `tests/unit/{collect,eval}/**`, `docs/planning/INJECTION_CATALOG.md` | G0 병합 후 |
 | **E** 평가 실행 | E | T-207b→T-208(✋)→T-209 | **Opus** · BUILD (새 세션) | `src/qa_agent/eval/**`(줄기 C의 T-207a 병합 후 인수), `tests/unit/eval/**`, 실험 출력은 `data/**`(Git 제외) | **T-112 병합·독립 검수 PASS 후** |
 | **D** 영속화·화면 | D | T-301(✋)→T-302→T-303→T-304→T-305→T-401 | Sonnet · BUILD | `src/qa_agent/{store,api,web}/**`, `alembic/**`, `docs/api/**`, `tests/unit/{store,api,web}/**` | **줄기 B의 L3 독립 검수 PASS 후**, Docker 기동 후 |
 | **U** 사용자 | U | T-108(be-myagent), T-206(라벨), T-202 승인, 승인 처리 | – | be-myagent 콘솔, lab fork | G0-2 병합 후 T-108 |
 | **P5** CI 연동 | T-405(✋) | T-405 | Opus 또는 Sonnet · BUILD (새 세션, MVP 이후) | `examples/ci/**`, `tests/unit/ci/**`, 승인된 lab fork의 `.github/workflows/qa-triage.yml` | **MVP 완료와 사용자 별도 승인 후** |
+| **M2** 품질 게이트 | T-404a(✋) | T-404a | Sonnet · BUILD (새 세션, 의존성 승인 후) | `.github/workflows/ci.yml`, `scripts/**`, `tests/unit/scripts/**`(`pyproject.toml`은 M만) | 사용자 승인 후 언제든 |
 | **M** Main | – | 병합, 문서(TASKS·CURRENT_STATE·DECISIONS·VERIFICATION), 통합 검증 | 이 세션 | `docs/**` | 상시 |
 | **R** 검수 | – | P1(T-112), 줄기 B, T-209, T-403, T-404 | **Opus** · REVIEW(새 세션, 읽기 전용) | 승인된 검수 기록만 | 해당 Task 종료 시 |
 
