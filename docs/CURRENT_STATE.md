@@ -1,6 +1,6 @@
 # 현재 상태
 
-상태: BUILD 진행(T-002·T-003 작성 완료, 커밋 승인 대기) | 버전: 0.1 | 담당/승인: 프로젝트 오너
+상태: BUILD 진행(P0 완료: T-001~T-003 DONE, 다음 T-101) | 버전: 0.1 | 담당/승인: 프로젝트 오너
 
 ## 프로젝트 목적 / 대상 / 제약 / 비목표
 - **목적**: CI 테스트 증적을 보존하고 결정적으로 판정한다. 실패 원인 후보는 근거가 검증된 LLM 분석으로 제시하는 Evidence-driven QA Agent(`qa-failure-triage`)다. 1인 개발 공개 프로젝트다.
@@ -44,9 +44,10 @@
 ## 현재 Task / 상태 / 승인 범위
 - 설계 문서 일괄 승인(2026-12-21): 추천안 전체, slug `qa-failure-triage`
 - T-001 완료(2026-12-21): git init, `.gitignore`, README 골격, 공개 원격 생성, 커밋 대상 개인정보 검사 통과
-- T-002 작업 완료(2026-12-21, 브랜치 `t-002-foundation`, **미커밋**): venv·의존성 고정·골격·ruff/pytest/CLI 통과. 증거는 FOUNDATION B·C
-- T-003 작성 완료(미커밋): `.github/workflows/ci.yml`. 완료 조건인 Actions 1회 성공은 push 승인 후 확인
-- 다음 행동: 사용자 검토 → 커밋·push 승인 → Actions 결과 확인 → T-003 종결 → T-101
+- T-002 DONE(2026-12-21, 커밋 3cc9d0a): venv·의존성 고정·골격·ruff/pytest/CLI 통과. 증거는 FOUNDATION B·C
+- T-003 DONE(2026-12-21): Actions run 50744444569 success(26초), JUnit artifact `junit` 존재(보존 만료 2027-01-20). 사용자 확인 완료
+- `t-002-foundation`을 main에 병합(승인됨)
+- 다음 행동: 새 세션에서 T-101
 
 ## 완료 작업 요약 및 증거
 - 2026-12-21 SUT, CI, VibeCoding 표준, gstack, be-myagent 문서, AI-Secretary-Pro를 분석했다. 결론은 DECISIONS에 있다.
@@ -85,4 +86,4 @@
 - 가드레일 Task(T-106, T-109, T-110)는 L3 독립 검수가 필수다.
 
 ## 선택 운영 상태
-- CI: 워크플로 작성(T-003), Actions 실행 미확인. lab fork: 미생성(T-202).
+- CI: 구성·성공 확인(T-003). lab fork: 미생성(T-202).

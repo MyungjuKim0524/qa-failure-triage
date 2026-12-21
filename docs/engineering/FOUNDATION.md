@@ -1,5 +1,5 @@
 # 개발 기초 구축 및 재현 가능한 실행 환경
-상태: A 확인(2026-12-21) / B 실행(2026-12-21, T-002) / CI 작성(T-003, Actions 실행은 push 승인 후) | 승인: 프로젝트 오너 | 대상 환경: Windows 11 로컬 + GitHub Actions(ubuntu)
+상태: A 확인(2026-12-21) / B 실행(2026-12-21, T-002) / CI 성공(T-003, run 50744444569) | 승인: 프로젝트 오너 | 대상 환경: Windows 11 로컬 + GitHub Actions(ubuntu)
 
 ## A. 공통 기반 (단계 00)
 - **프로젝트**: 신규. 경로 `D:\QA_agent`. Windows 11 Home, 셸은 PowerShell 5.1과 Git Bash. AI 도구는 Claude Code(설계·검증·git), 그 밖의 에이전트는 사용자가 지정한다.
@@ -66,7 +66,8 @@
   - `pytest --junitxml=reports/junit.xml`: 15 passed
   - `qa-agent --help`: 사용법 출력, exit 0
   - 저장 위치: venv·pip 캐시·임시 모두 D. 작업 후 C 여유 66.5GB(작업 전 67GB, Python 설치 자체는 기존 C 경로의 기존 설치)
-  - 미검증: GitHub Actions 실제 실행(T-003 완료 조건, push 승인 필요), 컨테이너 기동(T-301; `docker compose config -q`는 문법만 통과, rc=0), Linux에서의 설치
+  - Actions: run 50744444569 success(ubuntu, Python 3.12, 26초), artifact `junit` 존재
+  - 미검증: 컨테이너 기동(T-301; `docker compose config -q`는 문법만 통과, rc=0), Linux에서의 설치
 - 관련 결정: DEC-001, DEC-008, DEC-009, DEC-012
 
 ## 보안 기반
