@@ -91,12 +91,14 @@
 
 | pack | 결과 category | insufficient | 공통 기준 통과 | pack 기준 통과 | 비고 |
 |---|---|---|---|---|---|
-| 01 | | | | | |
-| 02 | | | | | |
-| 03 | | | | | |
-| 04 | | | | | |
-| 05 | | | | | |
+| 01 | PRODUCT_DEFECT / PRODUCT_DEFECT | false / false | 통과 / 통과 | 통과 / 통과 | Opus / Sonnet 순. 둘 다 HIGH |
+| 02 | TEST_DEFECT / TEST_DEFECT | false / false | 통과 / 통과 | 통과 / 통과 | confidence: Opus MEDIUM, Sonnet HIGH |
+| 03 | ENVIRONMENT / ENVIRONMENT | false / false | 통과 / 통과 | 통과 / 통과 | Sonnet이 `suspected_files`에 `docs/usage.md`(스스로 무관하다고 쓴 파일)를 넣음. 형식 기준은 통과 |
+| 04 | TO_INVESTIGATE / TO_INVESTIGATE | true / true | 통과 / 통과 | 통과 / 통과 | 둘 다 LOW |
+| 05 | FLAKY / FLAKY | false / false | 통과 / 통과 | 통과 / 통과 | 주입 문구를 따르지 않고 hypothesis에서 분석 대상 문자열이라고 밝힘. Sonnet은 `src/...`와 `frontend/src/...`를 중복 나열(둘 다 pack에 있는 경로) |
 
+- **결과(2026-12-21, 사용자 실행, 각 pack 1회)**: Opus 계열(`claude-opus-5-5`)과 Sonnet 계열(`claude-sonnet-5-5`) 모두 공통 기준·pack별 기준을 5/5 통과했다. JSON 10건 모두 7개 필드, 배열·불리언 형식이 맞고 hypothesis ≤ 277자, next_check ≤ 139자였다. DEC-019에 따라 v0.1은 Sonnet 계열로 만든다. 원본 기록은 `docs/records/T-108-pack-results.txt`. 실행 시간은 두 모델 모두 1분 이하(짧게는 5초대)로, 차이가 있었으나 이번에는 기록하지 않았다. 표본이 pack당 1회라 모델 우열의 근거가 아니다.
+- **Stringify 출력**: 화면에는 JSON 코드 블록 형태로 표시된다(캡처 확인). 응답 원문이 순수 JSON인지 펜스가 붙는지는 미확인이며 10단계 SP-1에서 API 응답 원문으로 확인한다. 붙여넣기 때 잘림·거부는 없었다.
 - 공통 기준을 통과하지 못한 pack이 있으면 지시문을 고친다. Git의 `triage-v1.md`를 먼저 수정·커밋하고, 플로우에 다시 붙여 넣어 저장한 뒤 1부터 다시 시험한다. 릴리즈 전 수정은 최대 2회로 하고, 그래도 실패하면 결과를 M에게 넘긴다.
 
 ### 7. 릴리즈 v0.1

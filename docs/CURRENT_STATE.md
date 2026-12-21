@@ -84,7 +84,7 @@
 
 ## 기반 및 서비스 생명주기 상태
 - FOUNDATION A 확인, B 실행(2026-12-21)
-- be-myagent 릴리즈 없음(T-108)
+- be-myagent 릴리즈 없음(T-108)(Playground 합성 pack 5건 시험 완료: Opus·Sonnet 모두 5/5 통과, 기록 `docs/records/T-108-pack-results.txt`. 릴리즈 v0.1·키·스파이크는 미실시)
 
 ## 보안 관련 차단 및 인계
 - 적용 절: S2, S3, S6, S7, S8

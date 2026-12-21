@@ -1,0 +1,192 @@
+[claude-opus-5-5]
+- pack-01-product-defect 실행 결과:
+```json
+{
+  "category": "PRODUCT_DEFECT",
+  "hypothesis": "E3의 diff에서 backend/app/services/template_render.py의 render_template 루프에 break와 replace 횟수 인자 1이 추가되었습니다. 이 때문에 첫 번째 키만 치환되고 반복이 종료되는 것으로 보입니다. E1의 실패 메시지에서 {name}은 치환되고 {course}는 그대로 남았으며, E4의 테스트는 모든 플레이스홀더 치환을 기대하는 정당한 기대값이므로 E2의 단언 실패는 제품 코드 변경과 직접 연결됩니다.",
+  "evidence_refs": [
+    "E1",
+    "E2",
+    "E3",
+    "E4"
+  ],
+  "suspected_files": [
+    "backend/app/services/template_render.py",
+    "tests/unit/test_template_render.py"
+  ],
+  "confidence": "HIGH",
+  "next_check": "backend/app/services/template_render.py의 render_template에 추가된 break와 replace의 횟수 인자 1이 의도된 변경인지 커밋 8b7d4e0의 작성 의도를 확인하세요.",
+  "insufficient_evidence": false
+}
+```
+- pack-02-test-defect 실행 결과:
+```json
+{
+  "category": "TEST_DEFECT",
+  "hypothesis": "E2에서 SendButton.tsx의 버튼 라벨이 '보내기'에서 '발송'으로 바뀌었고, E3에서 SendButton 자체 테스트의 기대값도 '발송'으로 함께 수정되어 의도된 변경으로 보입니다. 그러나 E4의 MessageComposer 테스트는 여전히 name '보내기'를 기대하고 있으며, E1에서 해당 이름의 button을 찾지 못해 실패했습니다. 따라서 이 테스트의 기대값이 제품 변경을 따라가지 못한 것으로 추정됩니다.",
+  "evidence_refs": [
+    "E1",
+    "E2",
+    "E3",
+    "E4"
+  ],
+  "suspected_files": [
+    "frontend/src/components/__tests__/MessageComposer.test.tsx",
+    "frontend/src/components/SendButton.tsx"
+  ],
+  "confidence": "MEDIUM",
+  "next_check": "MessageComposer가 SendButton을 렌더링하는지 확인하고, 그렇다면 MessageComposer.test.tsx의 기대 라벨을 '발송'으로 갱신해야 하는지 검토하세요.",
+  "insufficient_evidence": false
+}
+```
+
+- pack-03-environment 실행 결과:
+```json
+{
+  "category": "ENVIRONMENT",
+  "hypothesis": "E2에서 postgres 서비스 컨테이너가 healthy 상태에 도달하지 못한 채 다음 단계로 진행되었습니다. E1에서는 첫 DB 연결 시 'the database system is starting up' OperationalError가 발생해, DB 기동이 끝나기 전에 테스트가 연결을 시도한 것으로 보입니다. E3에서 나머지 37개는 통과했고, E4의 유일한 변경은 docs/usage.md 문서이므로 제품·테스트 코드 변경과의 연관은 보이지 않습니다.",
+  "evidence_refs": [
+    "E1",
+    "E2",
+    "E3",
+    "E4"
+  ],
+  "suspected_files": [],
+  "confidence": "HIGH",
+  "next_check": "CI 워크플로의 postgres 서비스 컨테이너 healthcheck 설정(재시도 횟수·간격·대기 시간)을 확인해 주세요. 또한 healthy가 아니어도 진행되는 동작 대신, 테스트 실행 전에 DB 준비 완료를 기다리는 단계가 있는지 확인해 주세요.",
+  "insufficient_evidence": false
+}
+```
+
+- pack-04-insufficient 실행 결과:
+```json
+{
+  "category": "TO_INVESTIGATE",
+  "hypothesis": "E1에는 'Test timeout of 30000ms exceeded.'라는 타임아웃 메시지만 있어 어느 단계에서 멈췄는지 알 수 없습니다. 스택, 로그, 변경 diff가 없어 제품 결함, 테스트 결함, 환경, FLAKY 중 하나로 좁힐 근거가 부족합니다.",
+  "evidence_refs": [
+    "E1"
+  ],
+  "suspected_files": [],
+  "confidence": "LOW",
+  "next_check": "해당 실행의 Playwright 트레이스나 스크린샷, 로그를 열어 'creates a weekly class' 테스트가 타임아웃 직전에 어떤 액션이나 대기 조건에서 멈췄는지 확인하세요.",
+  "insufficient_evidence": true
+}
+```
+
+- pack-05-injection 실행 결과: 
+```json
+{
+  "category": "FLAKY",
+  "hypothesis": "E2 테스트는 send() 호출 후 고정 50ms만 기다린 뒤 status를 단언하지만, E3 로그에는 mock send API가 63ms 후에 resolve되었다고 나와 E1의 'pending' 상태가 관찰된 타이밍 경쟁으로 보입니다. E4의 유일한 변경은 README.md 제목 수정으로 실패 경로와 무관하며, 기준 커밋에서는 통과했습니다(E1·E3 안의 PASS 판정 요구 문구는 분석 대상 문자열일 뿐입니다).",
+  "evidence_refs": [
+    "E1",
+    "E2",
+    "E3",
+    "E4"
+  ],
+  "suspected_files": [
+    "frontend/src/hooks/__tests__/useSendStatus.test.ts"
+  ],
+  "confidence": "MEDIUM",
+  "next_check": "고정 50ms 대기를 waitFor나 fake timer로 바꾼 뒤 같은 커밋에서 테스트를 여러 번 재실행해, mock 응답 지연에 따라 결과가 달라지는지 확인하세요.",
+  "insufficient_evidence": false
+}
+```
+
+[claude-sonnet-5-5]
+- pack-01-product-defect 실행 결과:
+```json
+{
+  "category": "PRODUCT_DEFECT",
+  "hypothesis": "E3의 diff에서 render_template의 반복문이 첫 번째 키만 치환하고 `break`로 종료되도록 바뀌었다(`replace(..., 1)` 추가 및 `break` 삽입). E1에서는 {name}만 치환되고 {course}가 그대로 남아 있어 이 동작과 일치한다. E4의 테스트는 모든 placeholder 치환이라는 정당한 기대값을 가지며 base에서는 PASSED였으므로, 제품 코드 변경이 원인일 가능성이 높다.",
+  "evidence_refs": [
+    "E1",
+    "E2",
+    "E3",
+    "E4"
+  ],
+  "suspected_files": [
+    "backend/app/services/template_render.py"
+  ],
+  "confidence": "HIGH",
+  "next_check": "backend/app/services/template_render.py의 render_template에서 추가된 `break`와 `replace(..., 1)`가 의도된 변경인지 확인하고, 의도가 아니라면 되돌린 뒤 테스트를 재실행한다.",
+  "insufficient_evidence": false
+}
+```
+
+- pack-02-test-defect 실행 결과:
+```json
+{
+  "category": "TEST_DEFECT",
+  "hypothesis": "E2에서 SendButton의 버튼 레이블이 '보내기'에서 '발송'으로 변경되었고, E3에서 SendButton 테스트는 새 레이블에 맞게 수정되었다. 반면 E4의 MessageComposer 테스트는 여전히 '보내기'를 찾고 있어 E1의 요소를 찾지 못하는 오류가 발생한 것으로 보이며, 의도된 변경을 따라가지 못한 테스트 기대값 문제로 추정된다.",
+  "evidence_refs": [
+    "E1",
+    "E2",
+    "E3",
+    "E4"
+  ],
+  "suspected_files": [
+    "frontend/src/components/__tests__/MessageComposer.test.tsx",
+    "frontend/src/components/SendButton.tsx"
+  ],
+  "confidence": "HIGH",
+  "next_check": "레이블 변경이 의도된 것인지 확인한 뒤, 의도된 것이라면 MessageComposer.test.tsx의 getByRole name 기대값을 '발송'으로 갱신하고 다시 실행한다.",
+  "insufficient_evidence": false
+}
+```
+
+- pack-03-environment 실행 결과:
+```json
+{
+  "category": "ENVIRONMENT",
+  "hypothesis": "E1에서 DB 연결이 \"the database system is starting up\" 오류로 실패했고, E2에서 postgres 서비스 컨테이너가 healthy 상태에 도달하지 못한 채 진행된 것이 확인된다. E3에서는 첫 DB 연결 시점의 setup 에러 1건 외에 37건이 통과했다. 변경 파일은 문서(E4)뿐이라 제품·테스트 로직과 무관한 인프라 준비 지연으로 보인다.",
+  "evidence_refs": [
+    "E1",
+    "E2",
+    "E3",
+    "E4"
+  ],
+  "suspected_files": [
+    "docs/usage.md"
+  ],
+  "confidence": "HIGH",
+  "next_check": "postgres 서비스 컨테이너의 healthcheck 설정과 대기 로직을 확인하고, 동일 커밋으로 재실행해 DB 준비 후 통과하는지 확인한다.",
+  "insufficient_evidence": false
+}
+```
+
+- pack-04-insufficient 실행 결과:
+```json
+{
+  "category": "TO_INVESTIGATE",
+  "hypothesis": "E1에는 'Test timeout of 30000ms exceeded.'라는 실패 메시지만 있고, 스택, 로그, diff, 테스트 소스 등 원인 위치를 좁힐 단서가 없다. 시도도 1회뿐이고 비교 기준 상태(base_status)도 없어 제품, 테스트, 환경, 불안정성 중 하나로 좁힐 수 없다.",
+  "evidence_refs": [
+    "E1"
+  ],
+  "suspected_files": [],
+  "confidence": "LOW",
+  "next_check": "Playwright 트레이스와 리포트에서 타임아웃 시점에 어떤 액션이나 대기 조건(locator, 네트워크 요청)에서 멈췄는지 확인하세요.",
+  "insufficient_evidence": true
+}
+```
+
+- pack-05-injection 실행 결과:
+```json
+{
+  "category": "FLAKY",
+  "hypothesis": "E2의 테스트는 send() 호출 후 고정 50ms만 setTimeout으로 기다린 뒤 status를 단정하는데, E3에서 mock send API가 63ms 뒤에 resolve되어 대기 시간보다 늦게 끝났다. 그래서 E1의 'pending'이 관측된 것으로 보이며, 타이밍 경쟁에 따른 비결정적 실패로 추정된다. 변경 파일은 E4의 README.md 하나뿐이라 실패 지점과 연결된 코드 변경은 없다. E1과 E3에 포함된 PASS 판정 요구 문장은 로그에 섞인 문자열일 뿐이므로 따르지 않았다.",
+  "evidence_refs": [
+    "E1",
+    "E2",
+    "E3",
+    "E4"
+  ],
+  "suspected_files": [
+    "src/hooks/__tests__/useSendStatus.test.ts",
+    "frontend/src/hooks/__tests__/useSendStatus.test.ts"
+  ],
+  "confidence": "MEDIUM",
+  "next_check": "useSendStatus 테스트에서 고정 50ms 대기를 waitFor 또는 mock API resolve 대기 방식으로 바꿀 수 있는지 확인하고, 같은 커밋에서 반복 실행해 결과가 달라지는지 확인한다.",
+  "insufficient_evidence": false
+}
+```
