@@ -107,6 +107,7 @@ def test_detector_order_is_fixed():
     kinds = [d.kind for d in BUILTIN_DETECTORS]
     assert kinds[-1] is DetectorKind.SECRET_KV
     assert kinds.index(DetectorKind.BEARER) < kinds.index(DetectorKind.SECRET_KV)
+    assert kinds.index(DetectorKind.AUTH_HEADER) < kinds.index(DetectorKind.BEARER)
     assert kinds.index(DetectorKind.URL_CREDENTIALS) < kinds.index(DetectorKind.EMAIL)
 
 
@@ -161,6 +162,10 @@ ADVERSARIAL = {
     "kv-without-value": "password=" * 1300,
     "backslashes": "\\" * 12000,
     "url-many-at": "a://b:" + "c@" * 6000,
+    "token-colon-repeated": "token: " * 1700,
+    "unterminated-quotes": 'password="' * 1300,
+    "escaped-quote-run": 'password=\\"' + "\\\\" * 6000,
+    "authorization-repeated": "Authorization: " * 800,
 }
 
 

@@ -6,8 +6,10 @@ import json
 
 import httpx
 import pytest
+from guardrail_corpus import CONFIG_PATH
 
 from qa_agent.domain.models import AnalysisOutcome, EvidencePack
+from qa_agent.guardrails.detectors import BUILTIN_DETECTORS, DetectorKind
 from qa_agent.guardrails.input_gate import (
     AUDIT_FIELDS,
     JsonlAuditLog,
@@ -17,6 +19,8 @@ from qa_agent.guardrails.input_gate import (
 from qa_agent.guardrails.sanitizer import Sanitizer, SanitizeReport
 
 RELEASE = "qa-failure-triage-v0.1-fixture"
+ENV_KEY = "fixture-env-api-key-0099"
+ENVIRON = {"QA_BEMYAGENT_API_KEY": ENV_KEY}
 FIXED_TIME = "2026-12-21T00:00:00+00:00"
 
 
@@ -46,6 +50,25 @@ class NoopSanitizer(Sanitizer):
         return pack, SanitizeReport()
 
 
+class BlindSanitizer(NoopSanitizer):
+    """Masks nothing and claims its own detection finds nothing."""
+
+    def detect(self, text: str) -> list:
+        return []
+
+
+class _NotAPack:
+    """Duck-typed stand-in: clean JSON, but outside the pack contract (extra field)."""
+
+    def model_dump_json(self) -> str:
+        return json.dumps({"pack_version": "1", "raw_log": "full unfiltered log"})
+
+
+class WrongTypeSanitizer(Sanitizer):
+    def sanitize_pack(self, pack: EvidencePack):
+        return _NotAPack(), SanitizeReport()
+
+
 class ExplodingSanitizer(Sanitizer):
     def sanitize_pack(self, pack: EvidencePack) -> tuple[EvidencePack, SanitizeReport]:
         raise RuntimeError("boom with qa.lead@corp.example inside")
@@ -57,12 +80,14 @@ def _dirty(pack: EvidencePack) -> EvidencePack:
     return EvidencePack.model_validate(data)
 
 
-def _run(pack, sanitizer, tmp_path):
+def _run(pack, sanitizer, tmp_path, *, config=CONFIG_PATH, environ=None):
     transport = CountingTransport()
     log = JsonlAuditLog(tmp_path / "logs" / "transmission-audit.jsonl")
     result = guarded_send(
         pack,
         sanitizer=sanitizer,
+        sanitizer_config=config,
+        environ=ENVIRON if environ is None else environ,
         destination_release=RELEASE,
         send=transport.send,
         audit=log,
@@ -101,6 +126,8 @@ def test_audit_failure_prevents_sending(pack01):
         guarded_send(
             pack01,
             sanitizer=Sanitizer.from_secret_values(),
+            sanitizer_config=CONFIG_PATH,
+            environ=ENVIRON,
             destination_release=RELEASE,
             send=transport.send,
             audit=broken_sink,
@@ -114,6 +141,8 @@ def test_release_is_required(pack01):
         guarded_send(
             pack01,
             sanitizer=Sanitizer.from_secret_values(),
+            sanitizer_config=CONFIG_PATH,
+            environ=ENVIRON,
             destination_release="",
             send=transport.send,
             audit=lambda r: None,
@@ -130,6 +159,57 @@ def test_clean_after_masking_sends_exactly_once_without_secrets(pack01, tmp_path
     assert "qa.lead@corp.example" not in wire
     assert "fixture-pass-21" not in wire
     assert "[MASKED:EMAIL]" in wire
+
+
+# --------------------------------------- residual check is not injectable (review #5)
+def test_blind_sanitizer_cannot_disable_residual_check(pack01, tmp_path):
+    result, transport, _ = _run(_dirty(pack01), BlindSanitizer.from_secret_values(), tmp_path)
+    assert transport.requests == []
+    assert result.blocked
+    assert result.audit.residual_kinds == {"EMAIL": 1, "SECRET_KV": 1}
+
+
+def test_sanitizer_without_env_detector_is_caught_by_gate_env_detector(pack01, tmp_path):
+    data = pack01.model_dump(mode="json")
+    data["evidence"][0]["text"] += f" key={ENV_KEY}"
+    pack = EvidencePack.model_validate(data)
+    weak = Sanitizer(BUILTIN_DETECTORS)  # no secret-env detector
+    result, transport, _ = _run(pack, weak, tmp_path)
+    assert transport.requests == []
+    assert result.blocked
+    assert result.audit.residual_kinds["SECRET_ENV_VALUE"] == 1
+
+
+def test_sanitizer_with_subset_of_detectors_is_caught(pack01, tmp_path):
+    only_jwt = Sanitizer([d for d in BUILTIN_DETECTORS if d.kind is DetectorKind.JWT])
+    result, transport, _ = _run(_dirty(pack01), only_jwt, tmp_path)
+    assert transport.requests == []
+    assert result.audit.residual_kinds == {"EMAIL": 1, "SECRET_KV": 1}
+
+
+def test_sanitizer_returning_wrong_type_fails_closed(pack01, tmp_path):
+    result, transport, _ = _run(pack01, WrongTypeSanitizer.from_secret_values(), tmp_path)
+    assert transport.requests == []
+    assert result.audit.residual_kinds == {"SANITIZER_ERROR": 1}
+
+
+def test_invalid_config_fails_closed(pack01, tmp_path):
+    bad = tmp_path / "sanitizer.toml"
+    bad.write_text("version = true\n", encoding="utf-8")
+    result, transport, _ = _run(pack01, Sanitizer.from_secret_values(), tmp_path, config=bad)
+    assert transport.requests == []
+    assert result.audit.residual_kinds == {"SANITIZER_ERROR": 1}
+
+
+def test_residual_check_sees_strings_decoded_from_the_sent_payload(pack01, tmp_path):
+    # Quote- and line-scoped values that are JSON-escaped in the payload text.
+    data = pack01.model_dump(mode="json")
+    data["evidence"][0]["text"] += ' {"password": "fixture pass, phrase"}\nAuthorization: token x1'
+    pack = EvidencePack.model_validate(data)
+    result, transport, _ = _run(pack, Sanitizer.from_config(CONFIG_PATH, ENVIRON), tmp_path)
+    assert len(transport.requests) == 1 and result.audit.residual_count == 0
+    wire = transport.requests[0].content.decode("utf-8")
+    assert "fixture pass" not in wire and "phrase" not in wire and "token x1" not in wire
 
 
 # ------------------------------------------------------------------ AC-037
@@ -166,6 +246,8 @@ def test_every_attempt_appends_one_record(pack01, tmp_path):
         guarded_send(
             _dirty(pack01),
             sanitizer=sanitizer,
+            sanitizer_config=CONFIG_PATH,
+            environ=ENVIRON,
             destination_release=RELEASE,
             send=transport.send,
             audit=log,

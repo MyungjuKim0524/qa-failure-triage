@@ -67,13 +67,7 @@ class Sanitizer:
     @classmethod
     def from_config(cls, path: Path, environ: Mapping[str, str] | None = None) -> Sanitizer:
         """Load ``sanitizer.toml``; secret values are read from ``environ`` (default os.environ)."""
-        names = load_secret_env_names(path)
-        env = os.environ if environ is None else environ
-        values = [env[name] for name in names if env.get(name)]
-        try:
-            return cls.from_secret_values(values)
-        except ValueError as exc:  # message names no value
-            raise SanitizerConfigError(str(exc)) from None
+        return cls(detectors_from_config(path, environ))
 
     @property
     def detectors(self) -> tuple[Detector, ...]:
@@ -120,6 +114,19 @@ class Sanitizer:
         return EvidencePack.model_validate(data), report
 
 
+def detectors_from_config(
+    path: Path, environ: Mapping[str, str] | None = None
+) -> tuple[Detector, ...]:
+    """Built-in detectors plus the exact-value detector for configured secret env vars."""
+    names = load_secret_env_names(path)
+    env = os.environ if environ is None else environ
+    values = [env[name] for name in names if env.get(name)]
+    try:
+        return build_detectors(values)
+    except ValueError as exc:  # message names no value
+        raise SanitizerConfigError(str(exc)) from None
+
+
 def load_secret_env_names(path: Path) -> list[str]:
     try:
         with path.open("rb") as fh:
@@ -130,7 +137,8 @@ def load_secret_env_names(path: Path) -> list[str]:
     unknown = set(raw) - {"version", "secret_env"}
     if unknown:
         raise SanitizerConfigError(f"unknown sanitizer config keys: {sorted(unknown)}")
-    if raw.get("version") != CONFIG_VERSION:
+    version = raw.get("version")
+    if type(version) is not int or version != CONFIG_VERSION:  # bool is an int subclass
         raise SanitizerConfigError(f"sanitizer config version must be {CONFIG_VERSION}")
     section = raw.get("secret_env", {})
     if not isinstance(section, dict) or set(section) - {"names"}:

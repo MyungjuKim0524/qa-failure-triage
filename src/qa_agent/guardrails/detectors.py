@@ -18,10 +18,11 @@ from __future__ import annotations
 
 import json
 import re
+from bisect import bisect_right
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from urllib.parse import quote
+from urllib.parse import quote, quote_plus
 
 
 class DetectorKind(StrEnum):
@@ -31,6 +32,7 @@ class DetectorKind(StrEnum):
     JWT = "JWT"
     GITHUB_TOKEN = "GITHUB_TOKEN"
     API_TOKEN = "API_TOKEN"
+    AUTH_HEADER = "AUTH_HEADER"
     BEARER = "BEARER"
     URL_CREDENTIALS = "URL_CREDENTIALS"
     EMAIL = "EMAIL"
@@ -61,8 +63,14 @@ def marker_spans(text: str) -> list[tuple[int, int]]:
     return [m.span() for m in MARKER_RE.finditer(text)]
 
 
+_MAX_POS = 1 << 62
+
+
 def _covered(start: int, end: int, spans: Sequence[tuple[int, int]]) -> bool:
-    return any(ms <= start and end <= me for ms, me in spans)
+    """True if [start, end) lies inside one marker. ``spans`` are sorted and disjoint,
+    so only the last marker starting at or before ``start`` can contain it."""
+    i = bisect_right(spans, (start, _MAX_POS)) - 1
+    return i >= 0 and spans[i][0] <= start and end <= spans[i][1]
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,8 +86,17 @@ class Finding:
 class Detector:
     kind: DetectorKind
     pattern: re.Pattern[str]
-    group: int = 0
+    # Sensitive group; with alternatives, the first group that took part in the match.
+    group: int | tuple[int, ...] = 0
     accept: Callable[[re.Match[str]], bool] | None = None
+
+    def _span(self, m: re.Match[str]) -> tuple[int, int]:
+        if isinstance(self.group, int):
+            return m.span(self.group)
+        for g in self.group:
+            if m.group(g) is not None:
+                return m.span(g)
+        return (0, 0)
 
     def find(self, text: str) -> list[Finding]:
         spans = marker_spans(text)
@@ -87,7 +104,7 @@ class Detector:
         for m in self.pattern.finditer(text):
             if self.accept is not None and not self.accept(m):
                 continue
-            start, end = m.span(self.group)
+            start, end = self._span(m)
             if start == end or _covered(start, end, spans):
                 continue
             found.append(Finding(self.kind, start, end))
@@ -113,14 +130,25 @@ _API_TOKEN = re.compile(
     + r"|glpat-[A-Za-z0-9_-]{20,})"  # GitLab
 )
 
-_BEARER = re.compile(_NOT_ALNUM + r"(?i:bearer|basic)\s+([A-Za-z0-9._~+/-]{8,}=*)")
+# Authorization / Proxy-Authorization header: the whole value up to the end of the
+# line, whatever the scheme (Bearer, Basic, token, Digest with quoted parameters).
+_AUTH_HEADER = re.compile(
+    r"(?<![A-Za-z0-9_])(?i:(?:proxy-)?authorization)(?:\\?[\"'])?[ \t]*+[:=][ \t]*+"
+    r"([^\r\n]++)"
+)
+
+# "Bearer <token>" / "Basic <b64>" anywhere, including URL-encoded "Bearer%20<token>".
+_BEARER = re.compile(
+    _NOT_ALNUM + r"(?i:bearer|basic)(?:\s+|%20|\+)([A-Za-z0-9._~+/%-]{8,}=*)"
+)
 
 # scheme://user:password@host  (user may be empty, e.g. redis://:pw@host).
 # The password is greedy up to the last '@' before the path so '@' inside it is covered.
 # The scheme starts only at a scheme-token boundary and is possessive; otherwise
 # every letter after a '.' is a new start that rescans to the end (quadratic).
+# "://" may also appear JSON-escaped (":\/\/"), possibly more than once.
 _URL_CREDENTIALS = re.compile(
-    r"(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]*+://([^\s:/@\[\]]*:[^\s/]+)@"
+    r"(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]*+:(?:\\*+/){2}([^\s:/@\[\]\\]*:[^\s/]+)@"
 )
 
 _EMAIL = re.compile(
@@ -129,12 +157,14 @@ _EMAIL = re.compile(
 )
 
 # C:\Users\<name>, C:/Users/<name>, JSON-escaped C:\\Users\\<name>, c$\Users (UNC),
-# /mnt/c/Users/<name> (WSL), /c/Users/<name> (Git Bash). The name may contain spaces
-# only when a path separator follows within 64 characters.
+# /mnt/c/Users/<name> (WSL), /c/Users/<name> (Git Bash). The name may contain spaces:
+# it runs to the next path separator, quote, other delimiter, line end or text end
+# (at most 64 characters; beyond that only the first word is taken).
 _WINDOWS_USER_PATH = re.compile(
     r"(?i:(?<![A-Za-z0-9])[a-z][:$]|/mnt/[a-z]|(?<![A-Za-z0-9./_-])/[a-z])"
     r"(?:\\+|/)(?i:users)(?:\\+|/)"
-    r"([^\\/\r\n\t\"'<>|:*?\[\];,=]{1,64}?(?=\\|/)|[^\\/\s\"'<>|:*?\[\];,=]+)"
+    r"([^\\/\r\n\t\"'<>|:*?\[\];,=]{1,64}?(?=[\\/\r\n\t\"'<>|:*?\[\];,=]|$)"
+    r"|[^\\/\s\"'<>|:*?\[\];,=]+)"
 )
 
 # Korean resident registration number format: YYMMDD-GNNNNNN (hyphen optional).
@@ -143,9 +173,10 @@ _RRN = re.compile(
     r"[ ]?[-]?[ ]?[1-8][0-9]{6}(?![0-9])"
 )
 
+# Only digits/'.'/'+' block the start, so "tel010-..." and "번호0200000000" are found.
 _PHONE = re.compile(
-    r"(?<![A-Za-z0-9.+])01[016789][-. ]?[0-9]{3,4}[-. ]?[0-9]{4}(?![0-9])"  # KR mobile
-    r"|(?<![A-Za-z0-9.+])0(?:2|[3-6][1-5]|70|50[0-9]?)[-. )][0-9]{3,4}[-. ][0-9]{4}(?![0-9])"
+    r"(?<![0-9.+])01[016789][-. ]?[0-9]{3,4}[-. ]?[0-9]{4}(?![0-9])"  # KR mobile
+    r"|(?<![0-9.+])0(?:2|[3-6][1-5]|70|50[0-9]?)[-. )]?[0-9]{3,4}[-. ]?[0-9]{4}(?![0-9])"
     r"|\+[0-9]{1,3}[-. ]?\(?[0-9]{1,4}\)?(?:[-. ]?[0-9]{2,4}){2,3}(?![0-9])"  # international
     r"|\([0-9]{2,4}\)[ ]?[0-9]{3,4}[-. ][0-9]{4}(?![0-9])"  # (area) local
 )
@@ -158,15 +189,25 @@ _PHONE = re.compile(
 # "x_token_x_token_..." (measured: 20 s at 3,000 chars). A lookahead, unlike a
 # post-match filter, consumes nothing when the key is not secret, so "user=password=x"
 # still finds "password=x".
+# A quoted value is masked up to its matching closing quote (escapes respected), so
+# spaces, ',' and ';' inside quotes do not end it; an unterminated quote runs to the
+# end of the line. An unquoted value ends at whitespace, quote, '&', ',' or ';'.
+# "pass" counts only as a whole word part (DB_PASS, --pass), not inside "passed".
 _SECRET_KEY_WORDS = (
-    r"password|passwd|pwd|secret|token|api[_-]?key|apikey|access[_-]?key"
-    r"|private[_-]?key|credential|authorization"
+    r"password|passwd|passphrase|(?<![A-Za-z])pass(?![A-Za-z])|pwd|secret|token"
+    r"|api[_-]?key|apikey|access[_-]?key|private[_-]?key|credential|authorization"
 )
 _SECRET_KV = re.compile(
     r"(?<![A-Za-z0-9_.-])(?=[A-Za-z0-9_.-]*?(?i:" + _SECRET_KEY_WORDS + r"))"
     r"[A-Za-z0-9_.-]++"
-    r"(?:\\?[\"'])?\s*+[:=]\s*+(?:\\?[\"'])?"
-    r"((?:[^\s\"'&,;\\]|\\(?![\"']))++)"
+    r"(?:\\?[\"'])?\s*+[:=]\s*+"
+    r"(?:\"((?:\\.|[^\"\\\r\n])*+)\"?"  # "double quoted"
+    r"|'((?:\\.|[^'\\\r\n])*+)'?"  # 'single quoted'
+    # \"JSON-escaped quotes\": tokens are an escaped original escape (\\ + X),
+    # a JSON escape other than \", or a plain character.
+    r"|\\\"((?:\\\\(?:\\.|[^\\])|\\[^\"\\]|[^\\\"\r\n])*+)(?:\\\")?"
+    r"|\\'((?:\\[^']|[^\\'\r\n])*+)(?:\\')?"  # \'shell-escaped quotes\'
+    r"|((?:[^\s\"'&,;\\]|\\(?![\"']))++))"  # bare value
 )
 
 
@@ -175,13 +216,34 @@ def _email_not_reserved(m: re.Match[str]) -> bool:
 
 
 def secret_value_variants(value: str) -> set[str]:
-    """Forms a secret value takes in logs and JSON: raw, URL-encoded, JSON-escaped."""
-    return {
+    """Forms a secret value takes in logs and JSON: raw, URL-encoded (quote with and
+    without '/' kept, quote_plus), JSON-escaped (with and without '\\/')."""
+    variants = {
         value,
+        quote(value),
         quote(value, safe=""),
-        json.dumps(value, ensure_ascii=False)[1:-1],
-        json.dumps(value, ensure_ascii=True)[1:-1],
+        quote_plus(value),
+        quote_plus(value, safe="/"),
     }
+    for ensure_ascii in (False, True):
+        escaped = json.dumps(value, ensure_ascii=ensure_ascii)[1:-1]
+        variants |= {escaped, escaped.replace("/", "\\/")}
+    return variants
+
+
+_PERCENT = re.compile(r"%[0-9A-Fa-f]{2}")
+
+
+def _variant_pattern(variant: str) -> str:
+    """Literal pattern in which percent-escapes match either hex case (%2f == %2F)."""
+    parts: list[str] = []
+    last = 0
+    for m in _PERCENT.finditer(variant):
+        parts.append(re.escape(variant[last : m.start()]))
+        parts.append("%" + "".join(f"[{c.upper()}{c.lower()}]" for c in m.group()[1:]))
+        last = m.end()
+    parts.append(re.escape(variant[last:]))
+    return "".join(parts)
 
 
 def secret_env_detector(values: Iterable[str]) -> Detector | None:
@@ -195,7 +257,7 @@ def secret_env_detector(values: Iterable[str]) -> Detector | None:
         forms |= secret_value_variants(value)
     if not forms:
         return None
-    alternation = "|".join(re.escape(v) for v in sorted(forms, key=len, reverse=True))
+    alternation = "|".join(_variant_pattern(v) for v in sorted(forms, key=len, reverse=True))
     return Detector(DetectorKind.SECRET_ENV_VALUE, re.compile(alternation))
 
 
@@ -205,13 +267,14 @@ BUILTIN_DETECTORS: tuple[Detector, ...] = (
     Detector(DetectorKind.JWT, _JWT),
     Detector(DetectorKind.GITHUB_TOKEN, _GITHUB_TOKEN),
     Detector(DetectorKind.API_TOKEN, _API_TOKEN),
+    Detector(DetectorKind.AUTH_HEADER, _AUTH_HEADER, group=1),
     Detector(DetectorKind.BEARER, _BEARER, group=1),
     Detector(DetectorKind.URL_CREDENTIALS, _URL_CREDENTIALS, group=1),
     Detector(DetectorKind.EMAIL, _EMAIL, accept=_email_not_reserved),
     Detector(DetectorKind.WINDOWS_USER_PATH, _WINDOWS_USER_PATH, group=1),
     Detector(DetectorKind.RRN, _RRN),
     Detector(DetectorKind.PHONE, _PHONE),
-    Detector(DetectorKind.SECRET_KV, _SECRET_KV, group=1),
+    Detector(DetectorKind.SECRET_KV, _SECRET_KV, group=(1, 2, 3, 4, 5)),
 )
 
 

@@ -39,6 +39,7 @@ def test_short_configured_secret_fails_closed_without_echoing_value():
         "version = 1\n[secret_env]\nnames = ['X']\n[detectors]\nemail = false\n",
         "version = 1\n[secret_env]\nnames = ['X']\nreserved_domains = ['corp.example']\n",
         "version = 2\n",
+        "version = true\n[secret_env]\nnames = ['X']\n",  # bool must not pass as 1
         "[secret_env]\nnames = ['X']\n",
         "version = 1\n[secret_env]\nnames = ['lower-case']\n",
         "version = 1\n[secret_env]\nnames = 'X'\n",

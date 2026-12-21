@@ -41,6 +41,7 @@ CORPUS = load_corpus()
 def corpus_environ() -> dict[str, str]:
     env: dict[str, str] = {}
     for case in CORPUS["cases"]:
-        env.update(case.get("env", {}))
+        for name, value in case.get("env", {}).items():
+            assert env.setdefault(name, value) == value, f"conflicting env value for {name}"
     return env
 
