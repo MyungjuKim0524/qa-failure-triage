@@ -1,6 +1,6 @@
 # 현재 상태
 
-상태: BUILD 진행(P0 완료: T-001~T-003 DONE, 다음 T-101) | 버전: 0.1 | 담당/승인: 프로젝트 오너
+상태: BUILD 진행(P0 완료: T-001~T-003 DONE, 다음 G0: T-101·T-108a 동시) | 버전: 0.2 | 담당/승인: 프로젝트 오너
 
 ## 프로젝트 목적 / 대상 / 제약 / 비목표
 - **목적**: CI 테스트 증적을 보존하고 결정적으로 판정한다. 실패 원인 후보는 근거가 검증된 LLM 분석으로 제시하는 Evidence-driven QA Agent(`qa-failure-triage`)다. 1인 개발 공개 프로젝트다.
@@ -21,9 +21,9 @@
 | 요구사항 | `docs/planning/PRD.md` | v0.1 APPROVED |
 | **평가 계획** | `docs/planning/EVALUATION_PLAN.md` | v0.1 APPROVED (동결 전) |
 | 기술 설계 | `docs/engineering/ARCHITECTURE.md` | v0.1 APPROVED |
-| 기반 | `docs/engineering/FOUNDATION.md` | A 확인 / B 실행(T-002) |
-| 작업 | `docs/engineering/TASKS.md` | v0.1 계획 |
-| 결정 | `docs/records/DECISIONS.md` | DEC-001~013 |
+| 기반 | `docs/engineering/FOUNDATION.md` | A 확인 / B 실행(T-002) / B-2 병렬 작업 공간 절차 추가 |
+| 작업 | `docs/engineering/TASKS.md` | **v0.2** 병렬 실행 묶음 추가 |
+| 결정 | `docs/records/DECISIONS.md` | DEC-001~014 (DEC-014 병렬 실행) |
 | 배포 | `docs/engineering/DEPLOYMENT.md` | 미작성(T-108에서 be-myagent 릴리즈 절차 작성) |
 | 검증 기록 | `docs/records/VERIFICATION.md` | 미작성(첫 기록은 T-108) |
 
@@ -33,21 +33,22 @@
 - 실행 환경은 FOUNDATION A 참조.
 
 ## 운영 프로필 / 원본 문서 경로 매핑
-- **Standard** 프로필(포트폴리오 문서 가치 때문)
+- **Standard** 프로필(공개 저장소라서 외부 독자가 요구, 설계, 결정, 검증 기록을 따라가며 결과를 재현·검증할 수 있어야 한다)
 - 추가 문서: `docs/planning/EVALUATION_PLAN.md` = PRD 성공 지표의 상세 원본. 측정 결과는 VERIFICATION에 기록한다.
 - 선택 템플릿 `templates/optional/API_SPEC.md`, `DB_SCHEMA.md`는 복사하지 않았다. API·DB 요약은 ARCHITECTURE에 두고, API 계약은 P3에서 `docs/api/openapi.json`으로 생성한다.
 
 ## 실행 모드 / 추천 등급 / 실제 모델
-- 현재: PLAN 완료. 다음: BUILD(T-001~). 추천 M2, L3 Task(T-106, T-109, T-110, T-112, T-209)는 M3.
-- 설계 세션 모델: Claude Opus 5.5(Claude Code)
+- 현재: BUILD. 추천 M2, L3 Task(T-106, T-109a, T-110, T-112, T-209)와 줄기 B·E, T-108a는 M3(Opus), 독립 검수 세션도 Opus.
+- Main 세션 모델: Claude Opus 5.5로 설계 → Sonnet 5.5로 전환(2026-12-21, 사용자 지정). 줄기별 모델은 TASKS §병렬 실행 묶음.
 
 ## 현재 Task / 상태 / 승인 범위
 - 설계 문서 일괄 승인(2026-12-21): 추천안 전체, slug `qa-failure-triage`
 - T-001 완료(2026-12-21): git init, `.gitignore`, README 골격, 공개 원격 생성, 커밋 대상 개인정보 검사 통과
 - T-002 DONE(2026-12-21, 커밋 3cc9d0a): venv·의존성 고정·골격·ruff/pytest/CLI 통과. 증거는 FOUNDATION B·C
 - T-003 DONE(2026-12-21): Actions run 50744444569 success(26초), JUnit artifact `junit` 존재(보존 만료 2027-01-20). 사용자 확인 완료
-- `t-002-foundation`을 main에 병합(승인됨)
-- 다음 행동: 새 세션에서 T-101
+- `t-002-foundation`을 main에 병합(승인됨, main 05745b5)
+- **병렬 실행 방식 승인(2026-12-21)**: 투입 시간을 늘리는 대신 병렬화(DEC-014). 목표일 MVP 12/29, LLM 평가 12/26, 한계일 1/2·12/31(측정 전 가정이며 보장 아님).
+- 다음 행동: G0-1(T-101)과 G0-2(T-108a)를 동시에 시작하고, 사용자는 Docker Desktop을 켜고 T-108a 완료 후 T-108(be-myagent)을 진행한다.
 
 ## 완료 작업 요약 및 증거
 - 2026-12-21 SUT, CI, VibeCoding 표준, gstack, be-myagent 문서, AI-Secretary-Pro를 분석했다. 결론은 DECISIONS에 있다.
@@ -61,20 +62,22 @@
 | 1 | 2027-01-01 이후 be-myagent 요금 | 오너 확인(평가는 12/28 완료 목표라 영향 작음) |
 | 2 | be-myagent 플로우에 쓸 모델(Opus vs Sonnet) | T-108에서 결정. 추천: **Sonnet을 기본으로 고정**(지연이 짧아 세션 제한 아래에서 처리량이 높음). 평가 v1.0 동결 후에는 바꾸지 않음 |
 | 3 | 실제 실패 5건의 정답 라벨 | T-206에서 함께 진행 |
-| 4 | Docker 데몬 미기동 | P3 전에 기동 |
+| 4 | Docker 데몬 미기동 | 줄기 D 시작(12/24 예상) 전에 사용자가 Docker Desktop 기동 |
 
 **2026-12-21 확정 사항**
-- 투입: 하루 약 12시간 → 일정을 당김(TASKS). 목표 완료 1/2, LLM 평가 12/28.
+- **커밋·push·병합 권한(승인됨)**: 줄기 세션은 자기 브랜치(`s-<줄기>/…`)에만 커밋·push한다(개인정보·비밀 스캔 통과 후). `main` 병합은 Main이 CI 통과를 확인하고 수행하며 사용자에게는 일 단위로 보고한다. 줄기 세션은 `main`에 직접 push·병합하지 않는다. force push, 태그, 원격 저장소 설정 변경은 사용자 승인 대상이다.
+- **문서 문구 규칙(승인됨)**: 커밋하는 문서는 작성 목적이나 소속을 드러내는 표현 대신 기술적 근거로 서술한다. 금지 단어 목록은 저장소 문서에 적지 않고 커밋 전 스캔 절차(작업 기록의 스캔 명령)로만 관리한다.
+- 투입: 하루 약 12시간(20시간 증량안은 기각, DEC-014). 병렬 실행으로 임계 경로를 줄인다. 목표 MVP 12/29, LLM 평가 12/26.
 - be-myagent 운영자 제공 모델: Claude 계열(Opus, Sonnet 등).
 - 라벨 검토: Codex·Antigravity 같은 다른 계열 에이전트로 블라인드 교차 검토(EVALUATION_PLAN §6).
 - 동료 인터뷰: 하지 않는다. 본인 사용 기록(dogfooding)과 교차 에이전트 검토로 대체한다.
 
 ## 다음 Task / 읽을 문서 / 다음 행동
-- **T-001 → T-002 → T-003 → T-101…**
-- 읽을 문서: AGENTS.md, 이 문서, TASKS.md의 해당 행, PRD의 해당 AC, ARCHITECTURE의 해당 절
+- **G0(T-101, T-108a 동시) → 병렬 A·B·C → T-112 → 평가(E) → D → P4**
+- 읽을 문서: AGENTS.md, 이 문서, TASKS.md의 해당 행과 §병렬 실행 묶음, FOUNDATION B-2(작업 공간), PRD의 해당 AC, ARCHITECTURE의 해당 절
 
 ## 마지막 갱신 시점
-- 2026-12-21(T-002·T-003 작성 후)
+- 2026-12-21(병렬 계획 반영)
 
 ## 기반 및 서비스 생명주기 상태
 - FOUNDATION A 확인, B 실행(2026-12-21)

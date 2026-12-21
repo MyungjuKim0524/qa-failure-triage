@@ -58,6 +58,25 @@
   ```
 - **포트**: API는 127.0.0.1:8100 예정(미기동). PG는 55441(`docker-compose.yml` 작성만, 기동은 T-301). 볼륨 경로 `D:/dev-data/qa-agent-pg`는 **임시 제안값**이며 T-301에서 실제 위치를 확인한다.
 
+### B-2. 병렬 작업 공간(git worktree) — DEC-014, TASKS §병렬 실행 묶음
+줄기(A·B·C·D)마다 별도 worktree와 **별도 venv**를 쓴다. 메인 폴더의 venv는 `D:\QA_agent\src`를 가리키는 editable 설치라서, worktree에서 그 venv를 쓰면 **엉뚱한 코드를 테스트하고도 통과**한다.
+```powershell
+# 1회: 메인 venv의 설치 결과를 제약 파일로 고정(전이 의존성 버전을 줄기 간에 일치시킴)
+$env:PIP_CACHE_DIR='D:\dev-cache\pip'; $env:TMP='D:\dev-tmp'; $env:TEMP='D:\dev-tmp'
+D:\QA_agent\.venv\Scripts\python.exe -m pip freeze --exclude-editable | Out-File -Encoding utf8 D:\dev-tmp\qa-constraints.txt
+
+# 줄기마다(예: A): worktree, venv, 설치
+git -C D:\QA_agent worktree add D:\QA_agent_wt\stream-a -b s-a/start main
+python -m venv D:\QA_agent_wt\stream-a\.venv
+D:\QA_agent_wt\stream-a\.venv\Scripts\python.exe -m pip install -c D:\dev-tmp\qa-constraints.txt -e "D:\QA_agent_wt\stream-a[dev]"
+
+# 필수 확인(통과하지 못하면 중단): import 위치가 이 worktree여야 한다
+D:\QA_agent_wt\stream-a\.venv\Scripts\python.exe -c "import qa_agent; print(qa_agent.__file__)"
+```
+- **통과 조건**: 출력 경로가 `D:\QA_agent_wt\stream-a\src\...`로 시작한다. 메인 폴더 경로이면 `STOP`.
+- `evidence-archive/`는 읽기 전용이며 절대 경로로만 읽는다(worktree에는 없다). 테스트와 CI는 `tests/fixtures`의 축소 복사본만 쓴다. 보관본 전체를 쓰는 실행(T-112 실제 5건 등)은 로컬 통합 실행으로 하고 VERIFICATION에 기록한다. CI에서 skip으로 대체하지 않는다.
+- worktree 정리: 줄기가 끝나면 `git worktree remove D:\QA_agent_wt\stream-a`(승인 후). 삭제 전 미병합 브랜치가 없는지 확인한다.
+
 ## C. 기반 완료 확인
 - A: 위 실측으로 확인했다(설치나 변경은 없음).
 - B: **실행**(T-002, 2026-12-21). 실제 결과:
