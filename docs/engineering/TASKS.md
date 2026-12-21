@@ -20,8 +20,8 @@
 | ID | 목표 | REQ·AC | 선행 | L | 완료 조건 |
 |---|---|---|---|---|---|
 | T-001 ✋ | Git 저장소 초기화, `.gitignore`(`data/`, `evidence-archive/`, `.env*`, 캐시), README 골격. GitHub 원격 저장소(공개 여부) 생성 | – | – | L1 | `git status` 깨끗함, 무시 목록 동작 확인 |
-| T-002 ✋ | FOUNDATION B: D 드라이브 venv·pip 캐시, `pyproject.toml`(승인된 의존성), ruff·pytest 실행, Docker PG compose(D 볼륨) 작성(기동은 P3) | NFR-004 | T-001 | L2 | 설치 명령과 버전 기록, 빈 테스트 통과 |
-| T-003 ✋ | QA Agent 자체 CI(ruff + pytest + JUnit artifact). **자기 CI 결과를 스스로 분석하는 dogfooding 기반** | NFR-002 | T-002 | L1 | Actions 1회 성공, JUnit artifact 존재 |
+| T-002 ✋ ✅ DONE | FOUNDATION B: D 드라이브 venv·pip 캐시, `pyproject.toml`(승인된 의존성), ruff·pytest 실행, Docker PG compose(D 볼륨) 작성(기동은 P3) | NFR-004 | T-001 | L2 | 설치 명령과 버전 기록, 빈 테스트 통과 |
+| T-003 ✋ ✅ DONE | QA Agent 자체 CI(ruff + pytest + JUnit artifact). **자기 CI 결과를 스스로 분석하는 dogfooding 기반** | NFR-002 | T-002 | L1 | Actions 1회 성공, JUnit artifact 존재 |
 
 ### P1 처음부터 끝까지 이어지는 얇은 버전 + LLM
 | ID | 목표 | REQ·AC | 선행 | L | 완료 조건 |
