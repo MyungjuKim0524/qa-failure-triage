@@ -1,0 +1,26 @@
+# Evidence & runtime data (never commit: raw CI logs, experiment outputs)
+evidence-archive/
+data/
+
+# Secrets (keep only *.example)
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+reports/
+
+# Editors / OS / AI tool local state
+.vscode/
+.idea/
+.claude/
+Thumbs.db
+.DS_Store

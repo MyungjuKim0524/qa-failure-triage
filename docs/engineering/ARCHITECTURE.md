@@ -1,0 +1,228 @@
+# 기술 설계 — Evidence-driven QA Agent (`qa-failure-triage`)
+
+상태: APPROVED (2026-12-21, 아키텍처 D안) | 버전: 0.1 | 담당: 프로젝트 오너 / 승인: 프로젝트 오너
+
+## 요구사항·제약 / 시스템 경계
+- **요구**: `PRD.md` REQ-001~012, PRIV-001~005, SEC-001~006, NFR-001~005
+- **제약**: 1인 개발, Windows + D 드라이브, 무료·저비용, SUT 읽기 전용, LLM은 be-myagent만 사용(12/31까지 무료)
+- **시스템 경계**
+  - 안쪽: QA Agent 프로세스(CLI, 로컬 API, 웹), 로컬 원본 저장소, 로컬 PostgreSQL
+  - 바깥: GitHub REST API(입력, 비신뢰), be-myagent 릴리즈 `qa-failure-triage`(출력 대상, 응답은 비신뢰)
+
+## 구성요소·책임·의존 방향 / 데이터 흐름
+
+```text
+ GitHub Actions (SUT / lab fork)                         be-myagent  qa-failure-triage
+        │  REST (read-only token)                              ▲  POST /agent/v1/run (x-api-key)
+        ▼                                                      │  정제된 Evidence Pack만
+┌──────────────────────────── QA Agent (로컬) ─────────────────┼──────────────────────────┐
+│ collect/  GitHubClient ─► Collector ─► RawStore (파일 + sha256 매니페스트, 불변)        │
+│ parsers/  SafeXml ─► JUnit 어댑터(pytest · vitest · playwright) ─► 정규화 모델           │
+│ rules/    Policy(TOML) ─► Judge(검사 상태·run 판정) ─► Classifier(flaky·env·not-run)    │
+│           Comparator(run 간 비교)                                                        │
+│ evidence/ PackBuilder ─► guardrails/Sanitizer [가드레일 ① 입력] ─► llm/Provider ────────┘
+│                          guardrails/Validator [가드레일 ② 출력] ◄── 응답(비신뢰)
+│ report/   Markdown 리포트          store/  PostgreSQL (SQLAlchemy, Alembic)
+│ api/ web/ FastAPI 읽기 전용 + Jinja2 화면 (127.0.0.1)     eval/  실험 실행기·채점기
+│ cli.py    모든 쓰기 작업의 진입점
+└──────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+**의존 방향**: `domain`(순수 모델·enum, I/O 없음) ← `rules`, `guardrails`, `evidence`, `report`(순수 로직) ← 어댑터(`collect`, `parsers`, `llm`, `store`, `api`, `web`, `cli`). 순수 로직은 네트워크·DB 없이 단위 테스트한다(NFR-004).
+
+**6개 역할과 모듈의 대응** (에이전트 6개를 따로 두지 않음, DEC-001)
+| 역할 | 구현 | LLM 사용 |
+|---|---|---|
+| Planner | (P1) 변경 파일 기반 영향 분석 규칙 | 아니오 |
+| Executor | GitHub Actions 그대로 (P1: 승인 기반 `workflow_dispatch`) | 아니오 |
+| Observer | Collector + RawStore + Parsers | 아니오 |
+| Evaluator | Judge + Classifier(규칙) → 미분류 클러스터만 LLM | **일부** |
+| Verifier | (P1) 재실행 결과로 flaky·재현 확인 | 아니오 |
+| Reporter | Markdown 템플릿 + LLM 원인 후보(검증 통과분) | 일부 |
+
+**처리 순서(run 1개)**
+1. `collect`
+2. `parse`
+3. `judge`: 판정 확정. **이후 어떤 단계도 판정을 바꿀 수 없다.**
+4. `classify`
+5. 미분류 클러스터마다 `pack → sanitize → (차단 또는 전송) → validate`
+6. `report`
+7. `store`
+
+## 소스 구조 (계획)
+```text
+src/qa_agent/
+  domain/      models.py (CheckResult=규약 v1, TestCaseResult, RunVerdict, Category, enums)
+  parsers/     safe_xml.py, junit_pytest.py, junit_vitest.py, junit_playwright.py
+  collect/     github_client.py, collector.py, raw_store.py
+  rules/       policy.py, judge.py, classify.py, compare.py, normalize.py
+  guardrails/  detectors.py, sanitizer.py, validator.py
+  evidence/    pack_builder.py
+  llm/         provider.py(Protocol), fake.py, bemyagent.py, flow/triage-v1.md(프롬프트 원본)
+  report/      markdown.py, templates/
+  store/       db.py, tables.py, repository.py      (Phase 3)
+  api/ web/    app.py, templates/                     (Phase 3~4)
+  eval/        dataset.py, runner.py, scorer.py
+  cli.py
+config/        policy.academy.toml, sanitizer.toml   (stdlib tomllib, 추가 의존성 없음)
+tests/         unit/, golden/, fixtures/(백업에서 잘라낸 최소 파일)
+```
+
+## 기술·버전 / 선정 근거 / 대안
+| 영역 | 선택 | 근거 | 대안과 기각 사유 |
+|---|---|---|---|
+| 언어 | Python 3.12 (로컬 3.12.10 확인) | SUT와 같은 스택이라 학습 비용 0, 운영·디버깅 경험 재사용 | Node: SUT 백엔드와 달라짐 |
+| 모델·검증 | Pydantic v2 | 규약 v1 모델과 LLM 출력 검증을 같은 도구로 | dataclass + 수동 검증: 코드 증가 |
+| XML | **defusedxml** (승인됨) | 외부 XML은 비신뢰 입력. XXE와 엔티티 폭탄 방어(AC-007) | stdlib ElementTree: 방어 불충분 |
+| HTTP | httpx (+ 내장 MockTransport) | GitHub와 be-myagent 모두. 모킹 라이브러리 추가 불필요 | requests: 테스트 모킹에 별도 라이브러리 필요 |
+| 설정 | TOML + stdlib `tomllib` | 의존성 0 | YAML: 의존성 추가 |
+| CLI | stdlib `argparse` | 의존성 0 | Typer: 편하지만 필수 아님 |
+| DB | PostgreSQL 17 (Docker, D 드라이브 볼륨) + SQLAlchemy 2 + Alembic + psycopg 3 | 유니크 제약으로 멱등 적재, JSONB, SUT와 같은 스택 | SQLite: MVP는 가능하나 SUT 경험을 살리기 어렵고 동시 접근에 약함 (DEC-008) |
+| API·화면 | FastAPI + Jinja2 서버 렌더 | OpenAPI 자동 생성, 화면 3개에 SPA 불필요 (DEC-009) | React: P1 |
+| 테스트·품질 | pytest, ruff | SUT와 같음 | — |
+| LLM | be-myagent 릴리즈 + 직접 만든 `LLMProvider` | 프로젝트 제약. 단일 구조화 호출이라 프레임워크 불필요 (DEC-002, DEC-005) | LangChain·LangGraph: 기각 |
+
+정확한 버전 고정은 FOUNDATION B(T-002)에서 실제 설치 결과로 기록한다.
+
+## LLM 연동 계약 (be-myagent `qa-failure-triage`)
+**플로우(최소 구성, 도구 카드 없음 — SEC-004)**: 채팅 입력 → 구조화 출력(모델: 운영자 제공 모델 중 선택, 형식 지시문 = `llm/flow/triage-v1.md`) → 파서(Stringify) → 채팅 출력
+
+- **프롬프트 원본은 Git**(`llm/flow/triage-vN.md`)에 두고 플로우에 복사한다. 릴리즈 버전과 프롬프트 버전 대응표는 `DEPLOYMENT.md`에서 관리한다.
+- **호출**: `POST <릴리즈 주소>/agent/v1/run`, 헤더 `x-api-key`, 본문 `{"input_value": <Evidence Pack JSON 문자열>, "input_type": "chat", "output_type": "chat"}`
+  - `session_id` 사용 여부는 T-108 실측 후 결정한다.
+  - 응답 텍스트 위치: `outputs[0].outputs[0].results.message.text`
+- **버전 고정**: 평가할 때는 릴리즈별 주소(`<slug>-<hash>`)를 사용해 모델과 프롬프트를 고정한다.
+
+**Evidence Pack (입력, pack_version 1)**: 허용 필드만 둔다(AC-019).
+```json
+{
+  "pack_version": "1",
+  "contract": "triage-v1",
+  "cluster": {"test_key": "...", "tool": "vitest", "occurrences": 1},
+  "deterministic_facts": {"check_status": "FAIL", "attempts": [{"n":1,"status":"FAILED"}],
+                          "base_status": "PASSED", "changed_files_count": 3},
+  "evidence": [
+    {"ref": "E1", "kind": "failure_message", "source": "junit:vitest.xml#<case>", "text": "..."},
+    {"ref": "E2", "kind": "stack_excerpt",   "source": "junit:vitest.xml#<case>", "text": "..."},
+    {"ref": "E3", "kind": "diff_hunk",       "source": "git:<base7>..<head7>:<path>", "text": "..."},
+    {"ref": "E4", "kind": "log_excerpt",     "source": "log:<job>/<step>#L120-L140", "text": "..."},
+    {"ref": "E5", "kind": "test_source",     "source": "git:<head7>:<path>#L30-L60", "text": "..."}
+  ],
+  "allowed_categories": ["PRODUCT_DEFECT","TEST_DEFECT","ENVIRONMENT","FLAKY","TO_INVESTIGATE"]
+}
+```
+
+**출력 스키마** (구조화 출력 카드의 필드와 타입. enum이 없으므로 로컬 Validator가 값 집합을 검사)
+| Name | Type | As List | 로컬 검증 |
+|---|---|---|---|
+| category | str | – | `allowed_categories` 안의 값 |
+| hypothesis | str | – | 1~600자 |
+| evidence_refs | str | ✓ | 1개 이상, 모두 pack의 ref 안 (AC-023) |
+| suspected_files | str | ✓ | pack 안에 등장한 경로만 |
+| confidence | str | – | LOW / MEDIUM / HIGH |
+| next_check | str | – | 1~300자 |
+| insufficient_evidence | bool | – | true이면 category는 TO_INVESTIGATE여야 함 |
+
+**출력 가드레일(Validator) 순서**
+1. JSON 파싱(실패 또는 안내문 → `PROVIDER_INVALID`, AC-022)
+2. 스키마 검사
+3. 근거 실존 검사(→ `REJECTED_UNGROUNDED`)
+4. 개인정보 재검사(PRIV-003)
+5. `ACCEPTED`
+
+판정 필드는 출력 계약에 아예 없다. LLM 출력은 판정 데이터 구조에 쓸 수 있는 경로가 없다(AC-024).
+
+## 데이터 모델 (Phase 3, 요약)
+```text
+repository      (id, owner, name, UNIQUE(owner,name))
+ci_run          (id, repository_id, gh_run_id, attempt, head_sha, head_branch, event, pr_number,
+                 conclusion, started_at, completed_at, collected_at,
+                 UNIQUE(repository_id, gh_run_id, attempt))
+ci_job          (id, ci_run_id, name, conclusion, failed_step, log_ref)
+raw_artifact    (id, ci_run_id, name, path, sha256, size, status[OK|EXPIRED|REJECTED],
+                 UNIQUE(ci_run_id, name))
+test_case       (id, repository_id, test_key, tool, UNIQUE(repository_id, test_key))
+test_result     (id, ci_run_id, test_case_id, raw_artifact_id, status, duration_ms,
+                 message_hash, message_excerpt_sanitized)
+check_result    (id, ci_run_id, check_id, required, status, counts JSONB, reason)   ← 규약 v1
+run_verdict     (ci_run_id PK, verdict, reasons JSONB, policy_version, rule_version)
+failure_cluster (id, ci_run_id, cluster_key, category, decided_by[RULE|LLM|NONE])
+analysis        (id, failure_cluster_id, provider, release_version, prompt_version, input_hash,
+                 pack_size, masked_count, http_status, latency_ms, outcome, output JSONB, created_at)
+```
+- **원본과 정규화의 관계**: 모든 `test_result`는 `raw_artifact`를 통해 원본 파일과 sha256으로 역추적된다.
+- **멱등성**: 유니크 제약 + upsert, artifact sha256 비교(AC-002, AC-028).
+- **판정과 분석의 분리**: `run_verdict`는 Judge만 쓰고, `analysis`는 Provider 경로만 쓴다(AC-024).
+
+## API (읽기 전용, 127.0.0.1)
+| 메서드 | 경로 | 내용 |
+|---|---|---|
+| GET | `/health` | 상태 |
+| GET | `/runs?repo=&branch=&verdict=&limit=` | run 목록 |
+| GET | `/runs/{id}` | 판정, 검사, 클러스터, 분석 요약 |
+| GET | `/runs/{id}/report.md` | Markdown 리포트 |
+| GET | `/compare?base=&target=` | 비교 결과 |
+| GET | `/tests/{test_key}/history` | 테스트별 이력 |
+
+쓰기 작업은 CLI만 한다: `collect`, `judge`, `analyze`, `report`, `compare`, `verify-archive`, `eval run|score`, `purge`. 그래서 MVP에는 인증이 필요 없다(DEC-009). 계약은 `docs/api/openapi.json`으로 생성하고 `--check`로 확인한다.
+
+## 실패 처리·관측성·성능 / 배포·복구
+| 상황 | 처리 |
+|---|---|
+| GitHub 403(rate limit) 또는 5xx | 지수 백오프 최대 3회, 이후 수집 실패를 보고(부분 저장 없음) |
+| artifact 만료 | `raw_artifact.status=EXPIRED` → 해당 검사 `NOT_RUN(evidence_expired)` → `BLOCKED` |
+| XML 거부 또는 파싱 실패 | `REJECTED` → `NOT_RUN(evidence_unreadable)` |
+| be-myagent 429 / 5xx / 타임아웃 | 백오프 최대 3회 / 재시도 1회 → `PROVIDER_ERROR`, 클러스터는 `TO_INVESTIGATE` |
+| HTTP 200인데 답이 아닌 응답(세션 제한 안내 등) | `PROVIDER_INVALID` (AC-022) |
+| 입력 가드레일 잔여 탐지 | 전송 안 함 → `BLOCKED_BY_GUARDRAIL` (AC-035) |
+| DB 오류 | run 단위 트랜잭션 롤백 |
+
+- **관측성**
+  - JSON lines 로그(`data/logs/`)에 run_id와 analysis_id를 남긴다.
+  - `analysis` 테이블이 LLM 호출의 기준 기록이다. be-myagent 모니터링에는 호출별 토큰이 없고 500 오류도 남지 않기 때문이다.
+  - 토큰은 배포 시간대의 총 토큰을 호출 수로 나눠 추정하고, 추정치라고 표시한다.
+- **성능**: NFR-001(실측해서 기록)
+- **배포**
+  - QA Agent는 로컬에서만 실행한다.
+  - be-myagent 릴리즈는 **평가나 배치 작업 시간에만 배포하고 끝나면 배포를 중지한다.** 절차는 `DEPLOYMENT.md`에 둔다(T-108에서 작성).
+- **복구**: 원본 저장소는 불변이라 DB는 언제든 원본에서 다시 만들 수 있다(`rebuild` 명령, Phase 3).
+
+## 데이터 보존
+| 데이터 | 위치 | 보존 | 삭제 |
+|---|---|---|---|
+| 원본 증적 | `D:\QA_agent\data\raw` (Git 제외) | 프로젝트 종료까지 | `purge --run` (AC-038) |
+| 동결 백업 | `D:\QA_agent\evidence-archive` (Git 제외) | 영구 (정답 데이터 원본) | 수동만 |
+| DB | Docker 볼륨(D 드라이브) | 원본에서 재생성 가능 | `purge` |
+| be-myagent 측 | 외부 | **알 수 없음**(문서에 없음) → 보내는 내용을 최소화 | 해당 없음 |
+| Git 포함 fixture | `tests/fixtures` | 최소로 자른 합성 데이터만 | — |
+
+## 구성요소 필요성 및 시스템 연결
+- **필요**: 백엔드(수집·판정·분석), DB(이력·비교·멱등), 최소 웹(시연·조회)
+- **제외**: 회원가입·로그인(로컬 단일 사용자), 클라우드 배포, 큐·캐시·워커(배치는 CLI로 충분)
+- **경로**: 브라우저 → HTTP(127.0.0.1) → FastAPI → PostgreSQL / CLI → GitHub API·be-myagent(HTTPS)
+
+## 보안 설계 — 가드레일 4계층
+| 계층 | 위협 | 완화 | AC |
+|---|---|---|---|
+| ① 입력 (외부 전송 전) | 개인정보·비밀값 유출, 과도한 데이터 전송 | 허용 필드 pack, 크기 상한, Sanitizer 마스킹, 잔여 탐지 시 차단, 전송 감사 로그 | 019, 034, 035, 037 |
+| ② 출력 | 환각, 형식 위반, 응답 속 개인정보 | 스키마, 근거 실존, 값 집합, 재검사 | 021~023, 036 |
+| ③ 행동 | LLM이 판정 변경·명령 실행·외부 조회 | 판정 필드가 출력 계약에 없음, 도구 카드 없음, 판정 후 단계에서 쓰기 경로 없음 | 024, 041, 042 |
+| ④ 운영 | 키 유출, 과다 호출, IP 차단, 비용 | 환경변수 키, 로그 마스킹, 최소 권한 키(호출 대상 1개, 만료 설정), 호출 제한, 배포 시간대 관리 | 039, 040, 043 |
+
+- **보호 자산**: GitHub 토큰, be-myagent API 키, 원본 증적(합성 데이터지만 비신뢰), 정답 라벨(평가 무결성)
+- **신뢰 경계**
+  - GitHub API에서 오는 입력 → 비신뢰(XML, 로그, 커밋 메시지)
+  - be-myagent → 외부 수신자이자 비신뢰 응답
+  - 로컬 API → 127.0.0.1, 읽기 전용
+- **잔여 위험**
+  - be-myagent의 데이터 보관과 처리 위치를 알 수 없다 → 합성 데이터 + 최소 전송으로 수용(DEC-006)
+  - 정규식 탐지기는 미탐(false negative)이 생길 수 있다 → 잔여 탐지 + 허용 필드 구조로 보완하고, 미탐 사례는 코퍼스에 추가한다
+  - 플랫폼 쪽 "Guardrail 차단"은 우리 가드레일을 대신하지 않는다
+
+## 주요 결정 ID / 미정 사항 / 승인
+- 결정: DEC-001~DEC-013 (`docs/records/DECISIONS.md`)
+- 미정
+  - be-myagent 세션 정책의 실제 동작과 `session_id` 사용 여부(T-108)
+  - 사용할 모델
+  - 정확한 패키지 버전(T-002)
+- 승인: 2026-12-21 프로젝트 오너
