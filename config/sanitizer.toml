@@ -1,0 +1,11 @@
+# Input guardrail settings (PRIV-001). Read with stdlib tomllib.
+# Detector patterns and reserved email domains are fixed in code
+# (src/qa_agent/guardrails/detectors.py); this file can only add protection.
+version = 1
+
+[secret_env]
+# Environment variables whose actual values are masked wherever they appear
+# (raw, URL-encoded and JSON-escaped forms). Values are read at runtime and
+# never written anywhere. A configured value shorter than 8 characters is
+# rejected at load time instead of being skipped.
+names = ["QA_GITHUB_TOKEN", "QA_BEMYAGENT_API_KEY", "QA_DATABASE_URL"]
