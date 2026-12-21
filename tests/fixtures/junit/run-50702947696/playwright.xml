@@ -1,0 +1,16 @@
+<testsuites id="" name="" tests="5" failures="0" skipped="0" errors="0" time="17.34836">
+<testsuite name="auth-rbac.spec.ts" timestamp="2026-12-21T00:46:48.815Z" hostname="chromium" tests="3" failures="0" skipped="0" time="8.515" errors="0">
+<testcase name="Task 14-A1: 핵심 로그인 및 권한 경계 (R19) › 관리자 로그인·로그아웃 및 관리자 메뉴 접근" classname="auth-rbac.spec.ts" time="1.752">
+</testcase>
+<testcase name="Task 14-A1: 핵심 로그인 및 권한 경계 (R19) › 교사는 담당 반만 접근 가능하며 타 반 URL·API 직접 접근이 차단된다" classname="auth-rbac.spec.ts" time="2.934">
+</testcase>
+<testcase name="Task 14-A1: 핵심 로그인 및 권한 경계 (R19) › 비활성화된 계정의 기존 브라우저 세션은 즉시 차단된다" classname="auth-rbac.spec.ts" time="3.829">
+</testcase>
+</testsuite>
+<testsuite name="workflows.spec.ts" timestamp="2026-12-21T00:46:48.815Z" hostname="chromium" tests="2" failures="0" skipped="0" time="8.275" errors="0">
+<testcase name="Task 14-A2: 핵심 교육 업무 E2E (R20, R14) › 분석 화면에서 출결·성적 원본 기록으로 이동할 수 있다" classname="workflows.spec.ts" time="3.274">
+</testcase>
+<testcase name="Task 14-A2: 핵심 교육 업무 E2E (R20, R14) › 엑셀 미리보기·확정 후 생성된 메시지 초안을 확정하고 모의 발송한다" classname="workflows.spec.ts" time="5.001">
+</testcase>
+</testsuite>
+</testsuites>

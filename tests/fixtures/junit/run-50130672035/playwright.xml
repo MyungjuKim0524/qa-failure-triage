@@ -1,0 +1,64 @@
+<testsuites id="" name="" tests="5" failures="1" skipped="0" errors="0" time="27.709903">
+<testsuite name="auth-rbac.spec.ts" timestamp="2026-12-17T18:50:36.139Z" hostname="chromium" tests="3" failures="0" skipped="0" time="8.489" errors="0">
+<testcase name="Task 14-A1: 핵심 로그인 및 권한 경계 (R19) › 관리자 로그인·로그아웃 및 관리자 메뉴 접근" classname="auth-rbac.spec.ts" time="1.826">
+</testcase>
+<testcase name="Task 14-A1: 핵심 로그인 및 권한 경계 (R19) › 교사는 담당 반만 접근 가능하며 타 반 URL·API 직접 접근이 차단된다" classname="auth-rbac.spec.ts" time="2.873">
+</testcase>
+<testcase name="Task 14-A1: 핵심 로그인 및 권한 경계 (R19) › 비활성화된 계정의 기존 브라우저 세션은 즉시 차단된다" classname="auth-rbac.spec.ts" time="3.79">
+</testcase>
+</testsuite>
+<testsuite name="workflows.spec.ts" timestamp="2026-12-17T18:50:36.139Z" hostname="chromium" tests="2" failures="1" skipped="0" time="18.041" errors="0">
+<testcase name="Task 14-A2: 핵심 교육 업무 E2E (R20, R14) › 분석 화면에서 출결·성적 원본 기록으로 이동할 수 있다" classname="workflows.spec.ts" time="12.732">
+<system-out>
+<![CDATA[
+[[ATTACHMENT|../test-results/workflows-Task-14-A2-핵심-교육-629f6-화면에서-출결·성적-원본-기록으로-이동할-수-있다-chromium/test-failed-1.png]]
+
+[[ATTACHMENT|../test-results/workflows-Task-14-A2-핵심-교육-629f6-화면에서-출결·성적-원본-기록으로-이동할-수-있다-chromium/error-context.md]]
+
+[[ATTACHMENT|../test-results/workflows-Task-14-A2-핵심-교육-629f6-화면에서-출결·성적-원본-기록으로-이동할-수-있다-chromium/trace.zip]]
+]]>
+</system-out>
+<failure message="expect(locator).toBeVisible() failed" type="expect.toBeVisible">
+<![CDATA[  [chromium] › workflows.spec.ts:40:3 › Task 14-A2: 핵심 교육 업무 E2E (R20, R14) › 분석 화면에서 출결·성적 원본 기록으로 이동할 수 있다 
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByText('E2E 단원평가 A').first()
+    Expected: visible
+    Timeout: 10000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" getByText('E2E 단원평가 A').first() with timeout 10000ms
+      - waiting for getByText('E2E 단원평가 A').first()
+
+
+      54 |       `/analytics?tab=grades&classroom=${seed.class_a.id}&student=${seed.student_a.id}`,
+      55 |     )
+    > 56 |     await expect(page.getByText('E2E 단원평가 A').first()).toBeVisible()
+         |                                                        ^
+      57 |     await page.getByRole('button', { name: '학습 현황' }).first().click()
+      58 |     await expect(page).toHaveURL(
+      59 |       new RegExp(`/classes\\?classroom=${seed.class_a.id}.*tab=progress.*day=`),
+        at /home/runner/work/AcademyMessageManager/AcademyMessageManager/frontend/e2e/workflows.spec.ts:56:56
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../test-results/workflows-Task-14-A2-핵심-교육-629f6-화면에서-출결·성적-원본-기록으로-이동할-수-있다-chromium/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../test-results/workflows-Task-14-A2-핵심-교육-629f6-화면에서-출결·성적-원본-기록으로-이동할-수-있다-chromium/error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    ../test-results/workflows-Task-14-A2-핵심-교육-629f6-화면에서-출결·성적-원본-기록으로-이동할-수-있다-chromium/trace.zip
+    Usage:
+
+        npx playwright show-trace ../test-results/workflows-Task-14-A2-핵심-교육-629f6-화면에서-출결·성적-원본-기록으로-이동할-수-있다-chromium/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+]]>
+</failure>
+</testcase>
+<testcase name="Task 14-A2: 핵심 교육 업무 E2E (R20, R14) › 엑셀 미리보기·확정 후 생성된 메시지 초안을 확정하고 모의 발송한다" classname="workflows.spec.ts" time="5.309">
+</testcase>
+</testsuite>
+</testsuites>
