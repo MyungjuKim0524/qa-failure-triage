@@ -56,7 +56,7 @@
   - 입력 가드레일 차단 테스트 100% 통과
 
 ## 제약 / 미정 질문 / 사용자 승인
-- **제약**: 1인 개발, 공개 포트폴리오 프로젝트, MVP 2~4주. LLM 부분은 be-myagent Builder에서 구현(`qa-failure-triage`). be-myagent는 12/31까지 무료. SUT는 읽기 전용이고, 결함 주입은 별도 lab fork에서만 한다.
+- **제약**: 1인 개발, 공개 저장소(외부 독자가 문서와 증거만으로 재현·검증할 수 있어야 함), MVP 2~4주. LLM 부분은 be-myagent Builder에서 구현(`qa-failure-triage`). be-myagent는 12/31까지 무료. SUT는 읽기 전용이고, 결함 주입은 별도 lab fork에서만 한다.
 - **미정**: 하루 투입 시간과 마감일, 동료 인터뷰 가능 여부, 실제 실패 5건의 원인 라벨, 2027-01-01 이후 be-myagent 요금.
 - **승인**: 2026-12-21 프로젝트 오너가 추천안을 일괄 승인했다(아키텍처 D안, P0 범위, lab fork, Markdown+서버 렌더 UI, 평가 A 제외, defusedxml, 합성 CI 로그만 정제 후 전송).
 

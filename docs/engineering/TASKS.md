@@ -1,81 +1,144 @@
 # 로드맵 및 작업 명세
 
-상태: APPROVED (계획, 2026-12-21) | 버전: 0.1 | 담당: 프로젝트 오너 / 승인: 프로젝트 오너
-> 날짜는 **하루 약 12시간 투입(2026-12-21 오너 확인)** 기준 목표다. 작업 하나는 1~2시간, 검증까지 포함한다. 모드는 기본 BUILD이고 모델 등급은 기본 M2다. **LLM 평가(P2)는 12/28 완료가 목표이고, 무료 기간 마지막 날인 12/31까지 3일 버퍼**를 둔다.
+상태: APPROVED (계획) | 버전: 0.2 | 담당: 프로젝트 오너 / 승인: 프로젝트 오너 (병렬 실행 방식 승인 2026-12-21)
+> 날짜는 **하루 약 12시간 투입** 기준 **목표**이며 보장이 아니다. 작업 하나는 1~2시간, 검증까지 포함한다. 모드는 기본 BUILD, 모델 등급은 Task별로 표시한다. 일정에 포함되지 않은 가정: 사용자의 승인·직접 작업(be-myagent, 라벨링)이 지연 없이 이루어짐, be-myagent 릴리즈 검수 약 30분, 세션 제한이 문서대로 동작.
+> v0.2 변경: 병렬 실행(DEC-014) 도입. 실제 의존 관계를 재분석해 직렬이던 선행 관계를 정정하고, T-108a·T-109a/b·T-207a/b를 분리했다.
 
 ## Phase / 목표 / 의존성 / 종료 게이트
 | Phase | 기간(목표) | 사용자 가치·기반 결과 | 종료 게이트 |
 |---|---|---|---|
-| P0 기반 | 12/22 | 저장소, 개발환경, 자체 CI | FOUNDATION A·B 실행 증거, `pytest`·`ruff` 통과 |
-| **P1 처음부터 끝까지 이어지는 얇은 버전 + LLM** | 12/22~12/24 | 백업한 실패 run 1건을 넣으면 판정과 근거 기반 리포트가 나온다 | 실제 실패 5건 리포트 생성, 가드레일 AC 전부 통과, 릴리즈 v0.x 호출 성공, **L3 독립 검수(가드레일)** |
-| **P2 정답 데이터와 LLM 평가** | 12/25~12/28 (버퍼 ~12/31) | 효과를 수치로 확인한다 | 라벨 동결 해시, 교차 에이전트 라벨 검토, v1.0 동결, test 결과 채점, VERIFICATION 기록 |
-| P3 영속화와 이력 | 12/29~12/30 | 이력, 비교, 조회 API | 멱등 적재, 비교 AC, OpenAPI `--check` |
-| P4 화면과 마무리 | 12/31~1/2 | 시연 가능한 포트폴리오 | 3화면, README, 보안 점검, **독립 검수** |
-| P5 (P1 기능, 선택) | 이후 | F-101 주장 vs 증적 대조 등 | 별도 승인 |
+| P0 기반 | 12/21 **완료** | 저장소, 개발환경, 자체 CI | T-001~003 DONE, Actions 성공 |
+| **G0 계약 고정** | 12/22 오전 | 줄기들이 공유할 도메인·LLM 계약과 be-myagent 준비물 | 계약 모델 ↔ ARCHITECTURE 대조 테스트 통과, 동결 SHA 기록 |
+| **P1 얇은 버전 + LLM** (병렬 A·B·C) | 12/22 오후~12/24 | 백업한 실패 run을 넣으면 판정과 근거 기반 리포트가 나온다 | 실제 실패 5건 리포트, 가드레일 AC 전부 통과, 릴리즈 v0.x 호출 성공, **L3 독립 검수** |
+| **P2 정답 데이터와 LLM 평가** | 12/24~12/26 (버퍼 ~12/31) | 효과를 수치로 확인한다 | 라벨 동결 해시, 교차 에이전트 라벨 검토, v1.0 동결, test 결과 채점, VERIFICATION 기록 |
+| P3 영속화와 이력 (줄기 D) | 12/24~12/27 | 이력, 비교, 조회 API | 멱등 적재, 비교 AC, OpenAPI `--check` |
+| P4 화면과 마무리 | 12/27~12/29 | 시연 가능한 공개 프로젝트 | 3화면, README, 보안 점검, **독립 검수** |
+| P5 (P1 기능, 선택) | MVP 이후 | F-101 주장 vs 증적 대조 등 | 별도 승인 |
+
+- **MVP 100% 정의**: P0 기능 F-001~F-012 전체 구현, PRD 완료 조건 AC-001~044 전부 PASS(사유가 있는 N/A 제외), 평가 결과 기록, L3 독립 검수 PASS. 이 밖의 기능은 MVP 이후다.
+- **목표일**: MVP 12/29, LLM 평가 12/26. **한계일**(이후는 범위 축소 논의): MVP 1/2, LLM 평가 12/31(무료 기간).
+- **임계 경로**: G0 → 줄기 A(T-103→102→104→105→107→111→112) → P1 독립 검수 → T-207b → T-208 → T-209 → T-403. 다른 줄기는 이 경로를 기다리게 하지 않도록 설계했다.
 
 ## Task 목록
-표기: L=검증 수준, ✋=시작 전 사용자 승인 필요
+표기: L=검증 수준, ✋=시작 전 사용자 승인·직접 작업 필요, 줄기: G0·A·B·C·D(코딩 세션), U(사용자 직접), M(Main 세션)
 
-### P0 기반
+### P0 기반 (완료)
 | ID | 목표 | REQ·AC | 선행 | L | 완료 조건 |
 |---|---|---|---|---|---|
-| T-001 ✋ | Git 저장소 초기화, `.gitignore`(`data/`, `evidence-archive/`, `.env*`, 캐시), README 골격. GitHub 원격 저장소(공개 여부) 생성 | – | – | L1 | `git status` 깨끗함, 무시 목록 동작 확인 |
-| T-002 ✋ ✅ DONE | FOUNDATION B: D 드라이브 venv·pip 캐시, `pyproject.toml`(승인된 의존성), ruff·pytest 실행, Docker PG compose(D 볼륨) 작성(기동은 P3) | NFR-004 | T-001 | L2 | 설치 명령과 버전 기록, 빈 테스트 통과 |
-| T-003 ✋ ✅ DONE | QA Agent 자체 CI(ruff + pytest + JUnit artifact). **자기 CI 결과를 스스로 분석하는 dogfooding 기반** | NFR-002 | T-002 | L1 | Actions 1회 성공, JUnit artifact 존재 |
+| T-001 ✅ | Git 저장소, `.gitignore`, README 골격, 공개 원격 | – | – | L1 | 완료 |
+| T-002 ✅ | FOUNDATION B: D 드라이브 venv·pip 캐시, `pyproject.toml`, ruff·pytest, Docker PG compose(작성만) | NFR-004 | T-001 | L2 | 완료(FOUNDATION C) |
+| T-003 ✅ | 자체 CI(ruff + pytest + JUnit artifact) | NFR-002 | T-002 | L1 | 완료(run 50744444569) |
 
-### P1 처음부터 끝까지 이어지는 얇은 버전 + LLM
-| ID | 목표 | REQ·AC | 선행 | L | 완료 조건 |
-|---|---|---|---|---|---|
-| T-101 | 도메인 모델: CheckResult(규약 v1), TestCaseResult, RunVerdict, Category, 집계 불변식 | REQ-004 | T-002 | L1 | 모델 단위 테스트 |
-| T-102 | JUnit 어댑터 3종 + 백업에서 잘라낸 fixture | AC-005, AC-006 | T-101 | L1 | AC-005 집계 정확히 일치, 한글 케이스 UTF-8 |
-| T-103 | SafeXml(defusedxml, 크기·깊이 상한) | AC-007 | T-102 | L2 | 악성 XML 4종 거부 |
-| T-104 | 정책 TOML + Judge(필수 job·파일·모듈, 0개 실행, 우선순위) | AC-008~012 | T-102 | L2 | 판정 테스트 + 백업 run 판정이 골든 파일과 일치 |
-| T-105 | Classifier: attempt 기반 flaky, 환경 시그니처, 클러스터링·메시지 정규화 | AC-013~015 | T-104 | L2 | 50027729111이 UNSTABLE로 판정 |
-| T-106 | **입력 가드레일**: 탐지기, Sanitizer, 잔여 탐지 시 차단, 합성 코퍼스 | AC-034, AC-035, AC-037 | T-101 | **L3** | 코퍼스 전부 마스킹, 차단 시 HTTP 0회 |
-| T-107 | PackBuilder: 허용 필드, ref 부여, 크기 상한, diff·테스트 소스 발췌(GitHub compare/contents API, 읽기 전용) | AC-019, AC-020 | T-105, T-106 | L2 | 실제 실패 5건 pack 생성, 상한 준수 |
-| T-108 ✋ | **be-myagent**: Agent `qa-failure-triage` 생성, 플로우(도구 카드 없음), 구조화 출력, Playground 검증 → 릴리즈 v0.1 → 배포 → **스파이크 측정**(응답 경로, 세션 동작, 200 안내문, 지연) → 배포 중지. `DEPLOYMENT.md`에 절차 기록 | AC-042, DEC-005 | T-107 | L2 | 측정 결과를 VERIFICATION에 기록, 키는 환경변수로만 |
-| T-109 | LLMProvider 프로토콜, FakeProvider, BeMyAgentProvider(호출 제한, 백오프, 감사 로그) | AC-021, AC-022, AC-025, AC-039, AC-040 | T-108 | L3 | MockTransport 테스트 + 실제 호출 1회 |
-| T-110 | **출력 가드레일**: Validator(JSON, 스키마, 근거 실존, 값 집합, 개인정보 재검사), 판정 불변 속성 테스트, 인젝션 테스트 | AC-023, AC-024, AC-036, AC-041 | T-109 | **L3** | 속성 테스트 통과 |
-| T-111 | Markdown 리포트(섹션 순서, "후보" 표기, ref 링크) | AC-026 | T-110 | L1 | 골든 리포트 일치 |
-| T-112 | CLI `qa-agent analyze --run-dir`, 실제 실패 5건 처음부터 끝까지 실행 + **P1 독립 검수(새 세션, 가드레일 중심)** | AC-027 | T-111 | L3 | 리포트 5건, 검수 기록 |
+### G0 계약 고정 (병렬 시작 전 게이트, 두 Task는 서로 독립이라 동시 진행)
+| ID | 줄기 | 목표 | REQ·AC | 선행 | L | 완료 조건 |
+|---|---|---|---|---|---|---|
+| T-101 | G0-1 | 도메인 모델: CheckResult(규약 v1), TestCaseResult, RunVerdict, Category, 집계 불변식. **계약 모델**: EvidencePack(pack_version 1), TriageOutput, AnalysisOutcome(ARCHITECTURE §LLM 연동 계약과 1:1). **CLI 서브커맨드 등록 이음새**(영역별 `<area>/cli.py`의 `register()`를 `cli.py`가 불러옴) | REQ-004, REQ-007 | T-002 | L2 | 모델 단위 테스트 + **ARCHITECTURE 필드 표와 대조하는 테스트**, 동결 SHA 기록 |
+| T-108a | G0-2 | be-myagent 준비물: 프롬프트 `src/qa_agent/llm/flow/triage-v1.md`(입력은 비신뢰 데이터, 출력 계약, 지시문 무시, 판정 필드 없음), **손으로 쓴 합성** 샘플 pack 5종(분류별 + 인젝션 문구 1건) `tests/fixtures/packs/`, 구조화 출력 필드 표, T-108 체크리스트를 `DEPLOYMENT.md` 초안으로 | AC-042 지원 | T-002 | L2 | 오너가 그대로 붙여 넣어 Playground에서 시험할 수 있음 |
+
+### P1 얇은 버전 + LLM
+| ID | 줄기 | 목표 | REQ·AC | 선행 | L | 완료 조건 |
+|---|---|---|---|---|---|---|
+| T-103 | A | SafeXml(defusedxml, 크기·깊이 상한). 파서는 표준 XML 파서를 쓰지 않는다 | AC-007 | T-101 | L2 | 악성 XML 4종 거부 |
+| T-102 | A | JUnit 어댑터 3종 + 백업에서 잘라낸 fixture(커밋 전 개인정보 스캔) | AC-005, AC-006 | T-103 | L1 | AC-005 집계 정확히 일치, 한글 케이스 UTF-8 |
+| T-104 | A | 정책 TOML + Judge(필수 job·파일·모듈, 0개 실행, 우선순위) | AC-008~012 | T-102 | L2 | 판정 테스트 + 백업 run 판정이 골든 파일과 일치 |
+| T-105 | A | Classifier: attempt 기반 flaky, 환경 시그니처, 클러스터링·메시지 정규화 | AC-013~015 | T-104 | L2 | 50027729111이 UNSTABLE로 판정 |
+| T-106 | B | **입력 가드레일**: 탐지기, Sanitizer, 잔여 탐지 시 차단, 합성 코퍼스 | AC-034, AC-035, AC-037 | T-101 | **L3** | 코퍼스 전부 마스킹, 차단 시 HTTP 0회 |
+| T-107 | A | PackBuilder: 허용 필드, ref 부여, 크기 상한. 변경 diff·테스트 소스는 `DiffSource` 프로토콜로 받고(테스트는 가짜 구현), 실제 GitHub 구현은 T-201 | AC-019, AC-020 | T-105, T-106 | L2 | 실제 실패 5건 pack 생성(T-201 이후 실제 diff), 상한 준수 |
+| T-108 ✋ | U | **be-myagent**(사용자 직접): Agent `qa-failure-triage` 생성, T-108a의 프롬프트로 플로우 구성(도구 카드 없음), Playground 시험 → 릴리즈 v0.1 → 배포 → **스파이크 측정**(응답 경로, 세션 동작, 200 안내문, 지연, 모델) → 배포 중지. 측정은 합성 샘플만 사용 | AC-042, DEC-005 | T-108a | L2 | 측정 결과를 M에게 전달 → VERIFICATION 기록, 키는 환경변수로만 |
+| T-109a | B | LLMProvider 프로토콜, FakeProvider, BeMyAgentProvider(문서화된 요청·응답 형태, MockTransport), 호출 제한·백오프·감사 로그, **HTTP 200 안내문을 실패로 처리** | AC-021, AC-022, AC-025, AC-039, AC-040 | T-101 | **L3** | MockTransport 테스트 통과 |
+| T-109b | B | 스파이크 결과 반영(응답 경로, `session_id` 사용 여부) + 실제 호출 1회(합성 샘플) | AC-025 | T-108, T-109a | L2 | 실제 응답이 Validator를 통과하는 기록 |
+| T-110 | B | **출력 가드레일**: Validator(JSON, 스키마, 근거 실존, 값 집합, 개인정보 재검사), 판정 불변 속성 테스트, 인젝션 테스트 | AC-023, AC-024, AC-036, AC-041 | T-106, T-109a | **L3** | 속성 테스트 통과 |
+| T-111 | A | Markdown 리포트(섹션 순서, "후보" 표기, ref 링크). LLM 분석은 계약 모델과 FakeProvider 결과로 시험 | AC-026 | T-105, T-101 | L1 | 골든 리포트 일치 |
+| T-112 | A | CLI `qa-agent analyze --run-dir`, 실제 실패 5건 끝까지 실행(실제 LLM 호출은 T-108·T-109b 이후) + **P1 독립 검수(새 세션, 가드레일 중심)** | AC-027 | T-107, T-110, T-111, T-201 | **L3** | 리포트 5건, 검수 기록 |
 
 ### P2 정답 데이터와 LLM 평가
-| ID | 목표 | REQ·AC | 선행 | L | 완료 조건 |
-|---|---|---|---|---|---|
-| T-201 | Collector + RawStore(GitHub REST: runs, attempts, jobs, artifacts, logs), 매니페스트, `verify-archive`, 백업 가져오기 | AC-001~004 | T-112 | L2 | 백업과 같은 sha256으로 재수집 |
-| T-202 ✋ | lab fork 생성, Actions 활성화, **주입 카탈로그 확정과 라벨 동결**(해시 기록) | DEC-010 | T-201 | L2 | 카탈로그 27건, 해시 |
-| T-203 | 주입 배치 1: NOT_RUN·ENVIRONMENT (fork 브랜치, CI 실행, 수집) | – | T-202 | L1 | run 수집 완료 |
-| T-204 | 주입 배치 2: PRODUCT·TEST | – | T-202 | L1 | 〃 |
-| T-205 | 주입 배치 3: FLAKY (반복 실행) | – | T-202 | L1 | 〃 |
-| T-206 ✋ | GT-REAL 라벨링(오너와 함께, 근거 링크) + **교차 에이전트 라벨 검토**(Codex 또는 Antigravity, 분석기 출력은 보여주지 않음) | – | T-201, T-202 | L2 | 라벨 33건 검토 기록, 불일치 해소 후 동결 |
-| T-207 | 평가 하네스: 실행기(B1/B2/B3 × 반복), 채점기(해시 검사, 지표), 저장 | AC-031, AC-032 | T-112 | L2 | 재채점 시 같은 값 |
-| T-208 | dev split 튜닝(최대 2회) → **릴리즈 v1.0 동결** | – | T-207, T-203~205 | L2 | 튜닝 기록, 릴리즈 주소·모델 기록 |
-| T-209 | test split + GT-REAL 실행, B0 수동 측정, 채점, VERIFICATION 결과 초안 (**12/31까지**) | AC-033 | T-208, T-206 | L3 | 결과표, 한계 기록, 배포 중지 확인 |
+| ID | 줄기 | 목표 | REQ·AC | 선행 | L | 완료 조건 |
+|---|---|---|---|---|---|---|
+| T-201 | C | Collector + RawStore(GitHub REST: runs, attempts, jobs, artifacts, logs), 매니페스트, `verify-archive`, 백업 가져오기, **DiffSource·소스 조회 GitHub 구현**(읽기 전용) | AC-001~004 | T-101 | L2 | 백업과 같은 sha256으로 재수집 |
+| T-202 ✋ | C+U | lab fork 생성(승인), Actions 활성화, **주입 카탈로그**(`docs/planning/INJECTION_CATALOG.md`) 확정 | DEC-010 | – | L2 | 카탈로그 27건, 해시 |
+| T-203 | C | 주입 배치 1: NOT_RUN·ENVIRONMENT (fork 브랜치, CI 실행, 수집) | – | T-202, T-201 | L1 | run 수집 완료 |
+| T-204 | C | 주입 배치 2: PRODUCT·TEST | – | T-202, T-201 | L1 | 〃 |
+| T-205 | C | 주입 배치 3: FLAKY (반복 실행) | – | T-202, T-201 | L1 | 〃 |
+| T-206 ✋ | U | GT-REAL 라벨링(근거 링크) + **교차 에이전트 라벨 검토**(Codex·Antigravity, 분석기 출력은 보여주지 않음) | – | T-201, T-202 | L2 | 라벨 33건 검토 기록, 불일치 해소 후 동결 |
+| T-207a | C | 평가 데이터셋 로더, **채점기**(지표, 라벨 해시 검사), 결과 저장 | AC-031, AC-032 | T-101 | L2 | 재채점 시 같은 값, 해시 불일치 거부 |
+| T-207b | E | 실행기(B1/B2/B3 × 반복), 원시 출력 저장 | AC-032 | T-112, T-207a | L2 | 가짜 Provider로 전 조건 실행 |
+| T-208 ✋ | E+U | dev split에서 프롬프트 튜닝(**Playground로 먼저 다듬고**, API 평가는 릴리즈 단위로만, 최대 2회) → **릴리즈 v1.0 동결** | – | T-207b, T-203~205, T-206 | L2 | 튜닝 기록, 릴리즈 주소·모델 기록 |
+| T-209 | E | test split + GT-REAL 실행, B0 수동 측정, 채점, VERIFICATION 결과 초안 | AC-033 | T-208 | **L3** | 결과표, 한계 기록, 배포 중지 확인 |
 
-### P3 영속화와 이력
-| ID | 목표 | REQ·AC | 선행 | L | 완료 조건 |
-|---|---|---|---|---|---|
-| T-301 ✋ | PG 컨테이너 기동(D 볼륨), SQLAlchemy 모델, Alembic 최초 마이그레이션 | REQ-010 | T-002 | L3(DB) | `alembic upgrade head` 성공 |
-| T-302 | 적재 리포지토리(upsert, run 단위 트랜잭션), `rebuild` | AC-002, AC-028 | T-301 | L2 | 두 번 적재해도 행 수 같음 |
-| T-303 | Comparator | AC-016~018 | T-302 | L2 | AC-016 정확히 1건 |
-| T-304 | FastAPI 읽기 전용 API + OpenAPI 생성·`--check` | AC-029 | T-302 | L2 | 쓰기 메서드 405 |
-| T-305 | `purge --run`(원본, 행, 리포트) | AC-038 | T-302 | L2 | 삭제 후 0건 |
+### P3 영속화와 이력 (줄기 D, 줄기 B 종료 후 시작)
+| ID | 줄기 | 목표 | REQ·AC | 선행 | L | 완료 조건 |
+|---|---|---|---|---|---|---|
+| T-301 ✋ | D | Docker 기동(사용자), PG 컨테이너·D 볼륨 승인, SQLAlchemy 모델, Alembic 최초 마이그레이션 | REQ-010 | T-002, T-101 | L3(DB) | `alembic upgrade head` 성공 |
+| T-302 | D | 적재 리포지토리(upsert, run 단위 트랜잭션), `rebuild`. 파이프라인 연결(`analyze`→저장)은 T-112 이후 M이 배선 | AC-002, AC-028 | T-301 | L2 | 두 번 적재해도 행 수 같음 |
+| T-303 | D | Comparator | AC-016~018 | T-302 | L2 | AC-016 정확히 1건 |
+| T-304 | D | FastAPI 읽기 전용 API + OpenAPI 생성·`--check` | AC-029 | T-302 | L2 | 쓰기 메서드 405 |
+| T-305 | D | `purge --run`(원본, 행, 리포트) | AC-038 | T-302 | L2 | 삭제 후 0건 |
 
 ### P4 화면과 마무리
-| ID | 목표 | REQ·AC | 선행 | L | 완료 조건 |
+| ID | 줄기 | 목표 | REQ·AC | 선행 | L | 완료 조건 |
+|---|---|---|---|---|---|---|
+| T-401 | D | 웹 3화면(Jinja2) + 상태 처리 | AC-030 | T-304 | L1 | 스크린샷 3장 |
+| T-402 | M | README(문제, 구조, 가드레일, 결과표, 실행 방법), 다이어그램, 데모 스크립트, gstack 비교 커밋 고정 | – | T-209, T-401 | L1 | 외부 독자 기준 검토 |
+| T-403 | M+R | 결과 문서 확정 + **독립 검수(새 세션)** | AC-033 | T-209 | L3 | 검수 PASS |
+| T-404 | M+R | 보안 점검(QUICK_START §3), 공개 전 비밀 스캔, 의존성 검사 | AC-043, AC-044 | T-403 | L3 | 차단 0건 |
+
+## 병렬 실행 묶음 (PLAYBOOK §6.1, 승인 2026-12-21, DEC-014)
+기본 병렬 수는 코딩 세션 3개 이내다. 독립 검수 세션(R)은 읽기 전용이라 수에 넣지 않는다.
+
+### 묶음 정의
+| 묶음 | 줄기 | Task 순서 | 모델·모드 | 쓰기 허용 경로 | 시작 조건 |
 |---|---|---|---|---|---|
-| T-401 | 웹 3화면(Jinja2) + 상태 처리 | AC-030 | T-304 | L1 | 스크린샷 3장 |
-| T-402 | README(문제, 구조, 가드레일, 결과표, 실행 방법), 다이어그램, 데모 스크립트, gstack 비교 커밋 고정 | – | T-209 | L1 | 외부 독자 기준 검토 |
-| T-403 | 결과 문서 확정 + **독립 검수(새 세션)** | AC-033 | T-209 | L3 | 검수 PASS |
-| T-404 | 보안 점검(QUICK_START §3), 공개 전 비밀 스캔, 의존성 검사 | AC-043, AC-044 | T-403 | L3 | 차단 0건 |
+| **G0-1** | – | T-101 | Sonnet · BUILD | `src/qa_agent/domain/**`, `src/qa_agent/cli.py`, `tests/unit/domain/**` | 지금 |
+| **G0-2** | – | T-108a | **Opus** · BUILD | `src/qa_agent/llm/flow/**`, `tests/fixtures/packs/**`, `docs/engineering/DEPLOYMENT.md` | 지금(G0-1과 동시) |
+| **A** 본 흐름 | A | T-103→T-102→T-104→T-105→T-107→T-111→T-112 | Sonnet · BUILD (T-112 검수는 Opus 새 세션) | `src/qa_agent/{parsers,rules,evidence,report}/**`, `tests/unit/{parsers,rules,evidence,report}/**`, `tests/fixtures/junit/**`, `config/policy*.toml` | G0 병합 후 |
+| **B** 가드레일 | B | T-106→T-109a→T-110→T-109b | **Opus** · BUILD | `src/qa_agent/{guardrails,llm}/**`(단 `llm/flow/**`는 G0-2 병합 후 인수), `tests/unit/{guardrails,llm}/**`, `tests/fixtures/guardrails/**`, `config/sanitizer.toml` | G0 병합 후 |
+| **C** 평가 준비 | C | T-201→T-207a→T-202(✋)→T-203~205 | Sonnet · BUILD | `src/qa_agent/{collect,eval}/**`, `eval/**`(라벨·카탈로그 산출물), `tests/unit/{collect,eval}/**`, `docs/planning/INJECTION_CATALOG.md` | G0 병합 후 |
+| **E** 평가 실행 | E | T-207b→T-208(✋)→T-209 | **Opus** · BUILD (새 세션) | `src/qa_agent/eval/**`(줄기 C의 T-207a 병합 후 인수), `tests/unit/eval/**`, 실험 출력은 `data/**`(Git 제외) | **T-112 병합·독립 검수 PASS 후** |
+| **D** 영속화·화면 | D | T-301(✋)→T-302→T-303→T-304→T-305→T-401 | Sonnet · BUILD | `src/qa_agent/{store,api,web}/**`, `alembic/**`, `docs/api/**`, `tests/unit/{store,api,web}/**` | **줄기 B의 L3 독립 검수 PASS 후**, Docker 기동 후 |
+| **U** 사용자 | U | T-108(be-myagent), T-206(라벨), T-202 승인, 승인 처리 | – | be-myagent 콘솔, lab fork | G0-2 병합 후 T-108 |
+| **M** Main | – | 병합, 문서(TASKS·CURRENT_STATE·DECISIONS·VERIFICATION), 통합 검증 | 이 세션 | `docs/**` | 상시 |
+| **R** 검수 | – | P1(T-112), 줄기 B, T-209, T-403, T-404 | **Opus** · REVIEW(새 세션, 읽기 전용) | 승인된 검수 기록만 | 해당 Task 종료 시 |
+
+### 모든 줄기 공통 규칙 (위임 입력)
+1. **기준 SHA**: G0 병합 SHA = `미정(G0 병합 시 M이 기록)`. 줄기는 항상 최신 `main`에서 브랜치 `s-<줄기>/t-xxx-<설명>`을 딴다.
+2. **작업 공간**: FOUNDATION B-2 절차대로 worktree와 venv를 만들고 **`qa_agent.__file__`이 자기 worktree를 가리키는지 확인**한 뒤에만 시작한다. 아니면 `STOP`.
+3. **금지**
+   - 다른 줄기의 쓰기 경로 수정
+   - `pyproject.toml`·의존성 변경(목록 밖 패키지는 먼저 질문)
+   - `src/qa_agent/domain/**` 변경(동결, 아래 계약 변경 절차)
+   - `docs/**`의 TASKS·CURRENT_STATE·DECISIONS·VERIFICATION 편집
+   - 후속 Task 임의 시작
+   - `evidence-archive/`·SUT 쓰기
+   - 비밀·개인정보 원문 출력
+4. **계약 변경 절차**: 도메인 계약이 부족하면 줄기는 변경을 직접 하지 않고 "필요한 필드·이유·영향 줄기"를 보고에 적는다. M이 DECISIONS에 기록하고 `domain`만 별도 작은 PR로 병합한 뒤 줄기들이 `main`을 가져온다. **같은 줄기에서 계약 변경 요청이 2건 이상이면 직렬 전환을 검토**한다(DEC-014).
+5. **Task 완료 보고(반환)**: Task ID, 변경 경로·diff 요약, 실행한 명령과 실제 결과, 미검증·차단, 범위 밖에서 발견한 문제. 판정 완료(PASS)를 스스로 선언하지 않는다.
+6. **병합 절차**
+   - 줄기는 Task 단위 PR을 올리고 자기 브랜치에서 `ruff`·`pytest` 통과와 커밋 전 개인정보·비밀 스캔을 마친다.
+   - **M이 CI 통과를 확인하고 병합한 뒤, 병합된 `main`에서 전체 테스트를 다시 실행**한다(줄기의 보고를 신뢰하지 않고 직접 확인).
+   - 개별 성공만으로 통합 PASS가 아니다(PLAYBOOK §6.1-5).
+7. **공개 저장소 주의**: fixture에 실제 로그를 넣을 때는 합성 데이터인지 스캔하고, 사용자 경로·토큰·메일 패턴이 없어야 한다. 의심되면 커밋하지 않고 보고한다.
+8. **세션 운영**: Task 하나가 끝나면 보고하고 종료한다. 다음 Task는 새 세션이 기본이며, 같은 Task의 국소 수정만 이어간다.
+
+### 병합 충돌 방지 요약
+- 줄기 간 접점은 두 가지뿐이다: ① `domain` 계약(동결), ② 영역별 `cli.py` 등록 이음새.
+- 영역별 디렉터리와 테스트 디렉터리가 줄기별로 분리되어 있어 같은 파일을 수정하지 않는다.
+- `pyproject.toml`과 `docs/`는 M만 수정한다.
+
+### 병렬화 효과 측정(사실 기록용)
+M이 VERIFICATION에 기록한다: 줄기별 소요 시간, 병합 충돌 수, 계약 변경 건수, 잘못된 import 경로 검출 건수, 줄기 보고와 M 재검증 결과의 불일치 건수. 측정하지 않은 단축 효과는 주장하지 않는다.
 
 ## 위험 표
 | 위험 | 영향 | 대응 |
 |---|---|---|
-| 12/31까지 P2 미완료 (목표 12/28, 버퍼 3일) | 무료 기간 안에 LLM 평가를 못 함 | DEC-012 순서대로 진행. 밀리면 반복 3회 → 2회, dev 튜닝 2회 → 1회로 줄이고 공개. 2027년 요금 확인 |
-| 세션 제한(키당 동시 2개, 6분 규칙) | 평가 처리 시간 증가 | T-108 실측 → `session_id` 재사용이나 호출 간격으로 조정 |
+| 12/31까지 P2 미완료 (목표 12/26, 한계 12/31) | 무료 기간 안에 LLM 평가를 못 함 | DEC-012. 밀리면 반복 3회 → 2회, dev 튜닝 2회 → 1회로 줄이고 공개. 2027년 요금 확인 |
+| **프롬프트 한 줄 수정 = 새 릴리즈 = 검수 약 30분** | 튜닝 반복이 느림 | Playground로 먼저 다듬고 API 평가는 릴리즈 단위로만, 튜닝 최대 2회(T-208) |
+| 세션 제한(키당 동시 2개, 6분 규칙) | 평가 처리 시간 증가 | T-108 실측 → `session_id` 재사용이나 호출 간격으로 조정. **호출은 세션 동시성 1로 직렬화** |
+| **worktree에서 메인 폴더 코드를 테스트(잘못된 대상 통과)** | 통과했지만 검증 대상이 틀림 | FOUNDATION B-2의 `qa_agent.__file__` 확인을 시작 게이트로 둠. 줄기마다 별도 venv, 전이 의존성은 제약 파일로 일치 |
+| 계약 드리프트·병합 충돌 | 통합 지연 | G0에서 계약 동결, 경로 소유, 계약 변경은 M만 병합, 2건 이상이면 직렬 전환(DEC-014) |
+| 사용자 승인·직접 작업 대기가 병목 | 줄기가 놀게 됨 | 승인 항목을 묶어서 한 번에 요청, 사용자 직접 Task(T-108, T-206)를 가능한 한 먼저 시작 |
+| 줄기 보고 오류(자기 평가) | 잘못된 완료 | M 재검증, L3는 새 세션 독립 검수 |
 | 실패 표본 부족, 편향 | 결과의 일반화 불가 | EVALUATION_PLAN §6 |
-| Docker 데몬 미기동(2026-12-21 확인) | P3 지연 | P1·P2는 DB 없이 파일 기반으로 진행 |
+| Docker 데몬 미기동(2026-12-21 확인) | 줄기 D 지연 | 줄기 D는 B 종료 후 시작. 그때까지 사용자가 Docker 기동 |
 | 운영자 제공 모델 변경 | 평가 재현성 | 같은 시간대 실행, 모델명 기록 |
 | 범위 팽창(브라우저 에이전트, 자동 수정) | 일정 | P0 동결, 변경은 DECISIONS와 승인 거침 |
 
@@ -83,22 +146,25 @@
 - `TST-<영역>-<번호>`. 영역: PAR, JDG, CLS, GRD(가드레일), PCK, LLM, VAL, RPT, COL, RAW, CMP, DB, API, WEB, EVL, SEC
 - 모든 Task 공통 완료 조건
   - [ ] 연결 AC 충족 + 실행한 명령과 실제 결과 기록
-  - [ ] 전체 `pytest` 회귀 통과, `ruff` 통과
+  - [ ] 전체 `pytest` 회귀 통과, `ruff` 통과(**병합된 main에서 M이 재실행**)
   - [ ] L3이면 새 세션 독립 검수
   - [ ] 미검증 항목을 명시
+  - [ ] CI에서 예상치 못한 skip이 없음(필수 테스트는 skip으로 대체하지 않음)
 
 ## 기준 커밋 / 상태 / 증거
-- 아직 Git 저장소가 없다(T-001 대기). 상태는 모두 DRAFT 계획이다.
+- 기준: `main` 05745b5(T-002·T-003 병합). T-001~T-003 DONE. 이후 상태는 CURRENT_STATE 참조.
 
 ## 실행 게이트 및 소스 관리
-- 브랜치 전략: `main`과 작업 브랜치(`t-xxx-설명`). 커밋, 푸시, 병합은 사용자 승인 후 진행한다.
-- 개발 순서: 처음부터 끝까지 이어지는 얇은 버전(파일 기반) → LLM 연동 → 평가 → DB·API → 화면 (DEC-012)
+- 브랜치 전략: `main`, 문서 변경은 `docs/*`, 줄기는 `s-<a|b|c|d>/t-xxx-<설명>`. 커밋·푸시·병합 권한은 CURRENT_STATE의 승인 기록을 따른다.
+- 개발 순서: G0 계약 고정 → 병렬 줄기(A·B·C) → 통합(T-112) → 평가 → DB·API·화면(D) (DEC-012, DEC-014)
 
 ## Task별 보안 게이트
-- T-106, T-109, T-110: SECURITY S3·S7, L3 독립 검수 필수
-- T-108: API 키를 환경변수로만 다루고, 키 범위를 확인한다(SEC-004·005 체크리스트)
+- T-106, T-109a, T-110: SECURITY S3·S7, L3 독립 검수 필수
+- T-108: API 키를 환경변수로만 다루고 키 범위를 확인한다(SEC-004·005 체크리스트). 측정 입력은 합성 샘플만
+- T-102: 공개 저장소에 들어가는 fixture는 개인정보·비밀 스캔 후 커밋
 - T-301: S6
 - T-404: S2, S8
 
 ## GitHub 연계
-- QA Agent 저장소와 lab fork의 URL은 생성 후 기록한다(T-001, T-202).
+- QA Agent 저장소: https://github.com/MyungjuKim0524/qa-failure-triage
+- lab fork URL은 생성 후 기록한다(T-202).
