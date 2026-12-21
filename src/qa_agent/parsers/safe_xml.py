@@ -149,7 +149,7 @@ def parse_xml_file(path: Path, *, limits: XmlLimits | None = None) -> SafeXmlRes
             return _rejected(RejectReason.TOO_LARGE)
         with path.open("rb") as handle:
             data = handle.read(limits.max_bytes + 1)
-    except OSError:
+    except (OSError, ValueError):  # ValueError: embedded NUL in the path
         return _rejected(RejectReason.IO_ERROR)
     return _parse(data, limits)
 

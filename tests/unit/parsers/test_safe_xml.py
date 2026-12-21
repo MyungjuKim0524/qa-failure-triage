@@ -199,10 +199,11 @@ def test_oversize_file_rejected_without_reading_it(
     path = tmp_path / "big.xml"
     path.write_bytes(b"<a>" + b"x" * 500 + b"</a>")
 
-    def _no_read(*args: object, **kwargs: object) -> bytes:
-        raise AssertionError("oversize file must be rejected from its size, not read")
+    def _no_open(*args: object, **kwargs: object) -> None:
+        raise AssertionError("oversize file must be rejected from its size, not opened")
 
-    monkeypatch.setattr(Path, "read_bytes", _no_read)
+    # parse_xml_file reads through Path.open(); blocking it proves the file is never opened.
+    monkeypatch.setattr(Path, "open", _no_open)
     result = parse_xml_file(path, limits=XmlLimits(max_bytes=100))
     assert result.reason is RejectReason.TOO_LARGE
 
@@ -272,6 +273,14 @@ def test_unreadable_file_is_rejected_not_raised(tmp_path: Path) -> None:
     result = parse_xml_file(tmp_path / "missing.xml")
     assert result.status is ParseStatus.REJECTED
     assert result.reason is RejectReason.IO_ERROR
+
+
+def test_nul_in_path_is_rejected_not_raised(tmp_path: Path) -> None:
+    """os.stat/open raise ValueError (not OSError) for an embedded NUL; it must not escape."""
+    result = parse_xml_file(Path(str(tmp_path / "junit.xml") + "\x00.xml"))
+    assert result.status is ParseStatus.REJECTED
+    assert result.reason is RejectReason.IO_ERROR
+    assert result.root is None
 
 
 def test_directory_path_is_rejected_not_raised(tmp_path: Path) -> None:
@@ -344,17 +353,30 @@ def _imports(path: Path) -> list[tuple[str, set[str]]]:
 def test_parsers_package_does_not_import_stdlib_xml_parsers() -> None:
     parsers_dir = Path(safe_xml.__file__).parent
     offenders: list[str] = []
-    for path in sorted(parsers_dir.glob("*.py")):
+    sources = sorted(parsers_dir.rglob("*.py"))  # includes sub-packages
+    assert sources, "no parser sources found"
+    for path in sources:
+        label = path.relative_to(parsers_dir).as_posix()
         for module, names in _imports(path):
             if module == "xml" or module.startswith(_FORBIDDEN_PREFIXES):
-                offenders.append(f"{path.name}: {module}")
+                offenders.append(f"{label}: {module}")
             elif module == "xml.etree.ElementTree" and not names <= _ALLOWED_ETREE_NAMES:
-                offenders.append(f"{path.name}: {module} {sorted(names - _ALLOWED_ETREE_NAMES)}")
+                offenders.append(f"{label}: {module} {sorted(names - _ALLOWED_ETREE_NAMES)}")
             elif module.startswith("xml.etree") and module != "xml.etree.ElementTree":
-                offenders.append(f"{path.name}: {module}")
+                offenders.append(f"{label}: {module}")
             elif module == "xml.etree.ElementTree" and not names:  # plain `import ...`
-                offenders.append(f"{path.name}: import {module}")
+                offenders.append(f"{label}: import {module}")
     assert offenders == []
+
+
+def test_import_scan_covers_subpackages(tmp_path: Path) -> None:
+    """The scan helper sees imports in nested modules (guards the rglob widening)."""
+    nested = tmp_path / "sub" / "deep"
+    nested.mkdir(parents=True)
+    (nested / "bad.py").write_text("import xml.dom.minidom\n", encoding="utf-8")
+    found = [m for p in sorted(tmp_path.rglob("*.py")) for m, _ in _imports(p)]
+    assert "xml.dom.minidom" in found
+    assert "xml.dom.minidom".startswith(_FORBIDDEN_PREFIXES)
 
 
 def test_safe_xml_uses_defusedxml() -> None:
