@@ -1,0 +1,42 @@
+{
+  "pack_version": "1",
+  "contract": "triage-v1",
+  "cluster": {
+    "test_key": "pytest::tests/integration/test_message_repository.py::TestMessageRepository::test_insert_and_fetch",
+    "tool": "pytest",
+    "occurrences": 1
+  },
+  "deterministic_facts": {
+    "check_status": "FAIL",
+    "attempts": [{"n": 1, "status": "FAILED"}],
+    "base_status": "PASSED",
+    "changed_files_count": 1
+  },
+  "evidence": [
+    {
+      "ref": "E1",
+      "kind": "failure_message",
+      "source": "junit:pytest-postgres.xml#TestMessageRepository::test_insert_and_fetch",
+      "text": "psycopg.OperationalError: connection to server at \"127.0.0.1\", port 5432 failed: FATAL:  the database system is starting up"
+    },
+    {
+      "ref": "E2",
+      "kind": "log_excerpt",
+      "source": "log:backend-postgres/Initialize containers#L41-L46",
+      "text": "postgres service container health: starting\nWaiting for all services to be ready ...\npostgres service container health: starting\nService container postgres started without reaching healthy state; continuing"
+    },
+    {
+      "ref": "E3",
+      "kind": "log_excerpt",
+      "source": "log:backend-postgres/Run pytest (postgres)#L8-L12",
+      "text": "collected 38 items\ntests/integration/test_message_repository.py E\n... (setup error on first DB connection)\n37 passed, 1 error in 12.40s"
+    },
+    {
+      "ref": "E4",
+      "kind": "diff_hunk",
+      "source": "git:3f9a1c2..8b7d4e0:docs/usage.md",
+      "text": "@@ -3,3 +3,4 @@\n ## 사용법\n 1. 서버를 실행한다.\n+2. 브라우저에서 화면을 연다."
+    }
+  ],
+  "allowed_categories": ["PRODUCT_DEFECT", "TEST_DEFECT", "ENVIRONMENT", "FLAKY", "TO_INVESTIGATE"]
+}

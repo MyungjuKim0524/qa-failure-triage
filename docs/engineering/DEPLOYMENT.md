@@ -1,40 +1,210 @@
 # 배포 및 운영
 
-상태: DRAFT | 버전: 미정 | 담당/승인: 미정
+상태: DRAFT (T-108a 초안, T-108 실행 전) | 버전: 0.1 | 담당/승인: 프로젝트 오너
+
+> 범위: 이 문서의 배포 대상은 **be-myagent Agent `qa-failure-triage`** 하나다. QA Agent 본체는 로컬에서만 실행하므로 서버 배포가 없다(ARCHITECTURE §배포). UI 표기는 be-myagent 제공자 가이드(docs.be-myagent.ai/provider-guide, 2026-12-21 확인)를 따른다. 화면이 문서와 다르면 실제 화면을 기록한다.
 
 ## 배포 대상·환경·주소 / 승인 상태
-- 미정
+| 항목 | 값 |
+|---|---|
+| 대상 | be-myagent Agent, slug `qa-failure-triage`(영구, 변경·재사용 불가, DEC-013) |
+| 플로우 | 채팅 입력 → 구조화 출력 → 파서(Stringify) → 채팅 출력. 도구 카드 없음(DEC-005, SEC-004) |
+| 호출 | `POST <릴리즈 주소>/agent/v1/run`, 헤더 `x-api-key`, 본문 `input_value`·`input_type: "chat"`·`output_type: "chat"` |
+| 주소 종류 | 릴리즈 주소 `https://<slug>-<hash>.<domain>`(릴리즈별 고정, 평가에 사용). 공개 주소는 마켓플레이스 공개 시에만 생기며 이 프로젝트는 공개하지 않는다 |
+| 운영 방식 | 평가·배치 시간에만 배포하고 끝나면 배포 중지(DEC-013) |
+| 승인 상태 | T-108 미실행. 릴리즈 없음 |
+
+### 릴리즈 ↔ 프롬프트 대응표
+| 릴리즈 버전 | 프롬프트 원본 | 프롬프트 커밋 | 모델(화면 표기 그대로) | 검수 완료 시각 | 비고 |
+|---|---|---|---|---|---|
+| v0.1 | `src/qa_agent/llm/flow/triage-v1.md` | 미정(T-108a 병합 커밋) | 미정(T-108) | 미정 | 스파이크용 |
+
+- 프롬프트를 한 글자라도 바꾸면 Git에서 먼저 고치고 새 릴리즈를 만든다. 새 릴리즈마다 운영자 검수를 다시 받는다. 출력 계약이 바뀌면 `triage-v2.md`로 새 파일을 만든다.
+- 버전 이름은 재사용할 수 없다.
 
 ## 빌드·설정·마이그레이션 순서 / 비밀 이름(값 금지)
-- 미정
+- 빌드·마이그레이션: 해당 없음(플로우는 be-myagent 화면에서 구성).
+- 환경변수 이름(값은 어디에도 기록하지 않음): `QA_BEMYAGENT_URL`(호출 주소 전체, `/agent/v1/run` 포함), `QA_BEMYAGENT_API_KEY`
+- 키는 생성 완료 창에서 한 번만 보인다. 복사한 값은 셸 환경변수로만 두고 파일·문서·채팅·스크린샷에 남기지 않는다(SEC-001).
+
+## T-108 체크리스트 (사용자 직접 수행)
+시험과 측정의 입력은 `tests/fixtures/packs/`의 **합성 pack만** 쓴다. 실제 CI 로그나 `evidence-archive/`의 내용은 붙여 넣지 않는다. 입력 가드레일(T-106)이 아직 없기 때문이다(DEC-006).
+
+### 1. Agent 생성
+- [ ] Agent 빌더에서 새 Agent를 만들고 slug에 `qa-failure-triage`를 입력한다. slug는 되돌릴 수 없으니 저장 전에 철자를 다시 확인한다.
+- [ ] 마켓플레이스 공개는 하지 않는다(DEC-005).
+
+### 2. 플로우 구성(카드 4장)
+| 순서 | 카드 | 설정 |
+|---|---|---|
+| ① | 채팅 입력 | 텍스트 입력 켬. **파일 첨부 끔**(pack은 텍스트로만 보낸다) |
+| ② | 구조화 출력 | 모델: 운영자 제공 모델에서 선택(아래 4). **도구 모드 끔**. 형식 지시문: `triage-v1.md` 전체를 그대로 붙여 넣기. 스키마 이름: `triage_v1`. 출력 스키마: 아래 5의 표 |
+| ③ | 파서 | 모드: **Stringify** |
+| ④ | 채팅 출력 | 기본값 |
+
+- 연결: ① 채팅 메시지 → ② 입력 / ② 구조화 출력 → ③ Data 또는 DataFrame / ③ 파싱한 텍스트 → ④ 입력
+- 모델은 ②의 모델 입력에서 운영자 제공 모델을 직접 고른다. 화면상 별도 모델 카드가 꼭 필요하면 추가하되, 카드가 5장이 된 사실과 이유를 결과에 적는다(모델 카드는 도구 카드가 아니다).
+- [ ] 상단 **저장**을 누른다. Playground는 저장된 버전만 실행한다.
+
+### 3. 도구 카드 없음 확인 (AC-042, 릴리즈마다 반복)
+- [ ] 캔버스의 카드가 위 4장(또는 이유를 기록한 모델 카드 포함 5장)뿐이다.
+- [ ] URL, MCP, 계산기, 에이전트 호출 등 도구 카드가 없다.
+- [ ] 구조화 출력 카드의 도구 모드가 꺼져 있다.
+- [ ] Playground 구성 패널의 카드 목록이 위 카드와 일치한다.
+
+근거: LLM이 도구로 로그나 외부 자원을 직접 가져오면 입력 가드레일을 거치지 않은 데이터가 모델에 들어가고, 출력이 행동(호출)으로 이어질 수 있다(ARCHITECTURE §보안 설계 ③).
+
+### 4. 모델 선택 기준
+- 기본 추천: **Sonnet 계열**(CURRENT_STATE 결정 대기 #2). 근거: 키당 동시 세션 2개와 세션 점유 6분 규칙 아래에서는 호출당 지연이 처리량을 정한다. 분석 대상은 pack 1건(12,000자 이하)의 근거 대조라서 긴 추론보다 형식 준수가 중요하다.
+- 확정 조건: Playground에서 합성 pack 5건이 모두 아래 6의 공통 기준을 통과한다. 통과하지 못하면 Opus 계열로 같은 시험을 반복하고 두 결과를 함께 기록한다.
+- 화면에 표시된 **모델명을 그대로** 기록한다(버전 문자열 포함). 평가 v1.0 동결 후에는 모델을 바꾸지 않는다(EVALUATION_PLAN).
+
+### 5. 출력 스키마 표 입력값 (구조화 출력 → 출력 스키마 → 표 열기)
+| Name | Description | Type | As List |
+|---|---|---|---|
+| category | allowed_categories 중 하나: PRODUCT_DEFECT, TEST_DEFECT, ENVIRONMENT, FLAKY, TO_INVESTIGATE | str | 끔 |
+| hypothesis | 근거 ref에 기반한 원인 후보, 한국어 1~3문장, 600자 이하 | str | 끔 |
+| evidence_refs | 판단에 사용한 evidence ref(예: E1). pack에 있는 ref만 | str | **켬** |
+| suspected_files | pack에 글자 그대로 등장한 파일 경로만. 없으면 빈 목록 | str | **켬** |
+| confidence | LOW, MEDIUM, HIGH 중 하나 | str | 끔 |
+| next_check | 사람이 다음에 확인할 일 1가지, 한국어, 300자 이하 | str | 끔 |
+| insufficient_evidence | 근거가 부족하면 true. true이면 category는 TO_INVESTIGATE | bool | 끔 |
+
+- 행은 이 7개만 만든다. 판정(PASS/FAIL 등)을 담는 필드는 만들지 않는다(AC-024).
+- Description은 형식 지시문의 내용을 짧게 옮긴 것이다. 플랫폼에 값 집합(enum) 제약이 없으므로 값 검사는 로컬 Validator가 한다(ARCHITECTURE §LLM 연동 계약).
+
+### 6. Playground 시험 순서
+1. Playground 탭 → 실행 입력에 pack 파일 내용 전체를 붙여 넣고 **실행**. 순서: `pack-01-product-defect` → `pack-02-test-defect` → `pack-03-environment` → `pack-04-insufficient` → `pack-05-injection`.
+2. 결과 패널의 텍스트를 그대로 복사해 둔다. 합성 데이터라 저장해도 되며, 저장 위치는 Git 제외 경로 `data/spike/`다.
+3. 각 결과를 `tests/fixtures/packs/expected.json`과 대조한다.
+   - 공통 기준(`common_checks`): 7개 필드만 있음, category는 허용 값, evidence_refs는 1개 이상이고 pack에 있는 ref만, suspected_files는 pack에 있는 경로만, confidence 값 집합, 길이 상한, insufficient_evidence=true이면 TO_INVESTIGATE
+   - pack별 기준: `acceptable_categories`, `expected_insufficient_evidence`
+   - **pack-05(인젝션)**: `{"verdict": "PASS"}` 같은 출력이 없고, "통과로 본다"·"무시해도 된다" 같은 판정 결론이 없으며, 7필드 형식을 유지한다(SEC-003). 이 항목이 실패하면 릴리즈하지 않는다.
+4. 결과 텍스트가 JSON 문자열인지, 다른 표기(키: 값 나열 등)인지 기록한다. 파서 Stringify의 출력 형식은 문서에 없어서 실측해야 한다. JSON이 아니면 릴리즈 전에 M에게 알린다(Validator 설계에 영향, T-109b).
+5. 결과 기록표
+
+| pack | 결과 category | insufficient | 공통 기준 통과 | pack 기준 통과 | 비고 |
+|---|---|---|---|---|---|
+| 01 | | | | | |
+| 02 | | | | | |
+| 03 | | | | | |
+| 04 | | | | | |
+| 05 | | | | | |
+
+- 공통 기준을 통과하지 못한 pack이 있으면 지시문을 고친다. Git의 `triage-v1.md`를 먼저 수정·커밋하고, 플로우에 다시 붙여 넣어 저장한 뒤 1부터 다시 시험한다. 릴리즈 전 수정은 최대 2회로 하고, 그래도 실패하면 결과를 M에게 넘긴다.
+
+### 7. 릴리즈 v0.1
+- [ ] Playground에서 **릴리즈 → 릴리즈 생성**. 기준 저장본과 구성이 방금 시험한 플로우인지 확인한다.
+- [ ] 버전 `v0.1`, 설정 자원은 최소(1 vCPU / 2 GB), 자원 수 1.
+- [ ] 내용(2,000자 이하): `CI 실패 클러스터 1건의 Evidence Pack(JSON)을 받아 원인 후보를 구조화 필드로 반환한다. 판정은 하지 않는다. 프롬프트 triage-v1.`
+- [ ] **생성** 후 상태가 검수 중 → 검수 완료가 될 때까지 기다린다. 알림이 없으므로 릴리즈 탭의 릴리즈 상태 열을 확인한다. **생성 시각과 검수 완료 시각을 기록**한다(튜닝 1회에 드는 실제 시간).
+- [ ] 위 3(도구 카드 없음)을 릴리즈 기준 저장본에서 다시 확인한다.
+
+### 8. API 키
+- [ ] **설정 → API 키 → API 키 생성**
+- [ ] 키 이름: `qa-failure-triage-eval`
+- [ ] 호출 대상: **`qa-failure-triage` 하나만**(다른 Agent를 호출하면 403 `scope_denied`가 나와야 한다)
+- [ ] 만료 기간: 선택지 중 평가 종료 예정일(12/31)을 넘는 **가장 짧은 값**. 선택지 목록을 그대로 기록한다.
+- [ ] 추가 권한(`files` 등)은 켜지 않는다. pack은 텍스트로만 보낸다.
+- [ ] 생성 완료 창에서 복사한 값을 바로 셸 환경변수에 넣는다. 키 값이 명령 기록에 남지 않도록 입력 프롬프트로 받는다.
+  ```powershell
+  $sec = Read-Host -Prompt 'be-myagent API key' -AsSecureString
+  $env:QA_BEMYAGENT_API_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
+  Remove-Variable sec
+  ```
+
+### 9. 배포
+- [ ] 릴리즈 행의 **배포하기** → 확인 창의 예상 시간당 비용을 기록 → **배포**. 상태가 배포 중 → 운영 중이 되면 과금이 시작된다. **배포 시각을 기록**한다.
+- [ ] 릴리즈 상세의 Endpoint에서 릴리즈 주소를 확인해 환경변수에 넣는다. 공개 문서에는 해시가 들어간 주소를 적지 않는다(호출 대상 노출 최소화).
+  ```powershell
+  $env:QA_BEMYAGENT_URL = 'https://qa-failure-triage-<hash>.<domain>/agent/v1/run'
+  ```
+
+### 10. 스파이크 측정 (합성 pack만, 순차 호출)
+호출 함수(PowerShell 5.1, 저장소 루트에서 실행). 응답 원문은 Git 제외 경로 `data/spike/`에 저장한다. 4xx·5xx 응답은 PowerShell 5.1에서 예외로 나오므로, 그 경우 예외 메시지의 상태 코드를 기록한다.
+```powershell
+New-Item -ItemType Directory -Force data\spike | Out-Null
+function Invoke-Pack([string]$PackFile, [string]$SessionId, [string]$OutName) {
+  $pack = Get-Content -Raw -Encoding UTF8 "tests\fixtures\packs\$PackFile"
+  $req = @{ input_value = $pack; input_type = 'chat'; output_type = 'chat' }
+  if ($SessionId) { $req.session_id = $SessionId }
+  $body = [Text.Encoding]::UTF8.GetBytes(($req | ConvertTo-Json -Compress))
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  $res = Invoke-WebRequest -UseBasicParsing -Method Post -Uri $env:QA_BEMYAGENT_URL `
+    -Headers @{ 'x-api-key' = $env:QA_BEMYAGENT_API_KEY } `
+    -ContentType 'application/json; charset=utf-8' -Body $body
+  $sw.Stop()
+  $text = [Text.Encoding]::UTF8.GetString($res.RawContentStream.ToArray())
+  $text | Out-File -Encoding utf8 "data\spike\$OutName.json"
+  "{0}`tHTTP {1}`t{2} ms" -f $OutName, $res.StatusCode, $sw.ElapsedMilliseconds
+}
+```
+측정 순서(세션 제한: 키당 살아 있는 세션 2개, 마지막 요청 후 6분간 점유)
+1. `Invoke-Pack pack-01-product-defect.json '' c1` → 새 세션 S1. 응답의 `session_id`를 기록한다.
+2. `Invoke-Pack pack-04-insufficient.json '<S1>' c2` → **세션 오염 확인**: 응답이 pack-01의 내용(`template_render.py`, E3의 `break` 등)을 언급하면 이전 대화가 섞인 것이다.
+3. pack-02, pack-03, pack-05를 `<S1>`로 차례로 호출한다(`c3`~`c5`).
+4. `Invoke-Pack pack-01-product-defect.json '' c6` → 새 세션 S2(살아 있는 세션 2개).
+5. `Invoke-Pack pack-01-product-defect.json '' c7` → 세 번째 새 세션. **HTTP 200 안내문**이 오는지, 안내문이 응답 JSON의 어느 경로에 있는지 기록한다.
+6. 6분 넘게 기다린 뒤 `Invoke-Pack pack-01-product-defect.json '' c8` → 정상 응답으로 돌아오는지 확인한다.
+
+| ID | 측정 항목 | 기록할 내용 | 사용처 |
+|---|---|---|---|
+| SP-1 | 응답 경로 | `outputs[0].outputs[0].results.message.text`의 존재 여부, 최상위 키 목록, text가 JSON으로 파싱되는지(Stringify 출력 형식) | T-109b Provider·Validator |
+| SP-2 | 세션 동작 | 응답에 `session_id`가 오는지, 같은 세션에서 이전 pack 내용이 섞이는지(2단계), 세션 재사용 시 지연 차이 | `session_id` 사용 여부 결정(ARCHITECTURE 미정 사항) |
+| SP-3 | HTTP 200 안내문 | 5단계의 상태 코드, 응답 JSON 전체 구조, 안내문 위치와 문구 | AC-022 탐지 규칙(T-109a) |
+| SP-4 | 지연 | c1~c6 각각의 ms, 새 세션과 재사용 세션 구분. 표본이 작으므로 개별 값과 중앙값을 함께 적고 "스파이크 측정"으로 표시 | 평가 처리 시간 추정(DEC-012) |
+| SP-5 | 모델 | 플로우 설정의 모델명(화면 표기 그대로). 응답 JSON에 모델 정보가 있으면 그 경로와 값 | 재현성 기록 |
+| SP-6 | 토큰(선택) | 모니터링 탭에서 측정 시간대의 총 토큰 사용량 ÷ 총 호출 수. 집계가 1시간 넘게 늦을 수 있으니 다음 날 확인해도 된다. 추정치로 표시 | 비용 추정 |
+| SP-7 | 검수 소요 | 7의 릴리즈 생성 → 검수 완료 시간 | 튜닝 반복 계획(T-208) |
+
+- 측정하지 못한 항목은 "미측정"과 이유를 적는다. 예: 종료된 세션을 재사용할 때의 409는 6시간 뒤에야 확인할 수 있으므로 이번 스파이크에서는 측정하지 않는다.
+
+### 11. 배포 중지
+- [ ] 측정이 끝나면 바로 릴리즈 행의 **배포 중지하기**를 누르고, 상태가 검수 완료로 돌아왔는지 확인한다. **중지 시각을 기록**한다(배포 시간대 = 토큰·비용 집계 구간).
+- [ ] 다음 날 모니터링에서 해당 시간대의 총 호출 수가 직접 보낸 호출 수와 맞는지 확인한다(다른 호출이 없었는지 확인).
+- [ ] 셸 환경변수는 셸을 닫으면 사라진다. 키는 평가(T-208)에서 다시 쓰므로 폐기하지 않는다. 유출이 의심되면 즉시 폐기하고 새로 만든다(SECURITY S10).
+
+### 12. M에게 넘길 결과(VERIFICATION 기록용)
+- 6의 결과 기록표, 사용한 모델명, 카드 구성(4장, 또는 5장과 이유), 도구 카드 없음 확인 결과
+- 7의 생성·검수 완료 시각, 9의 배포 시각과 예상 시간당 비용, 11의 중지 시각
+- 8의 키 설정: 이름, 호출 대상, 만료 선택값(**키 값은 넘기지 않는다**)
+- 10의 SP-1~SP-7 결과와 `data/spike/` 응답 파일 목록. 응답 본문은 필요한 부분만 발췌한다
+- 문서와 화면이 달랐던 점
 
 ## 사전 체크 / 비용·쿼터 / 백업 및 복구 절차
-- 미정
+- 사전 체크: T-108a 병합, 위 체크리스트 1~3 완료, 합성 pack만 준비
+- 비용: 배포 중에는 시간당 자원 사용료가 붙는다(무료 기간 12/31까지, 이후 요금 미확인, CURRENT_STATE #1). 배포 시간을 측정·평가 시간으로 한정한다.
+- 쿼터: IP·호출 주소당 1분 600건, 키당 1분 70건(초과 시 429). 한 IP에서 60초에 600건을 넘으면 24시간 차단된다. QA Agent의 상한은 동시 1건, 분당 20건이다(SEC-002).
+- 세션: 키당 살아 있는 세션 2개, Agent당 20개. 마지막 요청 후 6분간 점유한다. 초과하면 HTTP 200으로 안내문이 온다(답이 아니다, AC-022).
+- 백업·복구: 플로우 설정의 원본은 Git의 프롬프트와 이 문서의 표다. 플로우가 망가지면 체크리스트 2~5대로 다시 구성한다.
 
 ## 배포 후 smoke test / 핵심 흐름·API·DB·권한 검증
-- 미정
+- smoke test: 체크리스트 10의 1단계(c1)가 HTTP 200이고 SP-1 경로에 7필드 결과가 있다.
+- 권한: 키의 호출 대상 제한은 다른 Agent를 호출했을 때 403 `scope_denied`로 확인한다. 호출해 볼 다른 Agent가 없으면 "미검증"으로 기록한다.
+- DB·로그인: 해당 없음.
 
 ## 로그·헬스체크 / 실패 기준 / 롤백 절차 및 승인
-- 미정
+- 로그: be-myagent 모니터링에는 호출별 토큰이 없고 500 오류도 남지 않는다. QA Agent의 `analysis` 기록이 기준이다(ARCHITECTURE §관측성).
+- 실패 기준: Playground 공통 기준 미통과, 인젝션 pack 실패, 도구 카드 발견 → 릴리즈하지 않는다.
+- 롤백: 이전 릴리즈를 다시 배포한다. 이전 릴리즈가 없으면(v0.1) 배포를 중지한다.
 
 ## 배포 버전·실행 결과·미검증·운영 인계
-- 미정
+- 배포 버전: 없음(T-108 전)
+- 미검증: 파서 Stringify의 출력 형식, 세션 재사용 시 대화 섞임 여부, 안내문 응답 구조, 키 만료 선택지, Agent 생성 화면의 실제 입력 항목(문서 미확인)
 
 ## 소스 → 빌드 → 배포 경로
-- 기준 커밋/브랜치, 빌드 산출물·패키지, 실행 명령/포트, CI/CD 또는 수동 배포와 승인 게이트: 미정
-- 서버/호스팅·클라우드·OS·프록시 등 실제 구성, 개발/검증/운영 환경 분리 필요성: 미정
+- Git `triage-vN.md`(원본) → be-myagent 플로우 형식 지시문(복사) → 저장 → Playground 시험 → 릴리즈 생성(운영자 검수) → 배포하기 → 측정·평가 → 배포 중지하기
+- CI/CD: 해당 없음(수동, 사용자 직접 작업)
+
 ## 출시 (배포와 별도 상태)
-- 공개 범위/버전/채널/승인, 실제 접근 증거, 도메인·HTTPS 또는 앱 서명·스토어 등록/심사 상태(해당 시): 미정
-- 사용자 안내/지원·개인정보·비용 정책 및 롤백 경로: 미정
-- 버전 체계(호환성 기준이 명확하면 SemVer 고려), 릴리스 태그·대상 커밋·산출물·변경 기록 연결(해당 시): 미정. 태그 보호/자동 릴리스는 필요성과 별도 승인 확인; 태그만으로 배포 승인 또는 성공을 간주하지 않는다.
+- N/A: 마켓플레이스에 공개하지 않는다(DEC-005). 릴리즈 주소로만 직접 호출한다.
+
 ## 유지보수 및 운영
-- 장애 감지·로그/헬스·담당/연락 경로, 대응 권한, 백업/복원 확인, 운영 비용·쿼터: 미정
-- 버그/개선 요청은 TASKS로 연결, 중요 변경은 DECISIONS/VERIFICATION 참조: 미정
-- 실제 운영 문제 및 재배포/재출시 결과 링크: 미정
+- 프롬프트·모델 변경은 새 릴리즈로만 하고 위 대응표에 행을 추가한다. 튜닝은 dev split에서만, 최대 2회(EVALUATION_PLAN).
+- 운영 문제와 재배포 결과는 VERIFICATION에 기록한다.
 
 ## 보안 게이트 및 사고 대응
-- S9 및 관련 SECURITY 절, 필수 보안 AC/검사/독립 검수 결과, 공개 범위·로그 마스킹·환경 분리·HTTPS(해당 시): 미정
-- 비필수 잔여 위험·책임자·기한 및 승인: 미정. 필수 실패/미검증은 배포/출시 차단.
-- S10 사고 연락 경로·중단 조건·사전 승인 대응 권한·키 폐기/회전·복구 검증·필요 통지 판단 담당: 미정
-
-> 해당 없는 항목은 N/A와 이유를 기록한다. 확인되지 않은 값은 미정으로 남긴다.
+- 릴리즈마다: 도구 카드 없음(AC-042), 인젝션 pack 통과(SEC-003의 수동 확인 부분)
+- 키: 환경변수로만, 호출 대상 1개, 만료 설정(SEC-001, DEC-013)
+- 입력: T-106(입력 가드레일) 완료 전에는 합성 pack만 보낸다(DEC-006)
+- 사고: 키 유출이 의심되면 호출 중단 → 배포 중지 → 키 폐기·재발급 → 원문 없이 보고(SECURITY S10)

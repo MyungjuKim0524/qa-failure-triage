@@ -1,0 +1,24 @@
+{
+  "pack_version": "1",
+  "contract": "triage-v1",
+  "cluster": {
+    "test_key": "playwright::e2e/schedule.spec.ts::schedule::creates a weekly class",
+    "tool": "playwright",
+    "occurrences": 1
+  },
+  "deterministic_facts": {
+    "check_status": "FAIL",
+    "attempts": [{"n": 1, "status": "FAILED"}],
+    "base_status": null,
+    "changed_files_count": 14
+  },
+  "evidence": [
+    {
+      "ref": "E1",
+      "kind": "failure_message",
+      "source": "junit:e2e.xml#schedule > creates a weekly class",
+      "text": "Test timeout of 30000ms exceeded."
+    }
+  ],
+  "allowed_categories": ["PRODUCT_DEFECT", "TEST_DEFECT", "ENVIRONMENT", "FLAKY", "TO_INVESTIGATE"]
+}
