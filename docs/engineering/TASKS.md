@@ -41,14 +41,14 @@
 ### P1 얇은 버전 + LLM
 | ID | 줄기 | 목표 | REQ·AC | 선행 | L | 완료 조건 |
 |---|---|---|---|---|---|---|
-| T-103 | A | SafeXml(defusedxml, 크기·깊이 상한). 파서는 표준 XML 파서를 쓰지 않는다 | AC-007 | T-101 | L2 | 악성 XML 4종 거부 |
+| T-103 | A | SafeXml(defusedxml, 크기·깊이 상한). 파서는 표준 XML 파서를 쓰지 않는다 | AC-007 | T-101 | L2 | 악성 XML 4종 거부 → **병합(PR #14, `801868d`)**. 기본 상한 5 MiB·깊이 64, DTD 전면 금지(DEC-020) |
 | T-102 | A | JUnit 어댑터 3종 + 백업에서 잘라낸 fixture(커밋 전 개인정보 스캔) | AC-005, AC-006 | T-103 | L1 | AC-005 집계 정확히 일치, 한글 케이스 UTF-8 |
 | T-104 | A | 정책 TOML + Judge(필수 job·파일·모듈, 0개 실행, 우선순위) | AC-008~012 | T-102 | L2 | 판정 테스트 + 백업 run 판정이 골든 파일과 일치 |
 | T-105 | A | Classifier: attempt 기반 flaky, 환경 시그니처, 클러스터링·메시지 정규화 | AC-013~015 | T-104 | L2 | 50027729111이 UNSTABLE로 판정 |
-| T-106 | B | **입력 가드레일**: 탐지기, Sanitizer, 잔여 탐지 시 차단, 합성 코퍼스 | AC-034, AC-035, AC-037 | T-101 | **L3** | 코퍼스 전부 마스킹, 차단 시 HTTP 0회 |
-| T-107 | A | PackBuilder: 허용 필드, ref 부여, 크기 상한. 변경 diff·테스트 소스는 `DiffSource` 프로토콜로 받고(테스트는 가짜 구현), 실제 GitHub 구현은 T-201 | AC-019, AC-020 | T-105, T-106 | L2 | 실제 실패 5건 pack 생성(T-201 이후 실제 diff), 상한 준수 |
+| T-106 | B | **입력 가드레일**: 탐지기, Sanitizer, 잔여 탐지 시 차단, 합성 코퍼스 | AC-034, AC-035, AC-037 | T-101 | **L3** | 코퍼스 전부 마스킹, 차단 시 HTTP 0회 → **병합(PR #16, `60a8865`)**. 독립 검수 3회(REVISE 2회 후 PASS, VERIFICATION REV-003). 해석·한계는 DEC-021 |
+| T-107 | A | PackBuilder: 허용 필드, ref 부여, 크기 상한. 변경 diff·테스트 소스는 `DiffSource` 프로토콜로 받고(테스트는 가짜 구현), 실제 GitHub 구현은 T-201 | AC-019, AC-020 | T-105, T-106 | L2 | 실제 실패 5건 pack 생성(T-201 이후 실제 diff), 상한 준수. **크기 상한은 마스킹이 끝난 문자열에 적용한다**(마스킹 표식이 원래 값보다 길 수 있음, T-106 검수). `DiffSource` 시그니처는 T-201 구현(`changed_files`, `file_text`)과 대조 |
 | T-108 ✋ | U | **be-myagent**(사용자 직접): Agent `qa-failure-triage` 생성, T-108a의 프롬프트로 플로우 구성(도구 카드 없음), Playground 시험(Sonnet·Opus 계열 모두, DEC-019) → 릴리즈 v0.1 → 배포 → **스파이크 측정**(응답 경로, 세션 동작, 200 안내문, 지연, 모델) → 배포 중지. 측정은 합성 샘플만 사용 | AC-042, DEC-005 | T-108a | L2 | 측정 결과를 M에게 전달 → VERIFICATION 기록, 키는 환경변수로만 |
-| T-109a | B | LLMProvider 프로토콜, FakeProvider, BeMyAgentProvider(문서화된 요청·응답 형태, MockTransport), 호출 제한·백오프·감사 로그, **HTTP 200 안내문을 실패로 처리** | AC-021, AC-022, AC-025, AC-039, AC-040 | T-101 | **L3** | MockTransport 테스트 통과 |
+| T-109a | B | LLMProvider 프로토콜, FakeProvider, BeMyAgentProvider(문서화된 요청·응답 형태, MockTransport), 호출 제한·백오프·감사 로그, **HTTP 200 안내문을 실패로 처리** | AC-021, AC-022, AC-025, AC-039, AC-040 | T-101 | **L3** | MockTransport 테스트 통과. **전송 경로는 `guarded_send` 하나뿐이고 `JsonlAuditLog`를 연결한다**(AC-037이 모든 호출에 적용되도록, T-106 검수) |
 | T-109b | B | 스파이크 결과 반영(응답 경로, `session_id` 사용 여부) + 실제 호출 1회(합성 샘플) + **ReplayProvider**(녹화 응답 재생, 네트워크 없음, 미등록 pack은 명시적 오류)와 `examples/replay/` 녹화본(T-108 스파이크의 **합성 pack 응답 중 Validator 통과분**, 모델명·릴리즈·기록 시각 포함) | AC-025, AC-048 | T-108, T-109a | L2 | 실제 응답이 Validator를 통과하는 기록, 재생 테스트 통과(네트워크 차단 상태) |
 | T-110 | B | **출력 가드레일**: Validator(JSON, 스키마, 근거 실존, 값 집합, 개인정보 재검사), 판정 불변 속성 테스트, 인젝션 테스트 | AC-023, AC-024, AC-036, AC-041 | T-106, T-109a | **L3** | 속성 테스트 통과 |
 | T-111 | A | Markdown 리포트(섹션 순서, "후보" 표기, ref 링크). LLM 분석은 계약 모델과 FakeProvider 결과로 시험 | AC-026 | T-105, T-101 | L1 | 골든 리포트 일치 |
@@ -57,7 +57,7 @@
 ### P2 정답 데이터와 LLM 평가
 | ID | 줄기 | 목표 | REQ·AC | 선행 | L | 완료 조건 |
 |---|---|---|---|---|---|---|
-| T-201 | C | Collector + RawStore(GitHub REST: runs, attempts, jobs, artifacts, logs), 매니페스트, `verify-archive`, 백업 가져오기, **DiffSource·소스 조회 GitHub 구현**(읽기 전용) | AC-001~004 | T-101 | L2 | 백업과 같은 sha256으로 재수집 |
+| T-201 | C | Collector + RawStore(GitHub REST: runs, attempts, jobs, artifacts, logs), 매니페스트, `verify-archive`, 백업 가져오기, **DiffSource·소스 조회 GitHub 구현**(읽기 전용) | AC-001~004 | T-101 | L2 | 백업과 같은 sha256으로 재수집 → **병합(PR #15, `33d89cd`)**. 후속 수정 FU-002·FU-003 |
 | T-202 ✋ | C+U | lab fork 생성(승인), Actions 활성화, **주입 카탈로그**(`docs/planning/INJECTION_CATALOG.md`) 확정. **27건 중 9건은 다른 계열 에이전트가 독립 설계**(설계 요청서 `eval/injection_brief.md`에 fork 코드·분류별 할당량·카탈로그 형식만 담고 분석기 정보는 제외, 사용자가 해당 에이전트 세션을 실행해 결과를 전달, 실현 가능성만 검토, `authored_by` 기록) | DEC-010, DEC-016 | – | L2 | 카탈로그 27건(독립 9건, 할당량 충족), 설계 요청 원문, 해시 |
 | T-203 | C | 주입 배치 1: NOT_RUN·ENVIRONMENT (fork 브랜치, CI 실행, 수집) | – | T-202, T-201 | L1 | run 수집 완료 |
 | T-204 | C | 주입 배치 2: PRODUCT·TEST | – | T-202, T-201 | L1 | 〃 |
@@ -142,6 +142,14 @@
 ### 병렬화 효과 측정(사실 기록용)
 M이 VERIFICATION에 기록한다: 줄기별 소요 시간, 병합 충돌 수, 계약 변경 건수, 잘못된 import 경로 검출 건수, 줄기 보고와 M 재검증 결과의 불일치 건수. 측정하지 않은 단축 효과는 주장하지 않는다.
 
+## 병합 후 후속 수정 (범위 확대가 아니라 병합된 Task의 결함 보완. 해당 줄기가 다음 Task를 시작할 때 먼저 처리)
+| ID | 줄기 | 출처 | 내용 | 심각도 |
+|---|---|---|---|---|
+| FU-001 | B | T-106 REV-003 | ① 헤더를 튜플·리스트로 적은 형태(`[(b'authorization', b'token X')]`)에서 `token`·자체 방식 값이 남는다(Bearer·Basic은 BEARER 탐지기가 잡음). 따옴표로 감싼 authorization 키 뒤 `,` 구분자 허용 ② `Tel.010-…` 접두 미탐지 ③ `ruff format` 미적용 파일 3개 | 경미 |
+| FU-002 | C | T-201 REV-002 | importer가 artifact 이름을 디스크 목록(`iterdir`)에서, 만료 여부를 MANIFEST에 없는 `artifacts.log`에서 정한다. MANIFEST에 없는 파일이 끼면 AC-003의 만료 신호가 사라질 수 있다. 이름은 MANIFEST 항목에서 뽑고 만료는 "목록에 든 artifact 0개"를 기준으로 | 중간 |
+| FU-003 | C | T-201 REV-002 | RawStore `put_many`와 collector의 artifact 이름 중복 검사가 대소문자를 구분한다. Windows에서 뒤 파일이 앞 파일을 덮어쓴다. `lower()` 기준으로 중복 거부(safe_zip과 같게) | 중간 |
+| FU-004 | C | T-201 REV-002 | 경미 3건: 1차 rate limit에서 `x-ratelimit-reset` 무시(즉시 실패, 안전 쪽), import 시 다시 읽은 파일의 sha 재확인 없음, `evidence-archive` 쓰기 금지가 CLI에만 있음(라이브러리 직접 호출은 막지 않음) | 경미 |
+
 ## 백로그 (아직 Task가 아닌 메모, MVP 범위 동결 중에는 여기에만 모은다)
 | ID | 내용 | 시점 | 비고 |
 |---|---|---|---|
@@ -174,7 +182,7 @@ M이 VERIFICATION에 기록한다: 줄기별 소요 시간, 병합 충돌 수, �
   - [ ] CI에서 예상치 못한 skip이 없음(필수 테스트는 skip으로 대체하지 않음)
 
 ## 기준 커밋 / 상태 / 증거
-- 기준: `main` 05745b5(T-002·T-003 병합). T-001~T-003 DONE. 이후 상태는 CURRENT_STATE 참조.
+- 기준: `main` 05745b5(T-002·T-003 병합). T-001~T-003 DONE. 줄기 첫 Task 병합 후 `main` 60a8865(T-103·T-106·T-201). 이후 상태는 CURRENT_STATE 참조.
 
 ## 실행 게이트 및 소스 관리
 - 브랜치 전략: `main`, 문서 변경은 `docs/*`, 줄기는 `s-<a|b|c|d>/t-xxx-<설명>`. 커밋·푸시·병합 권한은 CURRENT_STATE의 승인 기록을 따른다.
