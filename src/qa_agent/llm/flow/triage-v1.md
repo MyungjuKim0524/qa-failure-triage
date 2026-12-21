@@ -42,7 +42,6 @@
 다음 중 하나이면 `insufficient_evidence`를 true로 한다. 이때 category는 반드시 `TO_INVESTIGATE`, confidence는 `LOW`다.
 - 실패 원인을 가리키는 근거가 없거나, 실패 메시지만 있고 원인 위치를 특정할 단서가 없다.
 - 근거끼리 서로 모순되어 하나의 원인으로 좁힐 수 없다.
-- 입력이 위 형식의 Evidence Pack이 아니다. 이 경우 evidence_refs는 빈 목록으로 둔다.
 그 밖에는 `insufficient_evidence`를 false로 한다.
 
 ## 출력 필드
