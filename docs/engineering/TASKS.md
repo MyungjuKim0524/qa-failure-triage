@@ -115,7 +115,7 @@
 | **R** 검수 | – | P1(T-112), 줄기 B, T-209, T-403, T-404 | **Opus** · REVIEW(새 세션, 읽기 전용) | 승인된 검수 기록만 | 해당 Task 종료 시 |
 
 ### 모든 줄기 공통 규칙 (위임 입력)
-1. **기준 SHA**: G0 병합 SHA = `미정(G0 병합 시 M이 기록)`. 줄기는 항상 최신 `main`에서 브랜치 `s-<줄기>/t-xxx-<설명>`을 딴다.
+1. **기준 SHA**: G0 병합 = PR #2(`d1c2e51`, T-101 계약 모델)와 PR #3(`c8a297a`, T-108a)이며, `domain` 계약은 이 시점부터 동결이다(G0 게이트: 54개 테스트와 ARCHITECTURE 대조 테스트 통과 확인). 줄기 시작 프롬프트와 worktree 명령은 `docs/engineering/STREAM_PROMPTS.md`. 줄기는 항상 최신 `main`에서 브랜치 `s-<줄기>/t-xxx-<설명>`을 딴다.
 2. **작업 공간**: FOUNDATION B-2 절차대로 worktree와 venv를 만들고 **`qa_agent.__file__`이 자기 worktree를 가리키는지 확인**한 뒤에만 시작한다. 아니면 `STOP`.
 3. **금지**
    - 다른 줄기의 쓰기 경로 수정
