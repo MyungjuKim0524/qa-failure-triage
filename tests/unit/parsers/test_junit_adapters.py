@@ -141,43 +141,80 @@ def test_ac006_failure_in_the_korean_file_is_normalized() -> None:
     assert "E2E 단원평가" in (failed[0].failure_text or "")
 
 
+SRC_ROOT = Path(__file__).resolve().parents[3] / "src"
+
+# The child must run on a cp949 console whatever the parent environment says: PYTHONIOENCODING is
+# ignored by `-I` and may be utf-8 on Linux CI, so the encoding is set explicitly in the script.
 _CP949_SCRIPT = r"""
 import json, sys
 from pathlib import Path
+sys.stdout.reconfigure(encoding="cp949")  # strict: the default error handler
+sys.stderr.reconfigure(encoding="cp949")
+import qa_agent
 from qa_agent.parsers import junit_playwright
+src_root = Path(sys.argv[3]).resolve()
+module_path = Path(qa_agent.__file__).resolve()
+assert src_root in module_path.parents, f"foreign qa_agent imported: {module_path}"
 res = junit_playwright.parse_file(Path(sys.argv[1]))
 keys = [c.result.test_key for c in res.cases]
 Path(sys.argv[2]).write_text(json.dumps(keys, ensure_ascii=False), encoding="utf-8")
-# the console is cp949: the printed form must not raise, whatever the text contains
 print(sys.stdout.encoding)
 print(ascii(keys[0]))
-print(keys[0].encode(sys.stdout.encoding, errors="replace").decode(sys.stdout.encoding))
+# U+203A (the Playwright title separator) has no cp949 mapping: raw printing to a cp949 console
+# raises. The parser keeps the original text; console output must use errors="replace" (or write
+# UTF-8 files), which is what the report stage has to do (T-107).
+separator = [k for k in keys if "\u203a" in k][0]
+try:
+    separator.encode("cp949")
+except UnicodeEncodeError:
+    print("separator-not-cp949")
+sys.stdout.reconfigure(errors="replace")
+print(separator)
 """
 
 
-def test_ac006_cp949_console_does_not_break_parsing_or_utf8_output(tmp_path: Path) -> None:
+@pytest.mark.parametrize("parent_io_encoding", ["cp949", "utf-8"])
+def test_ac006_cp949_console_does_not_break_parsing_or_utf8_output(
+    tmp_path: Path, parent_io_encoding: str
+) -> None:
     out = tmp_path / "keys.json"
     env = {
         **os.environ,
-        "PYTHONIOENCODING": "cp949",
+        "PYTHONIOENCODING": parent_io_encoding,
         "PYTHONUTF8": "0",
-        "PYTHONUNBUFFERED": "1",
+        "PYTHONPATH": str(SRC_ROOT),  # pin the import root: no stray qa_agent can win
     }
     proc = subprocess.run(  # noqa: S603 - fixed argv, no shell
-        [sys.executable, "-I", "-c", _CP949_SCRIPT, str(RUN_KOREAN / "playwright.xml"), str(out)],
+        [
+            sys.executable,
+            "-s",
+            "-c",
+            _CP949_SCRIPT,
+            str(RUN_KOREAN / "playwright.xml"),
+            str(out),
+            str(SRC_ROOT),
+        ],
         capture_output=True,
         env=env,
         timeout=60,
         check=False,
     )
-    assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")
-    assert proc.stdout.splitlines()[0] == b"cp949"  # really ran under cp949
+    assert proc.returncode == 0, proc.stderr.decode("cp949", "replace")
+    lines = proc.stdout.splitlines()
+    assert lines[0] == b"cp949"  # really ran under cp949, on any OS
+    assert b"separator-not-cp949" in lines  # documents why console output must use replace
     keys = json.loads(out.read_text(encoding="utf-8"))
     expected = [
         c.result.test_key for c in junit_playwright.parse_file(RUN_KOREAN / "playwright.xml").cases
     ]
     assert keys == expected
     assert any("핵심 교육 업무" in k for k in keys)
+
+
+def test_parent_imports_qa_agent_from_this_checkout() -> None:
+    import qa_agent
+
+    assert SRC_ROOT in Path(qa_agent.__file__).resolve().parents
 
 
 _ONE_CASE = (
