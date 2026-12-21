@@ -1,0 +1,43 @@
+"""Pure domain models and enums (no I/O)."""
+
+from qa_agent.domain.models import (
+    AnalysisOutcome,
+    AttemptFact,
+    Category,
+    CheckResult,
+    CheckStatus,
+    Confidence,
+    Counts,
+    DeterministicFacts,
+    EvidenceItem,
+    EvidenceKind,
+    EvidencePack,
+    PackCluster,
+    RunVerdict,
+    TestCaseResult,
+    TestStatus,
+    Tool,
+    TriageOutput,
+    Verdict,
+)
+
+__all__ = [
+    "AnalysisOutcome",
+    "AttemptFact",
+    "Category",
+    "CheckResult",
+    "CheckStatus",
+    "Confidence",
+    "Counts",
+    "DeterministicFacts",
+    "EvidenceItem",
+    "EvidenceKind",
+    "EvidencePack",
+    "PackCluster",
+    "RunVerdict",
+    "TestCaseResult",
+    "TestStatus",
+    "Tool",
+    "TriageOutput",
+    "Verdict",
+]
