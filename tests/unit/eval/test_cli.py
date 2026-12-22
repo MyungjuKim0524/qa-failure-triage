@@ -77,10 +77,13 @@ def test_ac031_forced_refreeze_cannot_bless_changed_labels(tmp_path: Path, capsy
     assert "REFUSED" in capsys.readouterr().out and not out.exists()
 
 
-def test_score_without_recorded_hashes_is_a_usage_error(tmp_path: Path, capsys) -> None:
+@pytest.mark.parametrize("drop", ["--labels-sha256", "--splits-sha256", "both"])
+def test_score_without_recorded_hashes_is_a_usage_error(tmp_path: Path, capsys, drop: str) -> None:
     labels, splits, preds = _args(tmp_path)
-    _freeze(labels, splits)  # a freeze file alone is not enough
-    argv = ["score", "--labels", str(labels), "--splits", str(splits)]
+    hashes = _freeze(labels, splits)  # a freeze file alone is not enough
+    pairs = dict(zip(hashes[::2], hashes[1::2], strict=True))
+    kept = [x for k, v in pairs.items() if drop not in (k, "both") for x in (k, v)]
+    argv = ["score", "--labels", str(labels), "--splits", str(splits), *kept]
     argv += ["--predictions", str(preds), "--split", "test", "--out", str(tmp_path / "o.json")]
     with pytest.raises(SystemExit) as exc:
         _run(*argv)
