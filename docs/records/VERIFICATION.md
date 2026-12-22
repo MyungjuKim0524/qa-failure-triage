@@ -10,8 +10,8 @@
 | REV-001 | T-103 SafeXml | A | L2 | REVISE → Main 재검증 PASS | PR #14, `801868d` |
 | REV-002 | T-201 Collector | C | L2 | PASS(should-fix 2건은 FU-002·003) | PR #15, `33d89cd` |
 | REV-003 | T-106 입력 가드레일 | B | L3 | REVISE → REVISE → PASS | PR #16, `60a8865` |
-| REV-005 | T-109a LLM Provider·호출 제한·분석 기록 | B | L3 | REVISE → PASS | 미병합(대기) |
-| REV-006 | FU-001 입력 가드레일 후속 수정 | B | L3 | PASS | 미병합(대기) |
+| REV-005 | T-109a LLM Provider·호출 제한·분석 기록 | B | L3 | REVISE → PASS | PR #22, `aed34e9` |
+| REV-006 | FU-001 입력 가드레일 후속 수정 | B | L3 | PASS | PR #21, `779300e` |
 
 REV-004는 T-102 재검증 기록용으로 남겨 두었다(별도 기록 PR).
 
@@ -84,7 +84,9 @@ REV-004는 T-102 재검증 기록용으로 남겨 두었다(별도 기록 PR).
 - **탐침·변이**: 탐침 스크립트는 저장소 밖 임시 디렉터리에서 실행했다. 변이 시험은 임시 통합 worktree에서 한 번에 하나씩 적용하고 되돌렸다. 시험 후 `git status`에 변경이 없음을 확인했다.
 - **통합 확인**: `main` `e1daa74`에 FU-001(`224dad7`)과 T-109a(`ad39502`)를 함께 병합했다. 충돌 없이 ruff 통과, pytest 564 passed였다.
 - **보안 검사(추가된 줄 전체)**: 실제 토큰 형식 0건, 예약 도메인이 아닌 이메일 0건, 개인 식별 정보 0건. 사용자 경로는 기존 합성 값(`C:\\Users\\Fixture …`)뿐이다. 커밋 작성자는 noreply다.
-- **미실시**: 문구 스캔(목록이 저장소 밖에 있어 Main의 로컬 절차), 병합 후 `main` 재실행과 push CI(병합 시 Main이 기록).
+- **병합 전 보안 검사(Main, 세 브랜치의 추가된 줄)**: 문구 스캔 0건, 실제 토큰 형식 0건, 비예약 이메일 0건, 사용자 경로는 합성 값만, 커밋 작성자 noreply.
+- **병합(Main, 2026-12-22)**: PR #21(FU-001, `779300e`) → PR #22(T-109a, `aed34e9`) 순서. PR CI는 둘 다 success(run `51076952037`, `51076999238`).
+- **병합 후**: `main` `aed34e9`에서 ruff 통과, pytest 564 passed(전용 venv, `qa_agent.__file__`이 검수 worktree를 가리킴). push CI run `51077184235`(`779300e`), `51077247770`(`aed34e9`) success.
 
 ## REV-005 T-109a LLM Provider·호출 제한·분석 기록 (AC-021, AC-022, AC-025, AC-039, AC-040, L3)
 - **대상**: 기준 `b74d990` → `edccb8a`(1차), `ad39502`(수정).
