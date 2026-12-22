@@ -156,6 +156,43 @@ def test_rule_row_with_outcome_is_refused(dataset: Dataset) -> None:
         _score(dataset, preds)
 
 
+def _with(preds, case_id: str, **update):
+    return [p.model_copy(update=update) if p.case_id == case_id else p for p in preds]
+
+
+def test_rule_row_with_pack_chars_is_refused(dataset: Dataset) -> None:
+    """Re-review repro 2: a pack on a rule row would inflate compression_n from 4 to 5."""
+    preds = _with(b3_repeat(), "e1", pack_chars=1)
+    with pytest.raises(ScoringError, match="e1 was handled by rules but has pack_chars"):
+        _score(dataset, preds)
+
+
+def test_rule_row_with_files_is_refused_but_empty_list_is_fine(dataset: Dataset) -> None:
+    preds = _with(b3_repeat(), "n1", suspected_files=["src/a.py"])
+    with pytest.raises(ScoringError, match="n1 was handled by rules but has suspected_files"):
+        _score(dataset, preds)
+    for allowed in ([], None):  # b3_repeat's rule rows already use []
+        ok = _with(b3_repeat(), "n1", suspected_files=allowed)
+        assert _cond(_score(dataset, ok), "B3").per_repeat[0].n == 6
+
+
+def test_llm_row_relabelled_as_rule_with_only_outcome_removed_is_refused(
+    dataset: Dataset,
+) -> None:
+    """Re-review repro 1: r1 (LLM, PROVIDER_INVALID) turned into RULE would lift the evidence
+    rate from 0.50 to 0.67 without any other trace. Its pack_chars=400 now gives it away."""
+    preds = _with(b3_repeat(), "r1", handled_by="RULE", outcome=None)
+    with pytest.raises(ScoringError, match="r1 was handled by rules but has pack_chars"):
+        _score(dataset, preds)
+
+
+def test_rule_row_checks_do_not_change_the_baseline_values(dataset: Dataset) -> None:
+    rep = _cond(_score(dataset, b3_repeat()), "B3").per_repeat[0]
+    assert rep.evidence_valid_rate == 0.5
+    assert rep.compression_n == 4 and rep.llm_attempts == 4
+    assert rep.rule_case_share == pytest.approx(2 / 6)
+
+
 def test_condition_without_handled_by_needs_outcome_on_all_or_none(dataset: Dataset) -> None:
     preds = [pred(c, "B2", reported_verdict="FAIL", category="PRODUCT_DEFECT") for c in TEST_IDS]
     preds[0] = preds[0].model_copy(update={"outcome": "ACCEPTED"})

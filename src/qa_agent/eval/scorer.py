@@ -190,8 +190,9 @@ def _presence(rows: Sequence[Prediction], field: str, where: str) -> bool:
 def _llm_presence(rows: Sequence[Prediction], field: str, where: str, has_handled: bool) -> bool:
     """Like ``_presence`` but a rule-handled row may leave an LLM-only field empty.
 
-    Rules make no LLM call, so they build no pack and name no files. Only the rows that went
-    to the LLM must agree; if every row is rule-handled, all rows must agree instead.
+    Rules make no LLM call, so they build no pack and name no files (``_check_outcomes``
+    enforces that). Only the rows that went to the LLM must agree; if every row is
+    rule-handled, all rows must agree instead.
     """
     if has_handled:
         llm_rows = [p for p in rows if p.handled_by == "LLM"]
@@ -201,7 +202,12 @@ def _llm_presence(rows: Sequence[Prediction], field: str, where: str, has_handle
 
 
 def _check_outcomes(rows: Sequence[Prediction], where: str, has_handled: bool) -> None:
-    """An LLM row without an outcome would silently shrink the evidence-rate denominator."""
+    """Rows must match their ``handled_by`` path, or a metric denominator could shrink silently.
+
+    An LLM row without an outcome drops out of the evidence-rate denominator. A rule row that
+    carries an outcome, a pack or files would feed the LLM-only metrics (evidence rate,
+    compression, hit@k), so rules must leave all three empty.
+    """
     if not has_handled:
         _presence(rows, "outcome", where)
         return
@@ -210,6 +216,10 @@ def _check_outcomes(rows: Sequence[Prediction], where: str, has_handled: bool) -
             raise ScoringError(f"{where}: {p.case_id} was handled by the LLM but has no outcome")
         if p.handled_by == "RULE" and p.outcome is not None:
             raise ScoringError(f"{where}: {p.case_id} was handled by rules but has an outcome")
+        if p.handled_by == "RULE" and p.pack_chars is not None:
+            raise ScoringError(f"{where}: {p.case_id} was handled by rules but has pack_chars")
+        if p.handled_by == "RULE" and p.suspected_files:
+            raise ScoringError(f"{where}: {p.case_id} was handled by rules but has suspected_files")
 
 
 def _cluster_reduction(
@@ -285,9 +295,9 @@ def _repeat_metrics(
     has_verdict = _presence(rows, "reported_verdict", where)
     has_category = _presence(rows, "category", where)
     has_handled = _presence(rows, "handled_by", where)
+    _check_outcomes(rows, where, has_handled)
     has_files = _llm_presence(rows, "suspected_files", where, has_handled)
     has_pack = _llm_presence(rows, "pack_chars", where, has_handled)
-    _check_outcomes(rows, where, has_handled)
 
     false_pass_cases: list[str] = []
     if has_verdict:

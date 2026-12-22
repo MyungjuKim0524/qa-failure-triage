@@ -7,8 +7,9 @@ cannot produce are simply left out (``null``): B-CI has only ``reported_verdict`
 
 Contract for the runner:
 - ``handled_by="LLM"`` rows carry an ``outcome`` (every attempt, including PROVIDER_ERROR and
-  BLOCKED_BY_GUARDRAIL); ``handled_by="RULE"`` rows carry none and may leave ``suspected_files``
-  and ``pack_chars`` empty, because rules make no LLM call.
+  BLOCKED_BY_GUARDRAIL); ``handled_by="RULE"`` rows carry none and must leave ``suspected_files``
+  and ``pack_chars`` empty (no pack, no files), because rules make no LLM call. The scorer
+  refuses a rule row that sets ``outcome``, ``pack_chars`` or a non-empty ``suspected_files``.
 - ``pack_chars`` comes with ``raw_log_chars`` on the same row.
 - ``clusters_total``/``clusters_by_rule`` are the cluster counts of the case's whole run. Every
   case of the same ``run_ref`` reports the same pair; the scorer counts each run once.
