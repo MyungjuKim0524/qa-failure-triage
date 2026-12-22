@@ -63,7 +63,7 @@
 | T-204 | C | 주입 배치 2: PRODUCT·TEST | – | T-202, T-201 | L1 | 〃 |
 | T-205 | C | 주입 배치 3: FLAKY (반복 실행) | – | T-202, T-201 | L1 | 〃 |
 | T-206 ✋ | U | GT-REAL 라벨링(근거 링크) + **교차 에이전트 라벨 검토**(Codex·Antigravity, 분석기 출력은 보여주지 않음) | – | T-201, T-202 | L2 | 라벨 33건 검토 기록, 불일치 해소 후 동결 |
-| T-207a | C | 평가 데이터셋 로더, **채점기**(지표, 라벨 해시 검사), 결과 저장 | AC-031, AC-032 | T-101 | L2 | 재채점 시 같은 값, 해시 불일치 거부 |
+| T-207a | C | 평가 데이터셋 로더, **채점기**(지표, 라벨 해시 검사), 결과 저장 | AC-031, AC-032 | T-101 | L2 | 재채점 시 같은 값, 해시 불일치 거부 → **병합(PR #25, `7987db6`)**. 검수 REVISE → 재검수 REVISE → PASS(VERIFICATION REV-008). T-207b 실행기는 `eval/records.py` 계약(규칙 행은 outcome·pack_chars·suspected_files를 비움)을 따른다 |
 | T-207b | E | 실행기(B1/B2/B3 × 반복), 원시 출력 저장 | AC-032 | T-112, T-207a | L2 | 가짜 Provider로 전 조건 실행 |
 | T-208 ✋ | E+U | **모델 선택**: Sonnet·Opus 계열 후보별 릴리즈를 dev split에서 각 3회 실행하고 사전 등록 규칙(EVALUATION_PLAN §5-2)으로 1회 선택 → 선택한 모델로 dev split 프롬프트 튜닝(**Playground로 먼저 다듬고**, API 평가는 릴리즈 단위로만, 최대 2회. **튜닝 결과 프롬프트가 바뀔 때만 새 릴리즈**, 12/24까지 두 후보 릴리즈가 검수 완료되지 않으면 튜닝 0회로 확정, DEC-022) → **릴리즈 v1.0 동결**(튜닝 0회면 선택한 후보 릴리즈가 v1.0 역할) | AC-050 | T-207b, T-203~205, T-206 | L2 | 모델 비교 기록과 선택 근거, 튜닝 기록, 릴리즈 주소·모델 기록 |
 | T-209 | E | test split + GT-REAL 실행, B0 수동 측정, 채점, VERIFICATION 결과 초안 | AC-033 | T-208 | **L3** | 결과표, 한계 기록, 배포 중지 확인 |
@@ -146,8 +146,8 @@ M이 VERIFICATION에 기록한다: 줄기별 소요 시간, 병합 충돌 수, �
 | ID | 줄기 | 출처 | 내용 | 심각도 |
 |---|---|---|---|---|
 | FU-001 | B | T-106 REV-003 | ① 헤더를 튜플·리스트로 적은 형태(`[(b'authorization', b'token X')]`)에서 `token`·자체 방식 값이 남는다(Bearer·Basic은 BEARER 탐지기가 잡음). 따옴표로 감싼 authorization 키 뒤 `,` 구분자 허용 ② `Tel.010-…` 접두 미탐지 ③ `ruff format` 미적용 파일 3개 → **병합(PR #21, `779300e`, REV-006 PASS)**. 잔여 형태는 BL-004 | 경미 |
-| FU-002 | C | T-201 REV-002 | importer가 artifact 이름을 디스크 목록(`iterdir`)에서, 만료 여부를 MANIFEST에 없는 `artifacts.log`에서 정한다. MANIFEST에 없는 파일이 끼면 AC-003의 만료 신호가 사라질 수 있다. 이름은 MANIFEST 항목에서 뽑고 만료는 "목록에 든 artifact 0개"를 기준으로 | 중간 |
-| FU-003 | C | T-201 REV-002 | RawStore `put_many`와 collector의 artifact 이름 중복 검사가 대소문자를 구분한다. Windows에서 뒤 파일이 앞 파일을 덮어쓴다. `lower()` 기준으로 중복 거부(safe_zip과 같게) | 중간 |
+| FU-002 | C | T-201 REV-002 | importer가 artifact 이름을 디스크 목록(`iterdir`)에서, 만료 여부를 MANIFEST에 없는 `artifacts.log`에서 정한다. MANIFEST에 없는 파일이 끼면 AC-003의 만료 신호가 사라질 수 있다. 이름은 MANIFEST 항목에서 뽑고 만료는 "목록에 든 artifact 0개"를 기준으로 → **병합(PR #24, `5ca1bf4`, REV-007 PASS)** | 중간 |
+| FU-003 | C | T-201 REV-002 | RawStore `put_many`와 collector의 artifact 이름 중복 검사가 대소문자를 구분한다. Windows에서 뒤 파일이 앞 파일을 덮어쓴다. `lower()` 기준으로 중복 거부(safe_zip과 같게) → **병합(PR #24, `5ca1bf4`, REV-007 PASS)** | 중간 |
 | FU-004 | C | T-201 REV-002 | 경미 3건: 1차 rate limit에서 `x-ratelimit-reset` 무시(즉시 실패, 안전 쪽), import 시 다시 읽은 파일의 sha 재확인 없음, `evidence-archive` 쓰기 금지가 CLI에만 있음(라이브러리 직접 호출은 막지 않음) | 경미 |
 
 ## 백로그 (아직 Task가 아닌 메모, MVP 범위 동결 중에는 여기에만 모은다)
