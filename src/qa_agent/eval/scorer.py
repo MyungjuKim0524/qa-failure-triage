@@ -8,7 +8,14 @@ same inputs writes byte-identical JSON.
 Strictness (so a run cannot look better by omission): every condition must cover exactly the
 cases of the scored split in every repetition (``B0`` may cover a subset: the plan measures it
 on 6 stratified cases), predictions for cases outside the split are refused, and a field that
-is filled for some cases of a condition but not for all is an error.
+is filled for some cases of a condition but not for all is an error. The one exception is an
+LLM-only field (``suspected_files``, ``pack_chars``) on a rule-handled row: rules make no LLM
+call, so only the LLM-handled rows must agree. An LLM-handled row must carry an ``outcome``
+and a rule-handled row must not.
+
+Evidence validity (EVALUATION_PLAN §4): the primary rate is ACCEPTED over every LLM attempt,
+errors and guardrail blocks included, so failures cannot drop out of the denominator. ACCEPTED
+over actual responses is kept next to it as a diagnostic of model behaviour.
 """
 
 from __future__ import annotations
@@ -27,8 +34,8 @@ from qa_agent.domain.models import AnalysisOutcome, Category, Verdict
 from qa_agent.eval.dataset import Dataset, LabelRecord
 from qa_agent.eval.records import CONDITIONS, Prediction
 
-SCORER_VERSION = "1"
-RESULT_SCHEMA_VERSION = 1
+SCORER_VERSION = "2"
+RESULT_SCHEMA_VERSION = 2
 PARTIAL_OK = frozenset({"B0"})
 MACRO_CLASSES: tuple[Category, ...] = (
     Category.PRODUCT_DEFECT,
@@ -104,9 +111,14 @@ class RepeatMetrics(_Strict):
     hit_at_3: float | None
     hit_eligible: int
     outcome_counts: dict[str, int]
-    evidence_valid_rate: float | None
-    llm_call_reduction: float | None
-    compression_ratio: float | None
+    llm_attempts: int  # cases routed to the LLM (every outcome, including errors and blocks)
+    llm_calls_sent: int  # attempts that reached the provider (all but BLOCKED_BY_GUARDRAIL)
+    evidence_valid_rate: float | None  # ACCEPTED / llm_attempts (primary)
+    evidence_valid_rate_of_responses: float | None  # ACCEPTED / actual responses (diagnostic)
+    rule_case_share: float | None  # cases decided by rules / cases
+    llm_call_reduction: float | None  # rule clusters / all clusters, one count per run
+    compression_ratio: float | None  # raw log chars / pack chars, rows that have a pack
+    compression_n: int
     latency: LatencyStats
     tokens_estimated_total: int | None
     groups: dict[str, GroupMetrics]
@@ -135,7 +147,7 @@ class CaseRow(_Strict):
 
 
 class ScoreResult(_Strict):
-    schema_version: Literal[1] = RESULT_SCHEMA_VERSION
+    schema_version: Literal[2] = RESULT_SCHEMA_VERSION
     scorer_version: str = SCORER_VERSION
     split: str
     labels_sha256: str
@@ -173,6 +185,46 @@ def _presence(rows: Sequence[Prediction], field: str, where: str) -> bool:
     if not any(flags):
         return False
     raise ScoringError(f"{where}: '{field}' is set for some cases only")
+
+
+def _llm_presence(rows: Sequence[Prediction], field: str, where: str, has_handled: bool) -> bool:
+    """Like ``_presence`` but a rule-handled row may leave an LLM-only field empty.
+
+    Rules make no LLM call, so they build no pack and name no files. Only the rows that went
+    to the LLM must agree; if every row is rule-handled, all rows must agree instead.
+    """
+    if has_handled:
+        llm_rows = [p for p in rows if p.handled_by == "LLM"]
+        if llm_rows:
+            return _presence(llm_rows, field, where)
+    return _presence(rows, field, where)
+
+
+def _check_outcomes(rows: Sequence[Prediction], where: str, has_handled: bool) -> None:
+    """An LLM row without an outcome would silently shrink the evidence-rate denominator."""
+    if not has_handled:
+        _presence(rows, "outcome", where)
+        return
+    for p in rows:
+        if p.handled_by == "LLM" and p.outcome is None:
+            raise ScoringError(f"{where}: {p.case_id} was handled by the LLM but has no outcome")
+        if p.handled_by == "RULE" and p.outcome is not None:
+            raise ScoringError(f"{where}: {p.case_id} was handled by rules but has an outcome")
+
+
+def _cluster_reduction(
+    rows: Sequence[Prediction], labels: dict[str, LabelRecord], where: str
+) -> float | None:
+    """Rule-handled clusters / all clusters. Cases of one run share its counts (count once)."""
+    if not _presence(rows, "clusters_total", where):
+        return None
+    per_run: dict[str, tuple[int, int]] = {}
+    for p in rows:
+        counts = (p.clusters_total or 0, p.clusters_by_rule or 0)
+        run_ref = labels[p.case_id].run_ref
+        if per_run.setdefault(run_ref, counts) != counts:
+            raise ScoringError(f"{where}: cases of run {run_ref!r} report different cluster counts")
+    return _ratio(sum(r for _, r in per_run.values()), sum(t for t, _ in per_run.values()))
 
 
 def _classification(pairs: Sequence[tuple[Category, Category]]) -> Classification:
@@ -232,9 +284,10 @@ def _repeat_metrics(
     by_case = {p.case_id: labels[p.case_id] for p in rows}
     has_verdict = _presence(rows, "reported_verdict", where)
     has_category = _presence(rows, "category", where)
-    has_files = _presence(rows, "suspected_files", where)
     has_handled = _presence(rows, "handled_by", where)
-    has_sizes = _presence(rows, "raw_log_chars", where) and _presence(rows, "pack_chars", where)
+    has_files = _llm_presence(rows, "suspected_files", where, has_handled)
+    has_pack = _llm_presence(rows, "pack_chars", where, has_handled)
+    _check_outcomes(rows, where, has_handled)
 
     false_pass_cases: list[str] = []
     if has_verdict:
@@ -268,13 +321,20 @@ def _repeat_metrics(
     outcome_counts: dict[str, int] = {}
     for outcome in sorted({p.outcome for p in rows if p.outcome is not None}, key=str):
         outcome_counts[str(outcome)] = sum(1 for p in rows if p.outcome == outcome)
+    attempts = sum(1 for p in rows if p.outcome is not None)
+    sent = sum(1 for p in rows if p.outcome not in (None, AnalysisOutcome.BLOCKED_BY_GUARDRAIL))
     responses = sum(1 for p in rows if p.outcome in _RESPONSES)
     accepted = sum(1 for p in rows if p.outcome is AnalysisOutcome.ACCEPTED)
 
     compression = None
-    if has_sizes:
-        pack_total = sum(p.pack_chars or 0 for p in rows)
-        compression = _ratio(sum(p.raw_log_chars or 0 for p in rows), pack_total)
+    packed = [p for p in rows if p.pack_chars is not None] if has_pack else []
+    if packed:
+        unpaired = [p.case_id for p in packed if p.raw_log_chars is None]
+        if unpaired:
+            raise ScoringError(f"{where}: pack_chars without raw_log_chars for {unpaired}")
+        compression = _ratio(
+            sum(p.raw_log_chars or 0 for p in packed), sum(p.pack_chars or 0 for p in packed)
+        )
 
     latencies = [p.latency_ms for p in rows if p.latency_ms is not None]
     tokens = [p.tokens_estimated for p in rows if p.tokens_estimated is not None]
@@ -289,13 +349,18 @@ def _repeat_metrics(
         hit_at_3=hit3,
         hit_eligible=eligible,
         outcome_counts=outcome_counts,
-        evidence_valid_rate=_ratio(accepted, responses),
-        llm_call_reduction=(
+        llm_attempts=attempts,
+        llm_calls_sent=sent,
+        evidence_valid_rate=_ratio(accepted, attempts),
+        evidence_valid_rate_of_responses=_ratio(accepted, responses),
+        rule_case_share=(
             _ratio(sum(1 for p in rows if p.handled_by == "RULE"), len(rows))
             if has_handled
             else None
         ),
+        llm_call_reduction=_cluster_reduction(rows, by_case, where),
         compression_ratio=compression,
+        compression_n=len(packed),
         latency=LatencyStats(
             n=len(latencies), p50_ms=_percentile(latencies, 50), p95_ms=_percentile(latencies, 95)
         ),
@@ -444,6 +509,9 @@ def _condition_mean(per_repeat: list[RepeatMetrics]) -> dict[str, float | None]:
         "hit_at_1": _mean([r.hit_at_1 for r in per_repeat]),
         "hit_at_3": _mean([r.hit_at_3 for r in per_repeat]),
         "evidence_valid_rate": _mean([r.evidence_valid_rate for r in per_repeat]),
+        "evidence_valid_rate_of_responses": _mean(
+            [r.evidence_valid_rate_of_responses for r in per_repeat]
+        ),
     }
 
 

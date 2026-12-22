@@ -4,6 +4,14 @@ This is the hand-over format between the runner (T-207b) and the scorer. Fields 
 cannot produce are simply left out (``null``): B-CI has only ``reported_verdict``, B1 has no
 ``outcome``/``suspected_files``. The scorer treats "all null" as "metric not applicable" and
 "some null" as an error, so a half-filled run cannot silently shrink a denominator.
+
+Contract for the runner:
+- ``handled_by="LLM"`` rows carry an ``outcome`` (every attempt, including PROVIDER_ERROR and
+  BLOCKED_BY_GUARDRAIL); ``handled_by="RULE"`` rows carry none and may leave ``suspected_files``
+  and ``pack_chars`` empty, because rules make no LLM call.
+- ``pack_chars`` comes with ``raw_log_chars`` on the same row.
+- ``clusters_total``/``clusters_by_rule`` are the cluster counts of the case's whole run. Every
+  case of the same ``run_ref`` reports the same pair; the scorer counts each run once.
 """
 
 from __future__ import annotations
@@ -12,7 +20,7 @@ import json
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from qa_agent.domain.models import AnalysisOutcome, Category, Verdict
 from qa_agent.eval.dataset import DatasetError, read_text_and_sha256
@@ -38,6 +46,16 @@ class Prediction(BaseModel):
     tokens_estimated: int | None = Field(default=None, ge=0)
     raw_log_chars: int | None = Field(default=None, ge=0)
     pack_chars: int | None = Field(default=None, ge=0)
+    clusters_total: int | None = Field(default=None, ge=1)  # failure clusters in the run
+    clusters_by_rule: int | None = Field(default=None, ge=0)  # of those, decided by rules
+
+    @model_validator(mode="after")
+    def _clusters(self) -> Prediction:
+        if (self.clusters_total is None) != (self.clusters_by_rule is None):
+            raise ValueError("clusters_total and clusters_by_rule go together")
+        if self.clusters_total is not None and (self.clusters_by_rule or 0) > self.clusters_total:
+            raise ValueError("clusters_by_rule cannot exceed clusters_total")
+        return self
 
 
 def load_predictions(path: Path) -> tuple[list[Prediction], str]:

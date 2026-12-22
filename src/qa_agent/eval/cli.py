@@ -1,7 +1,8 @@
 """``qa-agent eval freeze|score``. T-207b adds ``eval run`` next to these.
 
 Exit codes: 0 success, 1 refused (frozen hash mismatch, unscorable predictions, result
-conflict), 2 usage or unreadable input.
+conflict), 2 usage or unreadable input. ``score`` needs the hashes recorded in VERIFICATION.md;
+if a freeze file exists it must agree with them.
 """
 
 from __future__ import annotations
@@ -37,8 +38,10 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     sc = eval_sub.add_parser("score", help="score stored predictions (refuses changed labels)")
     _dataset_args(sc)
     sc.add_argument("--freeze-file", type=Path, help="default: <labels>.freeze.json")
-    sc.add_argument("--labels-sha256", help="expected hash (e.g. from VERIFICATION.md)")
-    sc.add_argument("--splits-sha256", help="expected hash (e.g. from VERIFICATION.md)")
+    # Required: the authoritative hashes are the ones committed in VERIFICATION.md. The freeze
+    # file is only a cross-check, so re-freezing with --force cannot re-bless changed labels.
+    sc.add_argument("--labels-sha256", required=True, help="hash recorded in VERIFICATION.md")
+    sc.add_argument("--splits-sha256", required=True, help="hash recorded in VERIFICATION.md")
     sc.add_argument("--predictions", type=Path, required=True)
     sc.add_argument("--split", choices=SPLITS, required=True)
     sc.add_argument("--out", type=Path, required=True)

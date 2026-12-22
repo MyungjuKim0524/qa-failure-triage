@@ -49,6 +49,8 @@ def read_text_and_sha256(path: Path) -> tuple[str, str]:
         data = path.read_bytes()
     except OSError as exc:
         raise DatasetError(f"cannot read {path.name}: {exc.strerror or exc}") from exc
+    if data.startswith(b"\xef\xbb\xbf"):  # e.g. Windows PowerShell 5.1 Out-File -Encoding utf8
+        raise DatasetError(f"{path.name} starts with a UTF-8 BOM; save it as UTF-8 without BOM")
     normalised = data.replace(b"\r\n", b"\n")
     try:
         text = normalised.decode("utf-8")

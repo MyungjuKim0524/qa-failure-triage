@@ -110,20 +110,16 @@ def b3_repeat(repeat: int = 1, *, p3_category: str = "TEST_DEFECT") -> list[Pred
             "e1",
             repeat=repeat,
             category="ENVIRONMENT",
-            suspected_files=[],
-            handled_by="RULE",
+            handled_by="RULE",  # no LLM call: no pack, no suspected files, no outcome
             raw_log_chars=400,
-            pack_chars=40,
             reported_verdict="BLOCKED",
         ),
         pred(
             "n1",
             repeat=repeat,
             category="NOT_RUN",
-            suspected_files=[],
-            handled_by="RULE",
+            handled_by="RULE",  # no LLM call: no pack, no suspected files, no outcome
             raw_log_chars=500,
-            pack_chars=50,
             reported_verdict="BLOCKED",
         ),
         pred(

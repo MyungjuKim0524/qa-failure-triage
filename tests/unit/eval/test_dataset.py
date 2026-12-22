@@ -166,3 +166,10 @@ def test_empty_label_file_is_rejected(tmp_path: Path) -> None:
     labels.write_text("\n", encoding="utf-8")
     with pytest.raises(DatasetError, match="no rows"):
         freeze(labels, splits)
+
+
+def test_bom_is_refused_with_a_clear_message(tmp_path: Path) -> None:
+    labels, splits = write_dataset(tmp_path)
+    labels.write_bytes(b"\xef\xbb\xbf" + labels.read_bytes())
+    with pytest.raises(DatasetError, match="UTF-8 BOM"):
+        freeze(labels, splits)

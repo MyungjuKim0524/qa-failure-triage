@@ -9,10 +9,12 @@ import random
 from pathlib import Path
 
 import pytest
-from eval_builders import b3_repeat, ci_baseline, label_rows, pred, write_dataset
+from eval_builders import TEST_IDS, b3_repeat, ci_baseline, label_rows, pred, write_dataset
+from pydantic import ValidationError
 
 from qa_agent.domain.models import Category
 from qa_agent.eval.dataset import Dataset, freeze, load_dataset
+from qa_agent.eval.records import Prediction
 from qa_agent.eval.scorer import (
     ResultConflictError,
     ScoringError,
@@ -110,10 +112,149 @@ def test_evidence_valid_rate_and_outcomes(dataset: Dataset) -> None:
 
 def test_rule_share_compression_latency_tokens(dataset: Dataset) -> None:
     rep = _cond(_score(dataset, b3_repeat()), "B3").per_repeat[0]
-    assert rep.llm_call_reduction == pytest.approx(2 / 6)
-    assert rep.compression_ratio == 10900 / 1090  # raw 10900 chars / pack 1090 chars
+    assert rep.rule_case_share == pytest.approx(2 / 6)
+    assert rep.llm_call_reduction is None  # no cluster counts given: not applicable
+    # only the 4 LLM rows have a pack: raw 10000 chars / pack 1000 chars
+    assert rep.compression_ratio == 10.0 and rep.compression_n == 4
     assert (rep.latency.n, rep.latency.p50_ms, rep.latency.p95_ms) == (4, 200, 400)
     assert rep.tokens_estimated_total == 100
+    assert rep.llm_attempts == 4 and rep.llm_calls_sent == 4
+
+
+# ----------------------------------------- evidence validity: every attempt is in the denominator
+def test_evidence_valid_rate_counts_errors_and_blocks_as_attempts(dataset: Dataset) -> None:
+    """1 timeout and 1 guardrail block must not drop out (old denominator gave 1.0 here)."""
+    outcomes = {"t1": "PROVIDER_ERROR", "r1": "BLOCKED_BY_GUARDRAIL"}
+    preds = [
+        p.model_copy(update={"outcome": outcomes[p.case_id]}) if p.case_id in outcomes else p
+        for p in b3_repeat()
+    ]
+    cond = _cond(_score(dataset, preds), "B3")
+    rep = cond.per_repeat[0]
+    assert rep.llm_attempts == 4 and rep.llm_calls_sent == 3  # the block was never sent
+    assert rep.evidence_valid_rate == 0.5  # 2 ACCEPTED / 4 attempts (primary)
+    assert rep.evidence_valid_rate_of_responses == 1.0  # 2 ACCEPTED / 2 responses (diagnostic)
+    assert cond.mean["evidence_valid_rate"] == 0.5
+    assert cond.mean["evidence_valid_rate_of_responses"] == 1.0
+    assert rep.outcome_counts == {"ACCEPTED": 2, "BLOCKED_BY_GUARDRAIL": 1, "PROVIDER_ERROR": 1}
+
+
+def test_llm_row_without_outcome_is_refused(dataset: Dataset) -> None:
+    preds = [
+        p.model_copy(update={"outcome": None}) if p.case_id == "t1" else p for p in b3_repeat()
+    ]
+    with pytest.raises(ScoringError, match="t1 was handled by the LLM but has no outcome"):
+        _score(dataset, preds)
+
+
+def test_rule_row_with_outcome_is_refused(dataset: Dataset) -> None:
+    preds = [
+        p.model_copy(update={"outcome": "ACCEPTED"}) if p.case_id == "e1" else p
+        for p in b3_repeat()
+    ]
+    with pytest.raises(ScoringError, match="e1 was handled by rules but has an outcome"):
+        _score(dataset, preds)
+
+
+def test_condition_without_handled_by_needs_outcome_on_all_or_none(dataset: Dataset) -> None:
+    preds = [pred(c, "B2", reported_verdict="FAIL", category="PRODUCT_DEFECT") for c in TEST_IDS]
+    preds[0] = preds[0].model_copy(update={"outcome": "ACCEPTED"})
+    with pytest.raises(ScoringError, match="'outcome' is set for some cases only"):
+        _score(dataset, preds)
+
+
+# ------------------------------------------------- rule rows may leave LLM-only fields empty
+def test_llm_rows_must_still_agree_on_llm_only_fields(dataset: Dataset) -> None:
+    preds = [
+        p.model_copy(update={"pack_chars": None}) if p.case_id == "p2" else p for p in b3_repeat()
+    ]
+    with pytest.raises(ScoringError, match="'pack_chars' is set for some cases only"):
+        _score(dataset, preds)
+    preds = [
+        p.model_copy(update={"suspected_files": None}) if p.case_id == "t1" else p
+        for p in b3_repeat()
+    ]
+    with pytest.raises(ScoringError, match="'suspected_files' is set for some cases only"):
+        _score(dataset, preds)
+
+
+def test_pack_without_raw_size_is_refused(dataset: Dataset) -> None:
+    preds = [
+        p.model_copy(update={"raw_log_chars": None}) if p.case_id == "p2" else p
+        for p in b3_repeat()
+    ]
+    with pytest.raises(ScoringError, match=r"pack_chars without raw_log_chars for \['p2'\]"):
+        _score(dataset, preds)
+
+
+def test_rule_only_condition_has_no_file_or_size_metrics(dataset: Dataset) -> None:
+    preds = [
+        pred(c, "B1", reported_verdict="FAIL", category="TO_INVESTIGATE", handled_by="RULE")
+        for c in TEST_IDS
+    ]
+    rep = _cond(_score(dataset, preds), "B1").per_repeat[0]
+    assert rep.hit_at_1 is None and rep.compression_ratio is None and rep.compression_n == 0
+    assert rep.llm_attempts == 0 and rep.evidence_valid_rate is None
+    assert rep.rule_case_share == 1.0
+
+
+def test_rule_handled_file_case_counts_as_a_miss(dataset: Dataset) -> None:
+    """A PRODUCT case decided by rules names no file: it stays in the hit@k pool as a miss."""
+    preds = [
+        pred("p2", category="ENVIRONMENT", handled_by="RULE", reported_verdict="BLOCKED")
+        if p.case_id == "p2"
+        else p
+        for p in b3_repeat()
+    ]
+    rep = _cond(_score(dataset, preds), "B3").per_repeat[0]
+    assert rep.hit_eligible == 4 and rep.hit_at_1 == 0.25  # only t1 left
+
+
+# ------------------------------------------------ LLM call reduction: clusters, once per run
+def _with_clusters(preds, counts):
+    """Re-validate so the record's cluster rules apply (model_copy skips validation)."""
+    return [
+        Prediction.model_validate(
+            p.model_dump()
+            | {"clusters_total": counts[p.case_id][0], "clusters_by_rule": counts[p.case_id][1]}
+        )
+        for p in preds
+    ]
+
+
+def test_llm_call_reduction_counts_clusters_once_per_run(tmp_path: Path) -> None:
+    rows = label_rows()
+    for row in rows:
+        if row["case_id"] in ("p2", "p3"):
+            row["run_ref"] = "synthetic/shared-run"  # two labelled failures in one run
+    labels, splits = write_dataset(tmp_path, rows)
+    freeze(labels, splits)
+    ds = load_dataset(labels, splits)
+    counts = {"p2": (3, 1), "p3": (3, 1), "t1": (1, 0), "e1": (1, 1), "n1": (2, 2), "r1": (1, 0)}
+    rep = _cond(_score(ds, _with_clusters(b3_repeat(), counts)), "B3").per_repeat[0]
+    # runs: shared 1/3, t1 0/1, e1 1/1, n1 2/2, r1 0/1 -> 4 rule clusters / 8 clusters
+    assert rep.llm_call_reduction == 0.5
+    assert rep.rule_case_share == pytest.approx(2 / 6)  # the per-case share stays separate
+
+
+def test_cases_of_one_run_must_report_the_same_cluster_counts(tmp_path: Path) -> None:
+    rows = label_rows()
+    for row in rows:
+        if row["case_id"] in ("p2", "p3"):
+            row["run_ref"] = "synthetic/shared-run"
+    labels, splits = write_dataset(tmp_path, rows)
+    freeze(labels, splits)
+    ds = load_dataset(labels, splits)
+    counts = {c: (1, 0) for c in TEST_IDS} | {"p3": (2, 0)}
+    with pytest.raises(ScoringError, match="different cluster counts"):
+        _score(ds, _with_clusters(b3_repeat(), counts))
+
+
+def test_cluster_fields_are_validated_on_the_record() -> None:
+    with pytest.raises(ValidationError):
+        pred("p2", clusters_total=2)
+    with pytest.raises(ValidationError):
+        pred("p2", clusters_total=1, clusters_by_rule=2)
 
 
 def test_groups_split_by_source_and_designer(dataset: Dataset) -> None:
@@ -169,11 +310,41 @@ def test_ac032_rescoring_gives_identical_result_bytes(dataset: Dataset, tmp_path
 
 
 def test_ac032_row_order_does_not_change_the_numbers(dataset: Dataset) -> None:
-    preds = ci_baseline() + b3_repeat(1) + b3_repeat(2, p3_category="PRODUCT_DEFECT")
-    shuffled = list(preds)
-    random.Random(7).shuffle(shuffled)
-    a, b = _score(dataset, preds), _score(dataset, shuffled)
-    assert a.conditions == b.conditions and a.cases == b.cases
+    # B-CI is green on n1, p2 and t1, so the false-PASS case list has 3 entries to keep in order
+    green = {"n1", "p2", "t1"}
+    ci = [pred(c, "B-CI", reported_verdict="PASS" if c in green else "FAIL") for c in TEST_IDS]
+    preds = ci + b3_repeat(1) + b3_repeat(2, p3_category="PRODUCT_DEFECT")
+    expected = render_result(_score(dataset, preds))
+    for seed in range(5):
+        shuffled = list(preds)
+        random.Random(seed).shuffle(shuffled)
+        assert render_result(_score(dataset, shuffled)) == expected
+    assert _cond(_score(dataset, preds), "B-CI").per_repeat[0].false_pass_cases == [
+        "n1",
+        "p2",
+        "t1",
+    ]
+
+
+# ------------------------------------------ False PASS needs an expected-PASS case to mean anything
+def test_pass_reported_for_an_expected_pass_case_is_not_a_false_pass(tmp_path: Path) -> None:
+    rows = label_rows()
+    for row in rows:
+        if row["case_id"] == "t1":
+            row["expected_verdict"] = "PASS"  # e.g. a negative control that should stay green
+    labels, splits = write_dataset(tmp_path, rows)
+    freeze(labels, splits)
+    ds = load_dataset(labels, splits)
+    ci = [
+        pred(c, "B-CI", reported_verdict="PASS" if c in ("t1", "n1") else "FAIL") for c in TEST_IDS
+    ]
+    result = _score(ds, ci)
+    rep = _cond(result, "B-CI").per_repeat[0]
+    assert rep.false_pass == 1 and rep.false_pass_cases == ["n1"]  # t1 is a true PASS
+    assert {r.case_id for r in result.cases if r.false_pass} == {"n1"}
+    assert next(r for r in result.cases if r.case_id == "t1").false_pass is False
+    assert rep.groups["authored_by=OWNER"].false_pass == 0  # t1 (OWNER) is not counted
+    assert rep.groups["authored_by=INDEPENDENT"].false_pass == 1  # n1
 
 
 def test_ac032_label_file_order_does_not_change_the_numbers(tmp_path: Path) -> None:
