@@ -289,3 +289,19 @@
   - SUT의 `.github/dependabot.yml`이 복사돼서 lab에서도 Dependabot 갱신 PR이 열린다(생성 직후 PR #1). 평가 수집 대상이 아니므로 run을 고를 때 주입 PR의 run만 쓴다. Dependabot 처리 방식은 오너가 정한다.
 - **반례 검토**: "fork가 아니면 '원본과 같은 코드'라는 근거가 약하다." → lab `main`의 커밋 SHA가 SUT와 같은 `9170637`이라 내용이 같음을 해시로 보일 수 있다. "CI가 success인 항목은 실패 분석 평가에 맞지 않는다." → 이 도구는 실패 원인 분석만이 아니라 결정적 판정(PASS·FAIL·NOT_RUN)이 핵심이라 포함하는 것이 맞다. 결과표에서 CI 결론별로 나눠 보고한다.
 - **증거**: lab 저장소의 `main` SHA, 기준 CI run, 카탈로그 §3·§6, 요청서 sha256(`3d5772bd…`, 커밋 `f23c8ff` 기준)
+
+## DEC-024 T-104 판정 해석 3건과 주입 카탈로그 중복·분할 규칙
+- **연결**: TASKS T-104·T-202·T-105·T-206, PRD AC-003·AC-008~012, VERIFICATION REV-007·REV-009·REV-010, `docs/planning/INJECTION_CATALOG.md` v0.3, DEC-016, DEC-023
+- **문제·기준**: T-104 구현 세션이 문서에 없던 판정 규칙을 정했고 독립 검수가 그 일부의 빈틈을 찾았다. 주입 카탈로그에서는 독립 설계 1건이 오너 설계와 완전히 같았다. 기준은 빨간 CI가 PASS가 되지 않을 것, 사유가 사실과 맞을 것, 독립 설계분을 건드리지 않을 것, dev 튜닝이 test에 새지 않을 것이다.
+- **결정**(오너 승인 2026-12-23, 검수자 추천안 채택)
+  - **(a) 백업 run 만료**: 검사 사유는 AC-003대로 `evidence_expired`로 하고, 백업 소스면 run 사유에 `artifact_absence_cause_unknown`을 더한다. 백업은 만료와 처음부터 업로드되지 않은 경우를 구분할 수 없다(REV-007).
+  - **(b) 만료 특례**: OK인 artifact가 0개이고 필수 검사의 job이 정책에 없으면 검사 사유를 `evidence_expired`로 하고 `job_missing`을 run 사유에 함께 기록한다(46344944384 같은 구 워크플로 run). 일부만 만료되면 적용하지 않는다(REV-009 should-fix 2). job 이름 별칭은 만들지 않는다. 평가에 구 run이 필요해지면 FU로 다룬다.
+  - **(c) 기타 규칙**
+    - 실패 케이스로 설명되지 않는 빨간 job·run은 BLOCKED(`job_failed_unexplained`, `run_conclusion_unexplained`). 선택 검사 job이 cancelled여도 run 결론 때문에 BLOCKED가 될 수 있는데, 보수적인 방향이라 받아들인다.
+    - artifact는 job attempt 이하에서 가장 큰 번호를 쓴다(백업은 마지막 attempt의 job 목록만 있다). 더 낮은 번호를 쓰면 run 사유에 `check:<id>:evidence_from_attempt:<k>`를 남긴다. job id 비교로 더 엄격하게 할지는 GitHub 실호출 확인 후 다시 정한다.
+    - 선택 검사 FAIL이면 run FAIL이다(AC-011에 예외가 없다).
+  - **카탈로그 중복**: 독립 E04가 오너 E01과 완전히 같았다. 독립 E04는 그대로 두고 오너 E01을 다른 ENVIRONMENT 결함(존재하지 않는 postgres 이미지 태그)으로 다시 설계했다. 독립 설계분을 고치면 DEC-016의 독립성이 약해지고, 오너 설계는 동결 전이라 바꿀 수 있기 때문이다. 두 설계자가 같은 결함에 수렴한 사실은 편향 점검 신호로 카탈로그에 기록했다.
+  - **분할 규칙**: 일부 겹치는 쌍 P06–P05, N04–N02, F03–F01은 dev/test 분할에서 각각 같은 split에 둔다. 다른 split에 나뉘면 dev 튜닝이 test 성적에 섞인다. 분할은 T-206에서 만든다.
+- **반례 검토**: "백업 run에 별도 사유를 붙이면 AC-003의 '사유 evidence_expired'와 다르다." → 검사 사유는 그대로 두고 run 사유만 더하므로 AC-003을 지킨다. "E01을 바꾸면 오너 설계가 독립 설계를 보고 고친 것이 된다." → 맞다. 그래서 재설계 사유와 순서를 카탈로그 변경 이력에 남기고, 결과표에서 오너 E01을 '재설계됨'으로 표시한다.
+- **재검토 조건**: GitHub 실호출에서 재실행 job 목록이 attempt별로 다르게 오면 (c)의 attempt 규칙을 다시 정한다. T-203~205에서 새 E01이 의도한 증적을 만들지 못하면 다시 설계한다.
+- **증거**: VERIFICATION REV-009(변이 26종, 오라클 20/20), REV-010, 카탈로그 §4-3·§5·§7, `tests/unit/rules/golden/archive-run-verdicts.json`

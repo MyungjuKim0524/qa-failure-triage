@@ -43,7 +43,7 @@
 |---|---|---|---|---|---|---|
 | T-103 | A | SafeXml(defusedxml, 크기·깊이 상한). 파서는 표준 XML 파서를 쓰지 않는다 | AC-007 | T-101 | L2 | 악성 XML 4종 거부 → **병합(PR #14, `801868d`)**. 기본 상한 5 MiB·깊이 64, DTD 전면 금지(DEC-020) |
 | T-102 | A | JUnit 어댑터 3종 + 백업에서 잘라낸 fixture(커밋 전 개인정보 스캔) | AC-005, AC-006 | T-103 | L1 | AC-005 집계 정확히 일치, 한글 케이스 UTF-8 → **병합(PR #18, `ec86c27`)**. 재검증 기록 VERIFICATION REV-004. 콘솔 출력은 `errors="replace"`(U+203A는 cp949에 없음, T-107 인계) |
-| T-104 | A | 정책 TOML + Judge(필수 job·파일·모듈, 0개 실행, 우선순위) | AC-008~012 | T-102 | L2 | 판정 테스트 + 백업 run 판정이 골든 파일과 일치 |
+| T-104 | A | 정책 TOML + Judge(필수 job·파일·모듈, 0개 실행, 우선순위) | AC-008~012 | T-102 | L2 | 판정 테스트 + 백업 run 판정이 골든 파일과 일치 → **병합(PR #30, `a4590c8`)**. 검수 REVISE → PASS(VERIFICATION REV-009), 판정 해석은 DEC-024. UNSTABLE(AC-013)은 T-105에서 Judge 입력에 이전 attempt 이력을 더해 처리한다 |
 | T-105 | A | Classifier: attempt 기반 flaky, 환경 시그니처, 클러스터링·메시지 정규화 | AC-013~015 | T-104 | L2 | 50027729111이 UNSTABLE로 판정 |
 | T-106 | B | **입력 가드레일**: 탐지기, Sanitizer, 잔여 탐지 시 차단, 합성 코퍼스 | AC-034, AC-035, AC-037 | T-101 | **L3** | 코퍼스 전부 마스킹, 차단 시 HTTP 0회 → **병합(PR #16, `60a8865`)**. 독립 검수 3회(REVISE 2회 후 PASS, VERIFICATION REV-003). 해석·한계는 DEC-021 |
 | T-107 | A | PackBuilder: 허용 필드, ref 부여, 크기 상한. 변경 diff·테스트 소스는 `DiffSource` 프로토콜로 받고(테스트는 가짜 구현), 실제 GitHub 구현은 T-201 | AC-019, AC-020 | T-105, T-106 | L2 | 실제 실패 5건 pack 생성(T-201 이후 실제 diff), 상한 준수. **크기 상한은 마스킹이 끝난 문자열에 적용한다**(마스킹 표식이 원래 값보다 길 수 있음, T-106 검수). `DiffSource` 시그니처는 T-201 구현(`changed_files`, `file_text`)과 대조 |
@@ -58,7 +58,7 @@
 | ID | 줄기 | 목표 | REQ·AC | 선행 | L | 완료 조건 |
 |---|---|---|---|---|---|---|
 | T-201 | C | Collector + RawStore(GitHub REST: runs, attempts, jobs, artifacts, logs), 매니페스트, `verify-archive`, 백업 가져오기, **DiffSource·소스 조회 GitHub 구현**(읽기 전용) | AC-001~004 | T-101 | L2 | 백업과 같은 sha256으로 재수집 → **병합(PR #15, `33d89cd`)**. 후속 수정 FU-002·FU-003 |
-| T-202 ✋ | C+U | lab fork 생성(승인), Actions 활성화, **주입 카탈로그**(`docs/planning/INJECTION_CATALOG.md`) 확정. **27건 중 9건은 다른 계열 에이전트가 독립 설계**(설계 요청서 `eval/injection_brief.md`에 fork 코드·분류별 할당량·카탈로그 형식만 담고 분석기 정보는 제외, 사용자가 해당 에이전트 세션을 실행해 결과를 전달, 실현 가능성만 검토, `authored_by` 기록) | DEC-010, DEC-016, DEC-023 | – | L2 | 카탈로그 27건(독립 9건, 할당량 충족), 설계 요청 원문, 해시. **진행(2026-12-22)**: lab 저장소 생성(fork 대신 공개 복사본), 오너 설계 18건·요청서 초안(`s-c/t-202-catalog-draft` `f23c8ff`), 독립 설계 9건 대기 |
+| T-202 ✋ | C+U | lab fork 생성(승인), Actions 활성화, **주입 카탈로그**(`docs/planning/INJECTION_CATALOG.md`) 확정. **27건 중 9건은 다른 계열 에이전트가 독립 설계**(설계 요청서 `eval/injection_brief.md`에 fork 코드·분류별 할당량·카탈로그 형식만 담고 분석기 정보는 제외, 사용자가 해당 에이전트 세션을 실행해 결과를 전달, 실현 가능성만 검토, `authored_by` 기록) | DEC-010, DEC-016, DEC-023 | – | L2 | 카탈로그 27건(독립 9건, 할당량 충족), 설계 요청 원문, 해시. → **병합(PR #29, `c3d666a`)**. lab 저장소는 fork 대신 공개 복사본(DEC-023), 카탈로그 v0.3 27건(독립 9건), 실현 가능성 검토 VERIFICATION REV-010, 중복·분할 규칙 DEC-024. 해시: 카탈로그 `e51d8a26…`, 요청서 `3d5772bd…`, 독립 원문 `12b87f56…` |
 | T-203 | C | 주입 배치 1: NOT_RUN·ENVIRONMENT (fork 브랜치, CI 실행, 수집) | – | T-202, T-201 | L1 | run 수집 완료 |
 | T-204 | C | 주입 배치 2: PRODUCT·TEST | – | T-202, T-201 | L1 | 〃 |
 | T-205 | C | 주입 배치 3: FLAKY (반복 실행) | – | T-202, T-201 | L1 | 〃 |
@@ -199,4 +199,4 @@ M이 VERIFICATION에 기록한다: 줄기별 소요 시간, 병합 충돌 수, �
 
 ## GitHub 연계
 - QA Agent 저장소: https://github.com/MyungjuKim0524/qa-failure-triage
-- lab 저장소: https://github.com/MyungjuKim0524/AcademyMessageManager-lab (공개, SUT `9170637` 복사본, fork 아님, DEC-023). 주입은 lab `main` 대상 PR로 CI를 돌리고 병합하지 않는다.
+- lab 저장소: https://github.com/MyungjuKim0524/AcademyMessageManager-lab (공개, SUT `9170637` 복사본, fork 아님, DEC-023). 주입은 lab `main` 대상 PR로 CI를 돌리고 병합하지 않는다. lab `main`은 `9170637` 위에 Dependabot 설정 삭제 커밋 `7b9beaa` 하나가 더 있다(CI job은 그대로). 주입 브랜치는 `7b9beaa`에서 딴다.
