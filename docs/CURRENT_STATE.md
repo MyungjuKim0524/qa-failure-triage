@@ -25,7 +25,7 @@
 | 작업 | `docs/engineering/TASKS.md` | **v0.2** 병렬 실행 묶음 추가 |
 | 결정 | `docs/records/DECISIONS.md` | DEC-001~022 (DEC-020 SafeXml 상한, DEC-021 입력 가드레일 해석, DEC-022 릴리즈 검수 지연 대응) |
 | 배포 | `docs/engineering/DEPLOYMENT.md` | 작성됨(T-108 진행 중, 1~6단계 결과 반영, 릴리즈 2건 검수 중) |
-| 검증 기록 | `docs/records/VERIFICATION.md` | v0.1 REV-001~003(줄기 첫 Task 독립 검수), REV-005·006(줄기 B), REV-007·008(줄기 C), 병렬 실행 지표 |
+| 검증 기록 | `docs/records/VERIFICATION.md` | v0.1 REV-001~003(줄기 첫 Task 독립 검수), REV-004(T-102 재검증), REV-005·006(줄기 B), REV-007·008(줄기 C), 병렬 실행 지표 |
 
 ## 기준 커밋 / 브랜치 / 실행 환경
 - 저장소: https://github.com/MyungjuKim0524/qa-failure-triage (공개, `main`). 기준 커밋은 첫 커밋(설계 문서)이다.
@@ -51,7 +51,7 @@
 - **범위 동결(사용자 확인 2026-12-21)**: MVP(12/29, AC-001~044·048~050)까지 범위를 늘리지 않는다. 새 아이디어는 `docs/engineering/TASKS.md` 백로그에만 기록한다.
 - G0 완료: T-101(PR #2)과 T-108a(PR #3) 병합. 시작 프롬프트는 `docs/engineering/STREAM_PROMPTS.md`.
 - **줄기 첫 Task 병합(2026-12-21)**: T-103(PR #14), T-201(PR #15), T-106(PR #16, L3 독립 검수 3회 후 PASS). `main` 60a8865에서 ruff 통과, pytest 363 passed, push CI 성공. 기록은 VERIFICATION REV-001~003. 후속 수정 FU-001~004는 TASKS §병합 후 후속 수정.
-- **T-102 병합(2026-12-22)**: PR #18(`ec86c27`), pytest 442 passed, push CI 성공. fixture 줄바꿈 고정(PR #19 `.gitattributes`). 재검증 기록 REV-004는 다음 기록 PR에 넣는다.
+- **T-102 병합(2026-12-21 KST)**: PR #18(`ec86c27`), pytest 442 passed, push CI 성공. fixture 줄바꿈 고정(PR #19 `.gitattributes`). 재검증 기록은 VERIFICATION REV-004.
 - **줄기 B FU-001·T-109a 병합(2026-12-22)**: PR #21(`779300e`), PR #22(`aed34e9`). L3 독립 검수 REV-006 PASS, REV-005 REVISE → PASS. `main` `aed34e9`에서 ruff 통과, pytest 564 passed, push CI 성공. FU-001 잔여 형태는 백로그 BL-004.
 - **줄기 C FU-002·003·T-207a 병합(2026-12-22)**: PR #24(`5ca1bf4`), PR #25(`7987db6`). 검수 REV-007 PASS, REV-008 REVISE → REVISE → PASS. `main` `7987db6`에서 ruff 통과, pytest 645 passed, push CI 성공. T-207a가 EVALUATION_PLAN을 v0.4로 바꿨다(근거 유효율 분모는 오너 결정). 1차 검수 세션이 사용자 지시로 수정 커밋을 작성했고, 판정은 별도 재검수 세션이 내렸다.
 - **릴리즈 검수 지연(2026-12-22)**: v0.1이 28시간 넘게 검수 중이다. Opus 후보 릴리즈를 미리 신청했고, 날짜별 기준(12/24 튜닝 0회, 12/29 LLM 평가 BLOCKED로 MVP 마감, 12/30 무료 기간 내 마지막 승인일)을 정했다(DEC-022). 릴리즈와 무관한 줄기 A·B·C·D와 T-202~206은 그대로 진행한다.
@@ -88,7 +88,7 @@
 - 읽을 문서: AGENTS.md, 이 문서, TASKS.md의 해당 행과 §병렬 실행 묶음, FOUNDATION B-2(작업 공간), PRD의 해당 AC, ARCHITECTURE의 해당 절
 
 ## 마지막 갱신 시점
-- 2026-12-22(줄기 B FU-001·T-109a, 줄기 C FU-002·003·T-207a 병합, REV-005~008 기록)
+- 2026-12-22(줄기 B FU-001·T-109a, 줄기 C FU-002·003·T-207a 병합, REV-004~008 기록)
 
 ## 기반 및 서비스 생명주기 상태
 - FOUNDATION A 확인, B 실행(2026-12-21)
