@@ -50,9 +50,7 @@ SECRET_MIN_LENGTH = 8
 
 # Email domains that are never real recipients (PRD PRIV-001): example.com/.net/.org
 # (and their subdomains) and the reserved TLDs .invalid, .test, .localhost.
-_RESERVED_EMAIL_DOMAIN = re.compile(
-    r"(?:^|\.)(?:example\.(?:com|net|org)|invalid|test|localhost)$"
-)
+_RESERVED_EMAIL_DOMAIN = re.compile(r"(?:^|\.)(?:example\.(?:com|net|org)|invalid|test|localhost)$")
 
 
 def marker(kind: DetectorKind | str) -> str:
@@ -137,18 +135,19 @@ _API_TOKEN = re.compile(
 # more, so the value is never cut at a quote or comma. Like _SECRET_KV, the key is one
 # whole token that starts at a token boundary and is matched possessively (linear time);
 # a lookahead confined to that token requires the keyword in it.
+# A quoted key may also be followed by ',' (header pairs written as tuples or lists:
+# [(b'authorization', b'token X')], ("Authorization", "token X")); then the value may
+# start on the next line (pretty-printed pairs).
 _AUTH_KEY_CHARS = r"[A-Za-z0-9_.\[\"'-]"
-_AUTH_HEADER = re.compile(
-    r"(?<!" + _AUTH_KEY_CHARS + r")(?=" + _AUTH_KEY_CHARS + r"*?(?i:authorization))"
-    + _AUTH_KEY_CHARS + r"++"
-    r"[\]\"'\\]*+[ \t]*+[:=][ \t]*+"
-    r"([^\r\n]++)"
+_AUTH_KEY = (
+    rf"(?<!{_AUTH_KEY_CHARS})(?={_AUTH_KEY_CHARS}*?(?i:authorization)){_AUTH_KEY_CHARS}++"
+    r"[\]\"'\\]*+"
 )
+_AUTH_SEPARATOR = r"(?:[ \t]*+[:=][ \t]*+|(?<=[\"'])[ \t]*+,\s*+)"
+_AUTH_HEADER = re.compile(_AUTH_KEY + _AUTH_SEPARATOR + r"([^\r\n]++)")
 
 # "Bearer <token>" / "Basic <b64>" anywhere, including URL-encoded "Bearer%20<token>".
-_BEARER = re.compile(
-    _NOT_ALNUM + r"(?i:bearer|basic)(?:\s+|%20|\+)([A-Za-z0-9._~+/%-]{8,}=*)"
-)
+_BEARER = re.compile(_NOT_ALNUM + r"(?i:bearer|basic)(?:\s+|%20|\+)([A-Za-z0-9._~+/%-]{8,}=*)")
 
 # scheme://user:password@host  (user may be empty, e.g. redis://:pw@host).
 # The password is greedy up to the last '@' before the path so '@' inside it is covered.
@@ -183,12 +182,14 @@ _RRN = re.compile(
     r"[ ]?[-]?[ ]?[1-8][0-9]{6}(?![0-9])"
 )
 
-# A national number does not start right after an ASCII letter or digit, '.' or '+'
-# (so hex hashes such as "deadbeef0212345678ab" are left alone), unless the letters
-# are a phone-like prefix ("tel010-...", "FAX0200000000"). Non-ASCII text before the
-# number ("번호0200000000") is fine. Ambiguous prefixes are masked.
+# A national number does not start right after an ASCII letter or digit, '+', or a
+# '.' that follows a digit (decimal fraction), so hex hashes such as
+# "deadbeef0212345678ab" are left alone. Exceptions: the letters are a phone-like
+# prefix ("tel010-...", "FAX0200000000"), or a '.' follows a letter ("Tel.010-...",
+# "No.0200000000"; ambiguous abbreviation -> mask). Non-ASCII text before the number
+# ("번호0200000000") is fine.
 _PHONE_START = (
-    r"(?:(?<![A-Za-z0-9.+])|(?<=[Tt][Ee][Ll])|(?<=[Pp][Hh][Oo][Nn][Ee])"
+    r"(?:(?<![A-Za-z0-9+])(?<![0-9]\.)|(?<=[Tt][Ee][Ll])|(?<=[Pp][Hh][Oo][Nn][Ee])"
     r"|(?<=[Mm][Oo][Bb][Ii][Ll][Ee])|(?<=[Cc][Ee][Ll][Ll])|(?<=[Ff][Aa][Xx])|(?<=[Hh][Pp]))"
 )
 _PHONE = re.compile(

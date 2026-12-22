@@ -10,10 +10,10 @@
 | REV-001 | T-103 SafeXml | A | L2 | REVISE → Main 재검증 PASS | PR #14, `801868d` |
 | REV-002 | T-201 Collector | C | L2 | PASS(should-fix 2건은 FU-002·003) | PR #15, `33d89cd` |
 | REV-003 | T-106 입력 가드레일 | B | L3 | REVISE → REVISE → PASS | PR #16, `60a8865` |
-| REV-005 | T-109a LLM Provider·호출 제한·분석 기록 | B | L3 | REVISE → PASS | 미병합(대기) |
-| REV-006 | FU-001 입력 가드레일 후속 수정 | B | L3 | PASS | 미병합(대기) |
-| REV-007 | FU-002·003 Collector 후속 수정 | C | L1 | 1차 경미 1건 반영 → 재검수 PASS | 미병합(대기) |
-| REV-008 | T-207a 데이터셋·채점기 | C | L2 | REVISE → 재검수 REVISE(경미 1건) → 재확인 PASS | 미병합(대기) |
+| REV-005 | T-109a LLM Provider·호출 제한·분석 기록 | B | L3 | REVISE → PASS | PR #22, `aed34e9` |
+| REV-006 | FU-001 입력 가드레일 후속 수정 | B | L3 | PASS | PR #21, `779300e` |
+| REV-007 | FU-002·003 Collector 후속 수정 | C | L1 | 1차 PASS(경미 1건) → 반영 → 재검수 PASS | PR #24, `5ca1bf4` |
+| REV-008 | T-207a 데이터셋·채점기 | C | L2 | REVISE → 재검수 REVISE(경미 1건) → 재확인 PASS | PR #25, `7987db6` |
 
 REV-004는 T-102 재검증 기록용으로 남겨 두었다(별도 기록 PR).
 
@@ -86,7 +86,9 @@ REV-004는 T-102 재검증 기록용으로 남겨 두었다(별도 기록 PR).
 - **탐침·변이**: 탐침 스크립트는 저장소 밖 임시 디렉터리에서 실행했다. 변이 시험은 임시 통합 worktree에서 한 번에 하나씩 적용하고 되돌렸다. 시험 후 `git status`에 변경이 없음을 확인했다.
 - **통합 확인**: `main` `e1daa74`에 FU-001(`224dad7`)과 T-109a(`ad39502`)를 함께 병합했다. 충돌 없이 ruff 통과, pytest 564 passed였다.
 - **보안 검사(추가된 줄 전체)**: 실제 토큰 형식 0건, 예약 도메인이 아닌 이메일 0건, 개인 식별 정보 0건. 사용자 경로는 기존 합성 값(`C:\\Users\\Fixture …`)뿐이다. 커밋 작성자는 noreply다.
-- **미실시**: 문구 스캔(목록이 저장소 밖에 있어 Main의 로컬 절차), 병합 후 `main` 재실행과 push CI(병합 시 Main이 기록).
+- **병합 전 보안 검사(Main, 세 브랜치의 추가된 줄)**: 문구 스캔 0건, 실제 토큰 형식 0건, 비예약 이메일 0건, 사용자 경로는 합성 값만, 커밋 작성자 noreply.
+- **병합(Main, 2026-12-22)**: PR #21(FU-001, `779300e`) → PR #22(T-109a, `aed34e9`) 순서. PR CI는 둘 다 success(run `51076952037`, `51076999238`).
+- **병합 후**: `main` `aed34e9`에서 ruff 통과, pytest 564 passed(전용 venv, `qa_agent.__file__`이 검수 worktree를 가리킴). push CI run `51077184235`(`779300e`), `51077247770`(`aed34e9`) success.
 
 ## REV-005 T-109a LLM Provider·호출 제한·분석 기록 (AC-021, AC-022, AC-025, AC-039, AC-040, L3)
 - **대상**: 기준 `b74d990` → `edccb8a`(1차), `ad39502`(수정).
@@ -138,17 +140,29 @@ REV-004는 T-102 재검증 기록용으로 남겨 두었다(별도 기록 PR).
 
 ## 공통 조건 (REV-007·008)
 - **검수자**: 구현 세션과 분리된 대화형 세션(Claude Opus 5.5)이 재검수와 재확인을 맡았다. 읽기 전용이며 코드 수정, GitHub 코멘트, 외부 전송은 하지 않았다. 재확인은 같은 Task의 국소 수정이라 같은 검수 세션에서 이어서 했다.
-- **1차 검수**: 이 검수 세션 이전에 했다. 지적 내용은 수정 커밋 메시지(`41334fb`, `b78daaa`)로 확인했다. 1차 검수의 환경과 명령은 이 기록에 없으므로 미정이다.
+- **1차 검수**: 재검수 세션보다 먼저 별도의 새 대화형 세션(Claude Opus 5.5)이 했다. 구현 세션(Claude Sonnet 5.5)과 분리돼 있었다. 판정 시점까지 읽기 전용이었고 GitHub 코멘트와 외부 전송은 하지 않았다. 아래 값은 그 세션이 남긴 초안(저장소 밖)에서 옮겼다.
+  - 환경: Windows 11, Python 3.12.10, pydantic 2.14.4, ruff 0.17.8, `ruff check .`, `pytest -q -p no:cacheprovider tests`.
+  - 대상 확인: 검수 대상 커밋마다 detached worktree를 만들었다. 줄기 C의 venv에 `PYTHONPATH`를 그 worktree의 `src`로 주었고, 실행할 때마다 `qa_agent.__file__`가 그 worktree를 가리키는지 확인했다. 잘못된 import 경로는 0건이었다. FOUNDATION B-2가 요구하는 별도 venv는 아니지만 import 위치는 매번 확인했다.
+  - 탐침·변이: 스크립트는 저장소 밖 `D:\dev-tmp\rev-c`에서 실행했다. 변이는 임시 worktree에서 한 번에 하나씩 적용하고 되돌렸다. `evidence-archive`는 검수 전후와 실제 보관본을 가져온 뒤에 MANIFEST 검증 OK였다.
+  - 통합 시험: `main` `ec86c27`에 1차 head 두 개를 함께 병합하니 ruff 통과, pytest 502 passed였다. 수정 후 `main` `e1daa74`에 `41334fb`·`9985c91`을 함께 병합하니 ruff 통과, pytest 519 passed였다.
+- **절차 메모**: AGENTS 규칙은 검수자가 코드를 고치지 않는 것이다. 1차 지적의 수정 커밋(`b78daaa`, `9985c91`, `41334fb`)은 사용자 지시로 1차 검수 세션이 작성했다. 그래서 수정분의 판정은 그 세션이 아니라 이 재검수 세션이 내렸다.
 - **대상 확인**: 검수 대상 커밋마다 detached worktree를 만들었다. 메인 venv에 `PYTHONPATH=src`를 주고 실행했으며, 먼저 `qa_agent.__file__`가 그 worktree의 `src`를 가리키는지 확인했다(FOUNDATION B-2). 잘못된 import 경로는 0건이었다.
 - **환경**: Windows 11, Python 3.12.10, ruff 0.17.8, `ruff check src tests`, `ruff format --check`, `pytest -q -p no:cacheprovider`.
 - **탐침**: 탐침 스크립트는 저장소 밖 임시 디렉터리(`D:\dev-tmp\review-c`)에서 합성 데이터로만 실행했다. `evidence-archive/`는 읽기만 했다.
 - **ruff format**: 두 브랜치 모두 미포맷 파일 9개가 나온다. `main`과 같은 9개 파일(collect 6개, guardrails 3개)이라 이번 변경에서 생긴 것이 아니다. eval 파일은 모두 포맷돼 있다.
 - **보안 검사(추가된 줄 전체)**: 실제 토큰 형식 0건, 이메일 0건(noreply 제외), 전화번호 형식 0건. 정규식에 걸린 것은 `@pytest` 데코레이터 오탐뿐이다.
-- **미실시**: 문구 스캔(목록이 저장소 밖에 있어 Main의 로컬 절차), 두 브랜치 동시 병합 시험, 병합 후 `main` 재실행과 push CI(병합 시 Main이 기록).
+- **통합 확인(Main)**: `main` `de391fb`(줄기 B 병합 후)에 `41334fb`와 `9cea2af`를 함께 병합하니 충돌 없이 ruff 통과, pytest 645 passed였다.
+- **병합 전 보안 검사(Main, 두 코드 브랜치와 이 기록의 추가된 줄)**: 문구 스캔 0건, 실제 토큰 형식 0건, 비예약 이메일 0건(`@pytest` 데코레이터만), 사용자 경로·개인 식별 정보 0건, 커밋 작성자 noreply.
+- **병합(Main, 2026-12-22)**: PR #24(FU-002·003, `5ca1bf4`) → PR #25(T-207a, `7987db6`) 순서. PR CI는 둘 다 success(run `51079419754`, `51079431185`).
+- **병합 후**: `main` `7987db6`에서 ruff 통과, pytest 645 passed(전용 venv, `qa_agent.__file__`이 검수 worktree를 가리킴). push CI run `51079686362`(`5ca1bf4`), `51079760159`(`7987db6`) success.
 
 ## REV-007 FU-002·FU-003 Collector 후속 수정 (T-201 REV-002 후속, AC-003, L1)
 - **대상**: 기준 `b74d990` → `88323d4`(1차), `41334fb`(경미 반영).
-- **1차**: 경미 1건. 백업 가져오기에서 `artifacts_expired`가 무엇을 뜻하는지 적어야 한다는 지적이다. `41334fb`에서 주석과 docstring으로 반영했다. 1차 판정명은 미정이다(커밋 메시지에는 "review nit"로만 적혀 있음).
+- **1차 판정 PASS**(`88323d4`, 블로커 없음, 경미 1건)
+  - ruff 통과, pytest 369 passed.
+  - 변이 5종을 모두 잡았다: collector `lower()` 제거, RawStore 대소문자 검사 제거, 이전 `artifacts.log` 만료 규칙 복원, 디스크 기준 artifact 이름, 디스크 기준 log attempt.
+  - 실제 보관본 20개 run을 임시 저장소로 가져와 이전 규칙과 비교했다. 만료 판정이 바뀐 run은 0건이었다.
+  - 경미 1건: 백업 가져오기에서 `artifacts_expired`가 무엇을 뜻하는지 적어야 한다. `41334fb`에서 주석과 docstring으로 반영했다. 필드 계약은 바꾸지 않았다. 반영 후 ruff 통과, pytest 369 passed.
 - **재검수 판정 PASS**(`41334fb`)
   - FU-002: artifact 이름과 log attempt를 디스크 목록(`iterdir`/`glob`) 대신 MANIFEST 항목에서 뽑는다. 만료는 "목록에 든 artifact 0개"를 기준으로 하며, MANIFEST에 없는 `artifacts.log`는 더 이상 판단에 쓰지 않는다. 테스트 2건이 이를 확인한다(목록에 없는 로그를 넣어도 만료가 바뀌지 않고, 디스크에만 있는 디렉터리와 로그 파일은 이름에 들어가지 않으며 저장도 되지 않음).
   - 실제 백업 확인: `evidence-archive` run 20건에서 바꾸기 전 기준(로그 문구 + 이름 0개)과 바꾼 후 기준(목록에 든 artifact 0개)을 비교했다. 결과가 같았고 만료는 `46344944384` 1건뿐이다. AC-003의 대상 run은 그대로 만료로 남는다.
@@ -161,7 +175,9 @@ REV-004는 T-102 재검증 기록용으로 남겨 두었다(별도 기록 PR).
 
 ## REV-008 T-207a 평가 데이터셋 로더·채점기·결과 저장 (AC-031, AC-032, L2)
 - **대상**: 기준 `b74d990` → `f4e433f`(1차), `b78daaa`·`9985c91`(1차 수정), `9cea2af`(재검수 수정).
-- **1차 판정 REVISE**(별도 세션, 커밋 `b78daaa` 메시지 기준)
+- **1차 판정 REVISE**(`f4e433f`, 블로커 없음, AC 충족)
+  - ruff 통과, pytest 417 passed(eval 54개). 변이 26종 중 23종을 잡았다. 살아남은 3종은 아래 should-fix 2·3과 행 순서 nit에 해당한다.
+  - should-fix 1·2는 1차 검수자가 재현했다. 규칙 행에 `pack_chars`가 없으면 `ScoringError`가 났다. ACCEPTED 1건과 PROVIDER_ERROR 3건의 근거 유효율이 1.0으로 계산됐다.
   - should-fix
     - 규칙으로 처리한 행은 LLM 전용 필드(`pack_chars`, `suspected_files`)를 비워 둘 수 있어야 한다. 그런데 "일부만 채워진 필드" 검사에 걸려 채점할 수 없었다.
     - 근거 유효율 분모가 응답 수였다. 오류나 차단이 분모에서 빠져 실패가 많을수록 값이 좋아 보였다.
@@ -178,6 +194,7 @@ REV-004는 T-102 재검증 기록용으로 남겨 두었다(별도 기록 PR).
   - 클러스터 수는 run마다 한 번 센다. 같은 run의 케이스가 서로 다른 값을 적으면 거부한다.
   - `--labels-sha256`·`--splits-sha256` 필수(해시마다 따로 시험)이며, `--force`로 다시 동결해도 바뀐 라벨은 거부된다.
   - BOM 거부, 결과 스키마와 채점기 버전 2.
+  - 1차 검수 세션이 수정 후 확인한 결과: ruff 통과, pytest 434 passed, 변이 38종(1차 26종 + 수정분 12종)을 모두 잡았다. 처음에는 "해시 하나만 선택 인자로 바꾸는" 변이가 살아남아 `9985c91`로 테스트를 보강했다.
   - EVALUATION_PLAN v0.4: 근거 유효율 분모, 절감률 집계 단위, 압축률 대상, 토큰 지표의 호출 수를 명시했다. **근거 유효율 분모 변경은 프로젝트 오너가 결정했다(2026-12-22 재검수 중 오너 확인).** 이 파일은 줄기 C의 허용 경로 밖이지만 오너 결정을 반영한 동결 전 변경이다.
 - **재검수 판정 REVISE**(`9985c91`, 경미 1건)
   - 1차 지적은 모두 반영됐다. ruff check 통과, pytest 434 passed.

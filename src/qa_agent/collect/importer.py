@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -36,7 +36,7 @@ from qa_agent.collect.raw_store import (
 )
 
 _REPO_URL = re.compile(r"^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/actions/runs/")
-_NO_ARTIFACTS = "no valid artifacts found"
+_LOG_ATTEMPT = re.compile(r"log-attempt(\d+)\.txt")
 
 
 class BackupImportError(Exception):
@@ -77,7 +77,7 @@ def import_backup(
     index_paths: list[str] = []
     for run_id in wanted:
         index_rel = f"{run_prefix(run_id)}/{INDEX_NAME}"
-        files[index_rel] = render_index(_index_from_backup(src, run_id))
+        files[index_rel] = render_index(_index_from_backup(src, run_id, entries))
         index_paths.append(index_rel)
     write = store.put_many(files, replaceable=index_paths)
     return ImportResult(runs=wanted, write=write, source_report=report)
@@ -88,7 +88,12 @@ def _is_run_file(rel: str) -> bool:
     return len(parts) >= 3 and parts[0] == RUNS_DIR and parts[1].isdigit()
 
 
-def _index_from_backup(src: Path, run_id: int) -> CollectionIndex:
+def _index_from_backup(src: Path, run_id: int, entries: Mapping[str, str]) -> CollectionIndex:
+    """Build the derived index. Only MANIFEST-listed paths decide names and expiry (FU-002).
+
+    ``artifacts_expired`` here means "no listed artifact": expired and never uploaded look the
+    same in a backup. Both leave the evidence missing, so the check cannot become PASS.
+    """
     run_dir = src / RUNS_DIR / str(run_id)
     try:
         meta: dict[str, Any] = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
@@ -126,14 +131,20 @@ def _index_from_backup(src: Path, run_id: int) -> CollectionIndex:
         run_started_at=None,
         jobs=jobs,
     )
-    art_dir = run_dir / "artifacts"
-    names = sorted(p.name for p in art_dir.iterdir() if p.is_dir()) if art_dir.is_dir() else []
-    log = run_dir / "artifacts.log"
-    expired = log.is_file() and _NO_ARTIFACTS in log.read_text(encoding="utf-8", errors="replace")
+    prefix = f"{run_prefix(run_id)}/"
+    names = sorted(
+        {
+            parts[3]
+            for rel in entries
+            if rel.startswith(prefix)
+            and len(parts := rel.split("/")) >= 5
+            and parts[2] == "artifacts"
+        }
+    )
     log_attempts = sorted(
         int(m.group(1))
-        for p in run_dir.glob("log-attempt*.txt")
-        if (m := re.fullmatch(r"log-attempt(\d+)\.txt", p.name))
+        for rel in entries
+        if rel.startswith(prefix) and (m := _LOG_ATTEMPT.fullmatch(rel[len(prefix) :]))
     )
     return CollectionIndex(
         source="backup",
@@ -142,5 +153,5 @@ def _index_from_backup(src: Path, run_id: int) -> CollectionIndex:
         attempts=[attempt],
         log_attempts=log_attempts,
         artifacts=[IndexArtifact(name=n, status="OK") for n in names],
-        artifacts_expired=bool(expired and not names),
+        artifacts_expired=not names,
     )

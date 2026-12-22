@@ -169,6 +169,7 @@ class RawStore:
     ) -> WriteResult:
         """Store ``files`` atomically per batch: validate everything, then write."""
         replace_ok = set(replaceable)
+        self._check_case_collisions(files)
         plan: list[tuple[str, bytes, str, str]] = []  # (rel, data, digest, action)
         for rel, data in sorted(files.items()):
             safe_relpath(rel)
@@ -192,6 +193,16 @@ class RawStore:
         if created or replaced:
             self._save_manifest()
         return WriteResult(created=created, unchanged=unchanged, replaced=replaced)
+
+    def _check_case_collisions(self, files: Mapping[str, bytes]) -> None:
+        """Refuse paths differing only by case; Windows/macOS treat them as one file (FU-003)."""
+        seen: dict[str, str] = {}
+        for rel in self._entries:
+            seen.setdefault(rel.lower(), rel)
+        for rel in sorted(files):
+            other = seen.setdefault(rel.lower(), rel)
+            if other != rel:
+                raise ImmutableConflictError(f"paths differ only by case: {other!r} vs {rel!r}")
 
     def _decide(self, rel: str, digest: str, replaceable: bool) -> str:
         path = self._path(rel)

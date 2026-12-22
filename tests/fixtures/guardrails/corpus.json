@@ -75,7 +75,12 @@
     {"id": "windows-path-variant-korean-name-long-sentence", "kind": "WINDOWS_USER_PATH", "variant": "variant", "text": "D:\\Users\\홍길동 계정은 이 파일을 열 수 있는 권한이 없어서 실패했습니다 지금 다시 시도하세요 확인 바랍니다 감사합니다", "secrets": ["홍길동"]},
     {"id": "phone-variant-prefixed-landline-no-separator", "kind": "PHONE", "variant": "variant", "text": "contact tel0312345679 or FAX0200000013 or PHONE010-0000-0011", "secrets": ["0312345679", "0200000013", "010-0000-0011"]},
     {"id": "auth-header-variant-suffixed-key-name", "kind": "AUTH_HEADER", "variant": "variant", "text": "AUTHORIZATION_HEADER=Token SYNTHopaque0008\nauthorization.value: Token SYNTHopaque0009", "secrets": ["SYNTHopaque0008", "SYNTHopaque0009"]},
-    {"id": "windows-path-variant-four-part-name-before-quote", "kind": "WINDOWS_USER_PATH", "variant": "variant", "text": "cwd=\"C:\\Users\\Fixture Alpha Bravo Person15\" exit 1", "secrets": ["Fixture Alpha Bravo Person15", "Bravo", "Person15"]}
+    {"id": "windows-path-variant-four-part-name-before-quote", "kind": "WINDOWS_USER_PATH", "variant": "variant", "text": "cwd=\"C:\\Users\\Fixture Alpha Bravo Person15\" exit 1", "secrets": ["Fixture Alpha Bravo Person15", "Bravo", "Person15"]},
+    {"id": "auth-header-variant-tuple-bytes", "kind": "AUTH_HEADER", "variant": "variant", "text": "request headers=[(b'host', b'api.example'), (b'authorization', b'token SYNTHopaque0010'), (b'accept', b'*/*')]", "secrets": ["SYNTHopaque0010"]},
+    {"id": "auth-header-variant-tuple-str-list", "kind": "AUTH_HEADER", "variant": "variant", "text": "pairs: [(\"X-Authorization\", \"Custom SYNTHopaque0011 realm\")]\npairs: ['proxy-authorization' ,'SYNTHopaque0012']]", "secrets": ["SYNTHopaque0011", "SYNTHopaque0012"]},
+    {"id": "auth-header-variant-tuple-multiline", "kind": "AUTH_HEADER", "variant": "variant", "text": "headers = [\n    (\n        \"authorization\",\n        \"token SYNTHopaque0013\",\n    ),\n]", "secrets": ["SYNTHopaque0013"]},
+    {"id": "auth-header-variant-tuple-json-escaped", "kind": "AUTH_HEADER", "variant": "variant", "text": "raw=[[\\\"Authorization\\\", \\\"token SYNTHopaque0014\\\"]]", "secrets": ["SYNTHopaque0014"]},
+    {"id": "phone-variant-abbreviated-prefix-dot", "kind": "PHONE", "variant": "variant", "text": "Tel.010-0000-0012 / TEL.0200000015 / No.031-000-0016 / Mob.01000000017", "secrets": ["010-0000-0012", "0200000015", "031-000-0016", "01000000017"]}
   ],
   "keep": [
     {"id": "keep-reserved-emails", "text": "users: a@example.com, b@ci.example.org, c@example.net, d@host.invalid, e@svc.test, f@app.localhost"},
@@ -85,6 +90,8 @@
     {"id": "keep-runner-paths", "text": "/home/runner/work/app/app/backend/tests/test_x.py:24 and D:\\a\\app\\app\\web\\src\\x.ts"},
     {"id": "keep-existing-markers", "text": "already masked: [MASKED:EMAIL] password=[MASKED:SECRET_KV] C:\\Users\\[MASKED:WINDOWS_USER_PATH]\\x"},
     {"id": "keep-pass-words", "text": "12 passed, 1 failed; passed=12 failed=1 bypass=on; compass: north"},
-    {"id": "keep-hex-hashes", "text": "commit deadbeef0212345678ab built c0101234567e (object a9f0212345678)"}
+    {"id": "keep-hex-hashes", "text": "commit deadbeef0212345678ab built c0101234567e (object a9f0212345678)"},
+    {"id": "keep-unquoted-authorization-word", "text": "401 missing authorization, retrying in 5s; authorization , skipped"},
+    {"id": "keep-decimal-fractions", "text": "elapsed=3.01098765432s ratio 0.0298765432 load 1.0312340000"}
   ]
 }

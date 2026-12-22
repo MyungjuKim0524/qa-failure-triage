@@ -178,3 +178,23 @@ def test_github_failure_is_reported_as_collect_error_without_partial_storage(
     with pytest.raises(CollectError, match="GitHub error"):
         collector.collect_run("octo", "sut", 50027729111)
     assert store.entries() == {}
+
+
+def test_artifact_names_differing_only_by_case_are_refused_and_nothing_is_written(
+    tmp_path: Path,
+) -> None:
+    """FU-003: on Windows the second artifact would overwrite the first one's files."""
+    fake = FakeGitHub()
+    fake.runs[7] = FakeRun(
+        7,
+        jobs={1: [job(1, "Frontend")]},
+        logs={1: {"Frontend/1.txt": b"a"}},
+        artifacts=[
+            FakeArtifact(1, "Junit-Frontend", {"vitest.xml": XML_1}),
+            FakeArtifact(2, "junit-frontend", {"vitest.xml": XML_2}),
+        ],
+    )
+    collector, store, _ = _collector(fake, tmp_path / "s")
+    with pytest.raises(CollectError, match="duplicate artifact names"):
+        collector.collect_run("octo", "sut", 7)
+    assert store.entries() == {}
