@@ -23,7 +23,7 @@
 | 기술 설계 | `docs/engineering/ARCHITECTURE.md` | v0.1 APPROVED |
 | 기반 | `docs/engineering/FOUNDATION.md` | A 확인 / B 실행(T-002) / B-2 병렬 작업 공간 절차 추가 |
 | 작업 | `docs/engineering/TASKS.md` | **v0.2** 병렬 실행 묶음 추가 |
-| 결정 | `docs/records/DECISIONS.md` | DEC-001~024 (DEC-020 SafeXml 상한, DEC-021 입력 가드레일 해석, DEC-022 릴리즈 검수 지연 대응, DEC-023 T-202 준비·lab 저장소, DEC-024 T-104 판정 해석·카탈로그 중복) |
+| 결정 | `docs/records/DECISIONS.md` | DEC-001~025 (DEC-020 SafeXml 상한, DEC-021 입력 가드레일 해석, DEC-022 릴리즈 검수 지연 대응, DEC-023 T-202 준비·lab 저장소, DEC-024 T-104 판정 해석·카탈로그 중복, DEC-025 모델 후보 결원 규칙) |
 | 배포 | `docs/engineering/DEPLOYMENT.md` | 작성됨(T-108 진행 중, 1~6단계 결과 반영, 릴리즈 2건 검수 중) |
 | 검증 기록 | `docs/records/VERIFICATION.md` | v0.1 REV-001~003(줄기 첫 Task 독립 검수), REV-004(T-102 재검증), REV-005·006(줄기 B), REV-007·008(줄기 C), REV-009(T-104), REV-010(독립 설계 검토), 병렬 실행 지표 |
 
@@ -73,7 +73,7 @@
 | 2 | be-myagent 플로우에 쓸 모델(Opus vs Sonnet) | **측정으로 결정**(DEC-019): T-108에서는 두 모델 모두 합성 pack 5종으로 형식·인젝션 시험, 최종 선택은 T-208에서 dev split 비교(사전 등록 규칙). v0.1은 둘 다 통과하면 Sonnet. 평가 v1.0 동결 후에는 바꾸지 않음 |
 | 3 | 실제 실패 5건의 정답 라벨 | T-206에서 함께 진행 |
 | 4 | Docker 데몬 미기동 | 줄기 D 시작(12/24 예상) 전에 사용자가 Docker Desktop 기동 |
-| 5 | be-myagent 릴리즈 검수: v0.2 완료(3분), v0.1 28시간 이상 미완료, v0.3(Sonnet 후보) 신청 | 사용자가 v0.3 검수 완료 시각을 알려 준다. 둘 다 끝나면 DEC-022 재검토 조건(튜닝 횟수)을 다시 본다 |
+| 5 | be-myagent 릴리즈 검수: v0.2(Opus) 완료(3분), Sonnet 계열 v0.1·v0.3 미완료(원인 미상) | 사용자가 검수 상태를 알려 준다. T-208 시작까지 Sonnet 릴리즈가 없으면 Opus 단일 후보로 진행하고 AC-050은 BLOCKED(DEC-025) |
 
 **2026-12-21 확정 사항**
 - **커밋·push·병합 권한(승인됨)**: 줄기 세션은 자기 브랜치(`s-<줄기>/…`)에만 커밋·push한다(개인정보·비밀 스캔 통과 후). `main` 병합은 Main이 CI 통과를 확인하고 수행하며 사용자에게는 일 단위로 보고한다. 줄기 세션은 `main`에 직접 push·병합하지 않는다. force push, 태그, 원격 저장소 설정 변경은 사용자 승인 대상이다.
@@ -91,7 +91,7 @@
 - 읽을 문서: AGENTS.md, 이 문서, TASKS.md의 해당 행과 §병렬 실행 묶음, FOUNDATION B-2(작업 공간), PRD의 해당 AC, ARCHITECTURE의 해당 절
 
 ## 마지막 갱신 시점
-- 2026-12-23(T-108 스파이크 결과 MEAS-001, INC-001, ARCHITECTURE 응답 계약 반영)
+- 2026-12-23(T-108 스파이크 결과 MEAS-001, INC-001, ARCHITECTURE 응답 계약 반영, DEC-025 모델 후보 결원 규칙)
 
 ## 기반 및 서비스 생명주기 상태
 - FOUNDATION A 확인, B 실행(2026-12-21)
