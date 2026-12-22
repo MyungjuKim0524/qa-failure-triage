@@ -121,7 +121,9 @@ class CollectionIndex(_Out):
     attempts: list[IndexAttempt]
     log_attempts: list[int]
     artifacts: list[IndexArtifact]
-    # True when evidence was unavailable because it expired (names may be unknown).
+    # True when artifact evidence is unavailable (names may be unknown). source=github: the
+    # API reported expiry. source=backup: no artifact is listed in the MANIFEST, which also
+    # covers a run that never uploaded one; a backup cannot tell the two apart (FU-002).
     artifacts_expired: bool
 
 
@@ -240,7 +242,7 @@ class Collector:
         listed: list[_ApiArtifact] = [
             _ApiArtifact.model_validate(a) for a in self._client.list_artifacts(owner, repo, run_id)
         ]
-        names = [a.name for a in listed]
+        names = [a.name.lower() for a in listed]  # case-insensitive: same dir on Windows (FU-003)
         if len(names) != len(set(names)):
             raise CollectError("duplicate artifact names in run")
         result: list[IndexArtifact] = []

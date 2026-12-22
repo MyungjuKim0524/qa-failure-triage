@@ -217,3 +217,32 @@ def test_real_archive_import_and_recollect_reproduce_backup_sha256(tmp_path: Pat
         assert store.entries()[rel] == source[rel]  # same sha256 as the backup
     assert not [r for r in result.write.created if "/artifacts/" in r]  # nothing new
     assert verify_manifest(store.root).ok
+
+
+def test_unlisted_artifacts_log_cannot_change_expiry(archive: Path, tmp_path: Path) -> None:
+    """FU-002: expiry follows the manifest-listed artifacts, not the unlisted artifacts.log."""
+    manifest = archive / MANIFEST_NAME
+    entries, _ = parse_manifest(manifest.read_text(encoding="utf-8"))
+    entries = {rel: d for rel, d in entries.items() if not rel.endswith("artifacts.log")}
+    manifest.write_text(render_manifest(entries), encoding="utf-8")  # like the real backup
+    (archive / "runs/100/artifacts.log").write_text("no valid artifacts found", encoding="utf-8")
+    (archive / "runs/200/artifacts.log").unlink()
+    store = RawStore(tmp_path / "store")
+    import_backup(archive, store)
+    assert read_index(store, 100).artifacts_expired is False  # a listed artifact exists
+    assert read_index(store, 200).artifacts_expired is True  # none listed, whatever the log says
+
+
+def test_unlisted_disk_files_do_not_change_names_or_log_attempts(
+    archive: Path, tmp_path: Path
+) -> None:
+    """FU-002: stray files on disk (not in MANIFEST) never become artifacts or log attempts."""
+    stray = archive / "runs/200/artifacts/stray-dir"
+    stray.mkdir()
+    (stray / "x.xml").write_bytes(XML)
+    (archive / "runs/200/log-attempt9.txt").write_bytes(b"stray")
+    store = RawStore(tmp_path / "store")
+    import_backup(archive, store)
+    idx = read_index(store, 200)
+    assert idx.artifacts == [] and idx.artifacts_expired is True and idx.log_attempts == []
+    assert not any("stray" in rel for rel in store.entries())

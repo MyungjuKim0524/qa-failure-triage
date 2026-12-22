@@ -118,3 +118,29 @@ def test_parse_manifest_flags_malformed_and_unsafe_lines() -> None:
     good = "a" * 64
     entries, bad = parse_manifest(f"{good} *runs/1/a\nnot a line\n{good} *../evil\n")
     assert list(entries) == ["runs/1/a"] and len(bad) == 2
+
+
+# ---- FU-003: paths that differ only by case collide on Windows/macOS
+
+
+def test_case_only_difference_in_one_batch_is_refused_and_nothing_written(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    with pytest.raises(ImmutableConflictError, match="only by case"):
+        store.put_many({"runs/1/artifacts/Junit/a.xml": b"1", "runs/1/artifacts/junit/a.xml": b"2"})
+    assert store.entries() == {} and not (store.root / "runs").exists()
+
+
+def test_case_only_difference_from_an_existing_entry_is_refused(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    store.put_many({"runs/1/artifacts/junit/a.xml": b"1"})
+    with pytest.raises(ImmutableConflictError, match="only by case"):
+        store.put_many({"runs/1/artifacts/JUNIT/a.xml": b"2"})
+    assert store.read_bytes("runs/1/artifacts/junit/a.xml") == b"1"
+    assert list(store.entries()) == ["runs/1/artifacts/junit/a.xml"]
+    assert verify_manifest(store.root).ok
+
+
+def test_same_path_again_is_still_a_noop_not_a_case_collision(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    store.put_many({"runs/1/a.txt": b"1"})
+    assert store.put_many({"runs/1/a.txt": b"1"}).unchanged == ["runs/1/a.txt"]
