@@ -44,4 +44,3 @@ def corpus_environ() -> dict[str, str]:
         for name, value in case.get("env", {}).items():
             assert env.setdefault(name, value) == value, f"conflicting env value for {name}"
     return env
-
