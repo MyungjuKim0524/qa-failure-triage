@@ -1,6 +1,6 @@
 # 현재 상태
 
-상태: BUILD 진행(P0·G0 완료, 줄기 A·B·C 첫 Task 병합. 다음: A T-102, B T-109a, C T-207a, T-108 릴리즈 v0.1·스파이크) | 버전: 0.2 | 담당/승인: 프로젝트 오너
+상태: BUILD 진행(P0·G0 완료, 줄기 A T-103·T-102, B T-106, C T-201 병합. 다음: A T-104, B T-109a, C T-207a. be-myagent 릴리즈 검수 대기, DEC-022) | 버전: 0.2 | 담당/승인: 프로젝트 오너
 
 ## 프로젝트 목적 / 대상 / 제약 / 비목표
 - **목적**: CI 테스트 증적을 보존하고 결정적으로 판정한다. 실패 원인 후보는 근거가 검증된 LLM 분석으로 제시하는 Evidence-driven QA Agent(`qa-failure-triage`)다. 1인 개발 공개 프로젝트다.
@@ -23,8 +23,8 @@
 | 기술 설계 | `docs/engineering/ARCHITECTURE.md` | v0.1 APPROVED |
 | 기반 | `docs/engineering/FOUNDATION.md` | A 확인 / B 실행(T-002) / B-2 병렬 작업 공간 절차 추가 |
 | 작업 | `docs/engineering/TASKS.md` | **v0.2** 병렬 실행 묶음 추가 |
-| 결정 | `docs/records/DECISIONS.md` | DEC-001~021 (DEC-020 SafeXml 상한, DEC-021 입력 가드레일 해석) |
-| 배포 | `docs/engineering/DEPLOYMENT.md` | 작성됨(T-108 진행 중, 1~6단계 결과 반영) |
+| 결정 | `docs/records/DECISIONS.md` | DEC-001~022 (DEC-020 SafeXml 상한, DEC-021 입력 가드레일 해석, DEC-022 릴리즈 검수 지연 대응) |
+| 배포 | `docs/engineering/DEPLOYMENT.md` | 작성됨(T-108 진행 중, 1~6단계 결과 반영, 릴리즈 2건 검수 중) |
 | 검증 기록 | `docs/records/VERIFICATION.md` | v0.1 REV-001~003(줄기 첫 Task 독립 검수), 병렬 실행 지표 |
 
 ## 기준 커밋 / 브랜치 / 실행 환경
@@ -51,7 +51,9 @@
 - **범위 동결(사용자 확인 2026-12-21)**: MVP(12/29, AC-001~044·048~050)까지 범위를 늘리지 않는다. 새 아이디어는 `docs/engineering/TASKS.md` 백로그에만 기록한다.
 - G0 완료: T-101(PR #2)과 T-108a(PR #3) 병합. 시작 프롬프트는 `docs/engineering/STREAM_PROMPTS.md`.
 - **줄기 첫 Task 병합(2026-12-21)**: T-103(PR #14), T-201(PR #15), T-106(PR #16, L3 독립 검수 3회 후 PASS). `main` 60a8865에서 ruff 통과, pytest 363 passed, push CI 성공. 기록은 VERIFICATION REV-001~003. 후속 수정 FU-001~004는 TASKS §병합 후 후속 수정.
-- 다음 행동: 줄기 A는 T-102, 줄기 B는 FU-001 처리 후 T-109a(전송은 `guarded_send`로만), 줄기 C는 FU-002·FU-003 처리 후 T-207a. T-108 7~12단계(릴리즈 v0.1, 키, 배포, 스파이크, 배포 중지)는 다음 작업일 하루에 몰아서 진행한다. Docker Desktop은 12/24 전에 켠다.
+- **T-102 병합(2026-12-22)**: PR #18(`ec86c27`), pytest 442 passed, push CI 성공. fixture 줄바꿈 고정(PR #19 `.gitattributes`). 재검증 기록 REV-004는 다음 기록 PR에 넣는다.
+- **릴리즈 검수 지연(2026-12-22)**: v0.1이 28시간 넘게 검수 중이다. Opus 후보 릴리즈를 미리 신청했고, 날짜별 기준(12/24 튜닝 0회, 12/29 LLM 평가 BLOCKED로 MVP 마감, 12/30 무료 기간 내 마지막 승인일)을 정했다(DEC-022). 릴리즈와 무관한 줄기 A·B·C·D와 T-202~206은 그대로 진행한다.
+- 다음 행동(12/21 기록): 줄기 A는 T-102, 줄기 B는 FU-001 처리 후 T-109a(전송은 `guarded_send`로만), 줄기 C는 FU-002·FU-003 처리 후 T-207a. T-108 7~12단계(릴리즈 v0.1, 키, 배포, 스파이크, 배포 중지)는 다음 작업일 하루에 몰아서 진행한다. Docker Desktop은 12/24 전에 켠다.
 
 ## 완료 작업 요약 및 증거
 - 2026-12-21 SUT, CI, VibeCoding 표준, gstack, be-myagent 문서, AI-Secretary-Pro를 분석했다. 결론은 DECISIONS에 있다.
@@ -66,6 +68,7 @@
 | 2 | be-myagent 플로우에 쓸 모델(Opus vs Sonnet) | **측정으로 결정**(DEC-019): T-108에서는 두 모델 모두 합성 pack 5종으로 형식·인젝션 시험, 최종 선택은 T-208에서 dev split 비교(사전 등록 규칙). v0.1은 둘 다 통과하면 Sonnet. 평가 v1.0 동결 후에는 바꾸지 않음 |
 | 3 | 실제 실패 5건의 정답 라벨 | T-206에서 함께 진행 |
 | 4 | Docker 데몬 미기동 | 줄기 D 시작(12/24 예상) 전에 사용자가 Docker Desktop 기동 |
+| 5 | be-myagent 릴리즈 검수 미완료(v0.1, Opus 후보) | 외부 의존. 사용자가 릴리즈 상태를 확인해 검수 완료 시각을 알려 준다. 기준일은 DEC-022 |
 
 **2026-12-21 확정 사항**
 - **커밋·push·병합 권한(승인됨)**: 줄기 세션은 자기 브랜치(`s-<줄기>/…`)에만 커밋·push한다(개인정보·비밀 스캔 통과 후). `main` 병합은 Main이 CI 통과를 확인하고 수행하며 사용자에게는 일 단위로 보고한다. 줄기 세션은 `main`에 직접 push·병합하지 않는다. force push, 태그, 원격 저장소 설정 변경은 사용자 승인 대상이다.
@@ -83,11 +86,11 @@
 - 읽을 문서: AGENTS.md, 이 문서, TASKS.md의 해당 행과 §병렬 실행 묶음, FOUNDATION B-2(작업 공간), PRD의 해당 AC, ARCHITECTURE의 해당 절
 
 ## 마지막 갱신 시점
-- 2026-12-21(줄기 A·B·C 첫 Task 병합 반영)
+- 2026-12-22(T-102 병합, 릴리즈 검수 지연 대응 DEC-022 반영)
 
 ## 기반 및 서비스 생명주기 상태
 - FOUNDATION A 확인, B 실행(2026-12-21)
-- be-myagent 릴리즈 없음(T-108)(Playground 합성 pack 5건 시험 완료: Opus·Sonnet 모두 5/5 통과, 기록 `docs/records/T-108-pack-results.txt`. 릴리즈 v0.1·키·스파이크는 미실시)
+- be-myagent 릴리즈 없음(T-108)(Playground 합성 pack 5건 시험 완료: Opus·Sonnet 모두 5/5 통과, 기록 `docs/records/T-108-pack-results.txt`. 릴리즈 v0.1과 Opus 후보 릴리즈는 검수 중, 키·스파이크는 미실시)
 
 ## 보안 관련 차단 및 인계
 - 적용 절: S2, S3, S6, S7, S8
