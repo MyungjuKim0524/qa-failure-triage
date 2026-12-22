@@ -10,6 +10,10 @@
 | REV-001 | T-103 SafeXml | A | L2 | REVISE → Main 재검증 PASS | PR #14, `801868d` |
 | REV-002 | T-201 Collector | C | L2 | PASS(should-fix 2건은 FU-002·003) | PR #15, `33d89cd` |
 | REV-003 | T-106 입력 가드레일 | B | L3 | REVISE → REVISE → PASS | PR #16, `60a8865` |
+| REV-005 | T-109a LLM Provider·호출 제한·분석 기록 | B | L3 | REVISE → PASS | PR #22, `aed34e9` |
+| REV-006 | FU-001 입력 가드레일 후속 수정 | B | L3 | PASS | PR #21, `779300e` |
+
+REV-004는 T-102 재검증 기록용으로 남겨 두었다(별도 기록 PR).
 
 ## 공통 조건 (REV-001~003)
 - **검수자**: 구현 세션과 분리된 새 서브에이전트 세션(Claude Opus 5.5). 읽기 전용이며 코드 수정, GitHub 코멘트, 외부 전송은 하지 않았다.
@@ -72,6 +76,65 @@
 - **남은 경미 사항**: FU-001.
 - **범위 밖 한계**: 대문자로 바뀐 비밀값, 이중 URL 인코딩(DEC-021).
 - **미실시**: 실제 be-myagent 전송 경로(T-109a 범위), 실제 CI 로그에서의 재현율.
+
+## 공통 조건 (REV-005·006)
+- **검수자**: 구현 세션과 분리된 새 대화형 세션(Claude Opus 5.5). 읽기 전용이며 코드 수정, GitHub 코멘트, 외부 전송은 하지 않았다. REV-005의 재검증은 같은 Task의 국소 수정이라 같은 검수 세션에서 이어서 했다.
+- **대상 확인**: 검수 대상 커밋마다 detached worktree와 별도 venv를 만들었다. `qa_agent.__file__`가 그 worktree를 가리키는지 먼저 확인했고, 잘못된 import 경로는 0건이었다(FOUNDATION B-2).
+- **환경**: Windows 11, Python 3.12.10, httpx 0.29.0, `ruff check`, `ruff format --check`, `pytest -q -p no:cacheprovider tests`.
+- **탐침·변이**: 탐침 스크립트는 저장소 밖 임시 디렉터리에서 실행했다. 변이 시험은 임시 통합 worktree에서 한 번에 하나씩 적용하고 되돌렸다. 시험 후 `git status`에 변경이 없음을 확인했다.
+- **통합 확인**: `main` `e1daa74`에 FU-001(`224dad7`)과 T-109a(`ad39502`)를 함께 병합했다. 충돌 없이 ruff 통과, pytest 564 passed였다.
+- **보안 검사(추가된 줄 전체)**: 실제 토큰 형식 0건, 예약 도메인이 아닌 이메일 0건, 개인 식별 정보 0건. 사용자 경로는 기존 합성 값(`C:\\Users\\Fixture …`)뿐이다. 커밋 작성자는 noreply다.
+- **병합 전 보안 검사(Main, 세 브랜치의 추가된 줄)**: 문구 스캔 0건, 실제 토큰 형식 0건, 비예약 이메일 0건, 사용자 경로는 합성 값만, 커밋 작성자 noreply.
+- **병합(Main, 2026-12-22)**: PR #21(FU-001, `779300e`) → PR #22(T-109a, `aed34e9`) 순서. PR CI는 둘 다 success(run `51076952037`, `51076999238`).
+- **병합 후**: `main` `aed34e9`에서 ruff 통과, pytest 564 passed(전용 venv, `qa_agent.__file__`이 검수 worktree를 가리킴). push CI run `51077184235`(`779300e`), `51077247770`(`aed34e9`) success.
+
+## REV-005 T-109a LLM Provider·호출 제한·분석 기록 (AC-021, AC-022, AC-025, AC-039, AC-040, L3)
+- **대상**: 기준 `b74d990` → `edccb8a`(1차), `ad39502`(수정).
+- **1차 판정 REVISE**(블로커 없음)
+  - R1: LLM 테스트 3개 파일이 `from conftest import …`를 써서 테스트 수집 결과가 실행 순서에 따라 달라진다. `pytest tests/unit/llm tests/unit/guardrails`는 3 errors였다(`guardrails`의 `conftest`로 연결됨). 전체 실행은 알파벳 순서 덕분에 통과했다.
+  - R2: `BeMyAgentProvider.transmit`는 "HTTP 문제로 예외를 내지 않는다"는 계약을 어겼다. HTTP 200의 깨진 gzip 본문은 `httpx.DecodingError`, 깊게 중첩된 JSON 본문은 `RecursionError`로 밖에 나왔다. analyzer가 이를 `PROVIDER_ERROR`로 받아 안전 쪽으로 실패했지만 분류가 맞지 않았다.
+  - R3: `parse_triage_output`도 깊은 중첩 텍스트에서 `None` 대신 `RecursionError`를 냈다(analyzer 결과는 `VALIDATOR_ERROR`). T-110 Validator가 이 함수를 그대로 쓴다.
+  - 세 건 모두 검수자가 MockTransport로 재현했다.
+- **1차에서 확인된 사항**
+  - 전송 경로는 `guarded_send` 하나뿐이다. 정적 검사가 있고, 우회하는 변이를 넣으면 테스트가 실패한다.
+  - 감사 기록 쓰기가 실패하면 전송 0회에 예외가 난다.
+  - 단일 대상 변이 16종(재시도 횟수 3종, 분당 슬롯 제거, 동시성 잠금 제거, 빈 Sanitizer, 가드 우회, 클러스터 상한 제거, 검증기 예외 시 수용, 리다이렉트 따라가기, repr에 키 노출, 안내문을 정상으로 처리, 상한 70 허용, 백오프 제거, FU-001 2종)을 테스트가 모두 잡았다.
+- **수정 및 재검증 PASS**(`ad39502`)
+  - R1: 공용 상수와 헬퍼를 `tests/unit/llm/llm_fixtures.py`로 옮겼고, `conftest`를 이름으로 import하면 실패하는 테스트를 추가했다. 정순, 역순, 파일만 섞은 실행, `tests/unit`, `tests` 모두 통과했다.
+  - R2: 요청을 스트리밍으로 보내고 2xx일 때만 상태 코드를 안 상태에서 본문을 읽는다.
+    - 깨진 gzip은 `INVALID`/`BODY_UNDECODABLE`, 깊은 중첩은 `INVALID`/`BODY_NOT_JSON`이다.
+    - 본문을 읽다가 시간이 초과되면 `TIMEOUT`(상태 200), 연결이 끊기면 `TRANSIENT`, 그 밖의 httpx 오류는 `FATAL`/`REQUEST_ERROR`다.
+    - 검수자가 실제 스트림 응답으로 확인한 결과, 429·503은 본문을 읽지 않은 채 `TRANSIENT`이고 Retry-After 7초를 지킨다.
+  - R3: `RecursionError`에서 `None`을 돌려준다. analyzer 결과는 `PROVIDER_INVALID`/`NOT_TRIAGE_JSON`이다.
+  - 테스트 8개가 추가됐고, 삭제되거나 약해진 테스트·assert는 0건이다. 변경 경로는 `src/qa_agent/llm/`과 `tests/unit/llm/`뿐이다.
+  - fix head에서 ruff 통과, llm 폴더 포맷 통과, pytest 475 passed.
+  - 변이 21종(1차 16종 + 수정 3건을 되돌리는 5종)을 모두 잡았다. 리다이렉트 변이도 잡혀서, 스트리밍 전송에서도 `follow_redirects=False`가 유지된다.
+- **AC**
+  - AC-021: 스키마에 맞는 응답은 `ACCEPTED`로 기록된다. 근거 실존·값 집합 검사는 T-110 Validator 범위다.
+  - AC-022: 2xx인데 답이 아닌 응답(안내문, JSON 아님, 응답 경로 없음, 스키마 위반)은 `PROVIDER_INVALID`이고 1회 재시도한다. 이후에도 실패하면 `TO_INVESTIGATE`다. HTTP 200 안내문 사례는 끝까지 실행하는 테스트가 있다.
+  - AC-025: 시도마다 provider, release, prompt 버전, input_hash(전송 감사와 같은 SHA-256), HTTP 상태, 지연시간, 결과, 사유가 `analysis.jsonl`에 남는다.
+  - AC-039: 키 문자열이 분석 기록, 전송 감사, repr, stdout·stderr, 로그 캡처, 전송 본문 어디에도 없다. 키가 든 응답 본문과 예외 메시지로도 시험했다.
+  - AC-040: 동시성 1(시도 전체에 잠금), 분당 상한 기본 20(70 이상 거부), 429·408·5xx·연결 오류는 지수 백오프 최대 3회(Retry-After 반영, 상한 60초), 타임아웃 1회 재시도, 실행당 클러스터 상한 20이다.
+- **기록 사항(조치 불필요)**
+  - T-110 전에는 `ACCEPTED` 출력이 개인정보 재검사(PRIV-003) 없이 `analysis.jsonl`에 저장된다. T-110이 실제 호출(T-109b)보다 먼저 들어가는 순서라 실제 응답에는 해당하지 않는다.
+  - `TriageAnalyzer(environ={})`를 넘기면 비밀 환경변수 값 마스킹이 꺼진다. 테스트용 연결점이므로 T-112 CLI는 기본값(`None`)을 써야 한다.
+  - 응답 크기 상한(1MB)은 본문을 다 읽은 뒤에 검사한다. 압축을 풀면 50MB가 되는 응답은 0.67초 만에 `BODY_TOO_LARGE`로 거부됐다.
+  - 감사·분석 기록 쓰기가 실패하면 `analyze`가 예외를 낸다(안전 쪽). 호출하는 쪽(T-112)이 처리해야 한다.
+- **미실시**: 실제 be-myagent 응답 형식과 세션 동작(T-108 스파이크, T-109b), 여러 스레드에서의 실측(잠금은 단위 테스트로만 확인).
+
+## REV-006 FU-001 입력 가드레일 후속 수정 (T-106 REV-003 후속, AC-034, L3)
+- **대상**: 기준 `b74d990` → `224dad7`.
+- **판정 PASS**(블로커 없음)
+  - ① 따옴표로 감싼 authorization 키 뒤에 `,` 구분자를 허용했다(튜플·리스트 형태, bytes, JSON 이스케이프, 값이 다음 줄에서 시작하는 경우).
+  - ② 문자 뒤의 `.` 다음에 오는 번호(`Tel.`, `No.`)를 탐지한다. 숫자 뒤의 `.`(소수)만 막는다.
+  - ③ 가드레일 파일 3개에 `ruff format`을 적용했다. 남은 미포맷 6개는 줄기 C의 `collect` 파일이다.
+  - 새 코퍼스 변형 5건은 `main` 코드에서는 전부 누출되고 이 브랜치에서는 전부 마스킹된다(검수자 재실행). 새 유지 사례 2건(따옴표 없는 authorization 단어, 소수)은 바뀌지 않는다.
+  - 완화 없음: 전화번호 시작 조건은 막는 경우만 줄어서 이전보다 더 많이 가린다. 기존 `:`·`=` 구분자도 그대로다. 삭제되거나 약해진 테스트·코퍼스 사례는 없다.
+  - 성능: 새 정규식을 겨냥한 12,000자 적대 입력 8종에서 최악 0.035초였다.
+  - 변이 2종(`,` 구분자 제거, 전화번호 `.` 조건 되돌리기)을 테스트가 잡았다.
+  - PR head에서 ruff 통과, pytest 373 passed.
+- **남은 경미 사항(백로그 후보)**: 유니코드 따옴표(`“authorization”, “token X”`), 백틱, `;`로 구분한 쌍은 아직 값이 남는다. `token`·자체 방식 값에만 해당하고 Bearer·Basic은 BEARER 탐지기가 잡는다. 값 문자열 안에 줄바꿈이 든 인위적 형태도 남는다.
+- **미실시**: 실제 CI 로그에서의 재현율.
 
 ## 병렬 실행 지표 (DEC-014, 줄기 A·B·C 첫 Task)
 시각은 2026-12-21 KST이고 GitHub PR 기록 기준이다. 줄기 세션의 시작 시각은 기록하지 않아 구현 소요 시간은 미정이다.
