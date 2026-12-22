@@ -7,10 +7,13 @@ returned ``RunVerdict`` is final: later stages (classify, pack, LLM) get it read
 Rules
 - A job that is missing, cancelled, skipped or unfinished makes each of its checks NOT_RUN
   (N/A only for a non-required check whose job is absent or skipped/cancelled) (AC-008, AC-012).
-  Exception: when every artifact is gone, a missing job is reported as ``evidence_expired``.
+  Exception: when no artifact with status OK exists, a missing job is reported as
+  ``evidence_expired`` (``job_missing`` is kept in the run reasons).
 - Evidence is the JUnit file in the artifact ``<artifact>-<k>`` with the highest ``k`` not above
-  the job's attempt (a re-run of failed jobs keeps earlier artifacts of the other jobs). Expired
-  artifacts -> NOT_RUN ``evidence_expired`` (AC-003); a missing file -> ``evidence_missing``;
+  the job's attempt (a re-run of failed jobs keeps earlier artifacts of the other jobs). When
+  ``k`` is below the attempt the run reasons say so (``check:<id>:evidence_from_attempt:<k>``).
+  Expired artifacts -> NOT_RUN ``evidence_expired`` (AC-003); an artifact that was never listed
+  or a missing file -> ``evidence_missing`` (unless no OK artifact exists at all, see above);
   a rejected XML -> ``evidence_unreadable`` (AC-007).
 - FAILED/ERROR cases -> FAIL, and FAIL wins over every other finding, but all findings are
   kept in the run reasons (AC-011).
@@ -61,6 +64,8 @@ RUN_CONCLUSION_UNEXPLAINED = "run_conclusion_unexplained"
 # look the same there (FU-002, REV-007). Both leave no evidence, so neither can be PASS; the
 # code keeps the uncertainty visible instead of claiming an expiry the backup cannot prove.
 ARTIFACT_ABSENCE_CAUSE_UNKNOWN = "artifact_absence_cause_unknown"
+# The artifact used was uploaded by an earlier attempt than the job's final one.
+EVIDENCE_FROM_ATTEMPT = "evidence_from_attempt"
 
 _NA_ELIGIBLE = frozenset({JOB_MISSING, JOB_CANCELLED, JOB_SKIPPED})
 _ARTIFACT_SUFFIX = re.compile(r"-(\d+)$")
@@ -105,6 +110,7 @@ class JudgeResult:
 class _Outcome:
     result: CheckResult
     findings: list[str]
+    notes: list[str] = field(default_factory=list)  # run reasons that do not change the status
 
 
 def _result(
@@ -136,8 +142,10 @@ def _job_code(job: JobFact | None) -> str | None:
     return None
 
 
-def _artifact_for(check: CheckPolicy, job: JobFact, evidence: RunEvidence) -> str | None:
-    """Artifact name with the highest attempt number not above the job's attempt."""
+def _artifact_for(
+    check: CheckPolicy, job: JobFact, evidence: RunEvidence
+) -> tuple[int, str] | None:
+    """(attempt number, name) of the artifact with the highest number not above the job's."""
     best: tuple[int, str] | None = None
     for name in evidence.artifact_status:
         if not name.startswith(check.artifact + "-"):
@@ -148,7 +156,7 @@ def _artifact_for(check: CheckPolicy, job: JobFact, evidence: RunEvidence) -> st
         attempt = int(m.group(1))
         if attempt <= job.attempt and (best is None or attempt > best[0]):
             best = (attempt, name)
-    return best[1] if best else None
+    return best
 
 
 def _executed(counts: Counts) -> int:
@@ -167,7 +175,12 @@ def _module_executed(cases: tuple[ParsedCase, ...], check: CheckPolicy, module: 
 def _evaluate(check: CheckPolicy, evidence: RunEvidence) -> _Outcome:
     job = evidence.jobs.get(check.job)
     code = _job_code(job)
-    if code == JOB_MISSING and check.required and evidence.artifacts_expired:
+    # "Expired" is only claimed for the evidence as a whole when no usable artifact is left.
+    # With some OK artifacts the run did upload, so an absent one stays ``evidence_missing``.
+    nothing_usable = evidence.artifacts_expired and not any(
+        s == "OK" for s in evidence.artifact_status.values()
+    )
+    if code == JOB_MISSING and check.required and nothing_usable:
         # No artifact survives, so the missing job cannot be told apart from an expired one
         # (an old run may even use other job names). AC-003 names the evidence as the reason;
         # both findings stay in the run reasons.
@@ -178,16 +191,23 @@ def _evaluate(check: CheckPolicy, evidence: RunEvidence) -> _Outcome:
         return _not_run(check, code)
     assert job is not None
 
-    name = _artifact_for(check, job, evidence)
-    if name is None:
-        absent = EVIDENCE_EXPIRED if evidence.artifacts_expired else EVIDENCE_MISSING
-        return _not_run(check, absent)
+    found = _artifact_for(check, job, evidence)
+    if found is None:
+        return _not_run(check, EVIDENCE_EXPIRED if nothing_usable else EVIDENCE_MISSING)
+    used_attempt, name = found
     if evidence.artifact_status[name] == "EXPIRED":
         return _not_run(check, EVIDENCE_EXPIRED)
     data = evidence.read_file(name, check.file)
     if data is None:
         return _not_run(check, EVIDENCE_MISSING)
 
+    outcome = _evaluate_file(check, data)
+    if used_attempt < job.attempt:
+        outcome.notes.append(f"{EVIDENCE_FROM_ATTEMPT}:{used_attempt}")
+    return outcome
+
+
+def _evaluate_file(check: CheckPolicy, data: bytes) -> _Outcome:
     parsed = _PARSERS[check.tool](data)
     if not parsed.ok or parsed.counts is None:
         return _Outcome(
@@ -214,7 +234,7 @@ def _evaluate(check: CheckPolicy, evidence: RunEvidence) -> _Outcome:
 
 def judge(policy: Policy, evidence: RunEvidence) -> JudgeResult:
     outcomes = [_evaluate(check, evidence) for check in policy.checks]
-    reasons = [f"check:{o.result.check_id}:{f}" for o in outcomes for f in o.findings]
+    reasons = [f"check:{o.result.check_id}:{f}" for o in outcomes for f in (*o.findings, *o.notes)]
 
     failed = any(o.result.status is CheckStatus.FAIL for o in outcomes)
     blocked = any(o.result.required and o.result.status is CheckStatus.NOT_RUN for o in outcomes)

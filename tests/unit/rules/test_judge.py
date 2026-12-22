@@ -141,6 +141,7 @@ def test_ac009_module_with_nested_test_class_counts_as_executed() -> None:
     ("artifact", "file", "check_id"),
     [
         ("junit-backend-1", "pytest-unit.xml", "pytest-unit"),
+        ("junit-backend-1", "pytest-postgres.xml", "pytest-postgres"),
         ("junit-frontend-1", "vitest.xml", "vitest"),
         ("junit-e2e-1", "playwright.xml", "playwright"),
     ],
@@ -234,11 +235,15 @@ def test_ac012_optional_evidence_gap_is_not_run_but_does_not_block() -> None:
 
 
 def test_ac012_optional_failure_still_fails_the_run() -> None:
+    """Only the optional check fails; every required check is green."""
     files = good_files()
-    files[("junit-frontend-1", "vitest.xml")] = junit([("a", "t", "fail")])
+    files[("junit-lint-1", "vitest.xml")] = junit([("a", "t", "fail")])
     job_map = run_jobs() | {"Lint": JobFact(name="Lint", attempt=1, conclusion="failure")}
-    result = judge(optional_policy(), evidence(files, job_map=job_map))
+    result = judge(optional_policy(), evidence(files, job_map=job_map, run_conclusion="failure"))
+    assert [c.status for c in result.checks[:-1]] == [CheckStatus.PASS] * 4
+    assert result.checks[-1].status is CheckStatus.FAIL and not result.checks[-1].required
     assert result.verdict.verdict is Verdict.FAIL
+    assert result.verdict.reasons == ["check:vitest-opt:failed_cases"]
 
 
 @pytest.mark.parametrize(
@@ -283,6 +288,49 @@ def test_ac003_one_expired_artifact_only_affects_its_checks() -> None:
     assert reasons(result)["vitest"] == "evidence_expired"
     assert statuses(result)["pytest-unit"] is CheckStatus.PASS
     assert result.verdict.verdict is Verdict.BLOCKED
+
+
+def partial_expiry(*, drop: tuple[str, str], expired: str, jobs_override=None):
+    """GitHub run where one artifact expired (flag True) and another was never uploaded."""
+    files = good_files()
+    del files[("junit-frontend-1", "vitest.xml")]
+    files.pop(drop, None)
+    return judge(
+        POLICY,
+        evidence(
+            files,
+            job_map=jobs_override,
+            artifacts_expired=True,
+            expired_names=(expired,),
+        ),
+    )
+
+
+def test_partial_expiry_with_a_missing_job_keeps_job_missing() -> None:
+    job_map = {n: j for n, j in run_jobs().items() if n != "E2E"}
+    result = partial_expiry(
+        drop=("junit-e2e-1", "playwright.xml"), expired="junit-frontend-1", jobs_override=job_map
+    )
+    assert reasons(result)["vitest"] == "evidence_expired"
+    assert reasons(result)["playwright"] == "job_missing"
+    assert "check:playwright:evidence_expired" not in result.verdict.reasons
+    assert result.verdict.verdict is Verdict.BLOCKED
+
+
+def test_partial_expiry_does_not_relabel_a_never_uploaded_artifact() -> None:
+    result = partial_expiry(drop=("junit-e2e-1", "playwright.xml"), expired="junit-frontend-1")
+    assert reasons(result)["vitest"] == "evidence_expired"
+    assert reasons(result)["playwright"] == "evidence_missing"
+    assert statuses(result)["pytest-unit"] is CheckStatus.PASS
+    assert result.verdict.verdict is Verdict.BLOCKED
+
+
+def test_all_listed_artifacts_expired_still_reads_as_expired() -> None:
+    result = judge(
+        POLICY,
+        evidence({}, artifacts_expired=True, expired_names=("junit-backend-1", "junit-frontend-1")),
+    )
+    assert set(reasons(result).values()) == {"evidence_expired"}
 
 
 # ------------------------------------------------------------------- evidence gaps
@@ -336,6 +384,37 @@ def test_final_attempt_artifact_wins_over_an_earlier_failed_one() -> None:
     assert result.verdict.verdict is Verdict.PASS  # UNSTABLE needs T-105 (attempt history)
 
 
+def test_evidence_from_an_earlier_attempt_is_recorded_in_the_run_reasons() -> None:
+    job_map = run_jobs() | {"Backend": JobFact(name="Backend", attempt=2, conclusion="success")}
+    result = judge(POLICY, evidence(job_map=job_map, latest_attempt=2))
+    assert result.verdict.verdict is Verdict.PASS
+    assert result.verdict.reasons == [
+        "check:pytest-unit:evidence_from_attempt:1",
+        "check:pytest-postgres:evidence_from_attempt:1",
+    ]
+
+
+def test_evidence_from_the_jobs_own_attempt_leaves_no_note() -> None:
+    files = good_files()
+    files[("junit-frontend-2", "vitest.xml")] = files.pop(("junit-frontend-1", "vitest.xml"))
+    job_map = run_jobs() | {"Frontend": JobFact(name="Frontend", attempt=2, conclusion="success")}
+    result = judge(POLICY, evidence(files, job_map=job_map, latest_attempt=2))
+    assert result.verdict.reasons == []
+
+
+def test_earlier_attempt_note_does_not_change_a_failure() -> None:
+    files = good_files()
+    files[("junit-backend-1", "pytest-unit.xml")] = junit([("tests.t", "x", "fail")])
+    job_map = run_jobs() | {"Backend": JobFact(name="Backend", attempt=2, conclusion="failure")}
+    result = judge(POLICY, evidence(files, job_map=job_map, run_conclusion="failure"))
+    assert result.verdict.verdict is Verdict.FAIL
+    assert result.verdict.reasons == [
+        "check:pytest-unit:failed_cases",
+        "check:pytest-unit:evidence_from_attempt:1",
+        "check:pytest-postgres:evidence_from_attempt:1",
+    ]
+
+
 def test_rerun_of_failed_jobs_keeps_the_other_jobs_first_attempt_artifacts() -> None:
     files = good_files()  # backend/e2e artifacts are -1, frontend is -2
     files[("junit-frontend-2", "vitest.xml")] = files.pop(("junit-frontend-1", "vitest.xml"))
@@ -376,6 +455,15 @@ def test_job_failed_with_failing_case_is_explained() -> None:
     )
     assert result.verdict.verdict is Verdict.FAIL
     assert result.verdict.reasons == ["check:pytest-postgres:failed_cases"]
+
+
+@pytest.mark.parametrize("conclusion", ["timed_out", "neutral", "action_required"])
+def test_job_with_an_unusual_conclusion_blocks_even_if_the_run_says_success(
+    conclusion: str,
+) -> None:
+    result = judge(POLICY, evidence(job_map=run_jobs(Backend=conclusion), run_conclusion="success"))
+    assert result.verdict.verdict is Verdict.BLOCKED
+    assert result.verdict.reasons == [f"job:Backend:job_failed_unexplained:{conclusion}"]
 
 
 @pytest.mark.parametrize("conclusion", ["failure", "cancelled", None, "timed_out"])

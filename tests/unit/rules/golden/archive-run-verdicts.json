@@ -159,7 +159,11 @@
           "status": "PASS"
         }
       ],
-      "reasons": [],
+      "reasons": [
+        "check:pytest-unit:evidence_from_attempt:1",
+        "check:pytest-postgres:evidence_from_attempt:1",
+        "check:playwright:evidence_from_attempt:1"
+      ],
       "verdict": "PASS"
     },
     "50028571454": {
