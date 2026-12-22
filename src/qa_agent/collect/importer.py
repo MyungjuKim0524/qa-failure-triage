@@ -89,7 +89,11 @@ def _is_run_file(rel: str) -> bool:
 
 
 def _index_from_backup(src: Path, run_id: int, entries: Mapping[str, str]) -> CollectionIndex:
-    """Build the derived index. Only MANIFEST-listed paths decide names and expiry (FU-002)."""
+    """Build the derived index. Only MANIFEST-listed paths decide names and expiry (FU-002).
+
+    ``artifacts_expired`` here means "no listed artifact": expired and never uploaded look the
+    same in a backup. Both leave the evidence missing, so the check cannot become PASS.
+    """
     run_dir = src / RUNS_DIR / str(run_id)
     try:
         meta: dict[str, Any] = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
