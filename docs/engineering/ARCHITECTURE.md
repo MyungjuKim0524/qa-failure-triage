@@ -89,8 +89,12 @@ tests/         unit/, golden/, fixtures/(백업에서 잘라낸 최소 파일)
 
 - **프롬프트 원본은 Git**(`llm/flow/triage-vN.md`)에 두고 플로우에 복사한다. 릴리즈 버전과 프롬프트 버전 대응표는 `DEPLOYMENT.md`에서 관리한다.
 - **호출**: `POST <릴리즈 주소>/agent/v1/run`, 헤더 `x-api-key`, 본문 `{"input_value": <Evidence Pack JSON 문자열>, "input_type": "chat", "output_type": "chat"}`
-  - `session_id` 사용 여부는 T-108 실측 후 결정한다.
-  - 응답 텍스트 위치: `outputs[0].outputs[0].results.message.text`
+  - `session_id`는 보내지 않는다(T-108 실측, VERIFICATION MEAS-001). 보내면 세션이 재사용되어 이전 pack이 문맥에 남을 수 있다. 평가는 pack별 독립 호출이어야 재현성을 말할 수 있다. 세션 한도 문제는 실측에서 나타나지 않았다. T-208 배치에서 제한 응답이 처음 나오면 다시 정한다.
+  - 응답 최상위 키: `outputs`, `session_id`, `guardrail`(T-108 실측).
+  - 응답 텍스트 위치(정본): `outputs[0].outputs[0].results.message.text`. 같은 답이 다른 경로에도 있으나 일부는 줄바꿈이 바뀌어 있어 쓰지 않는다.
+  - 텍스트는 코드 펜스(```` ```json … ``` ````) 하나로 전체가 감싸져 온다(파서 Stringify, 실측 7/7). **텍스트 전체가 펜스 하나일 때만** 벗긴다. 본문 중간에서 JSON을 찾아내지 않는다.
+  - `guardrail`은 플랫폼 자체 입력·출력 검사 결과다. `guardrail.blocked`가 true이면 답으로 쓰지 않는다(`PROVIDER_INVALID`, 재시도 없음). 플랫폼 검사는 이 프로젝트의 가드레일을 대체하지 않는다.
+  - 응답의 `outputs[0].inputs.input_value`에 보낸 pack이 그대로 되돌아온다. 응답 전체를 저장하지 않고 텍스트와 필요한 메타데이터만 남긴다.
 - **버전 고정**: 평가할 때는 릴리즈별 주소(`<slug>-<hash>`)를 사용해 모델과 프롬프트를 고정한다.
 
 **Evidence Pack (입력, pack_version 1)**: 허용 필드만 둔다(AC-019).
@@ -124,7 +128,7 @@ tests/         unit/, golden/, fixtures/(백업에서 잘라낸 최소 파일)
 | insufficient_evidence | bool | – | true이면 category는 TO_INVESTIGATE여야 함 |
 
 **출력 가드레일(Validator) 순서**
-1. JSON 파싱(실패 또는 안내문 → `PROVIDER_INVALID`, AC-022)
+1. 전체 펜스 제거 후 JSON 파싱(실패 또는 안내문 → `PROVIDER_INVALID`, AC-022)
 2. 스키마 검사
 3. 근거 실존 검사(→ `REJECTED_UNGROUNDED`)
 4. 개인정보 재검사(PRIV-003)
@@ -173,7 +177,8 @@ analysis        (id, failure_cluster_id, provider, release_version, prompt_versi
 | artifact 만료 | `raw_artifact.status=EXPIRED` → 해당 검사 `NOT_RUN(evidence_expired)` → `BLOCKED` |
 | XML 거부 또는 파싱 실패 | `REJECTED` → `NOT_RUN(evidence_unreadable)` |
 | be-myagent 429 / 5xx / 타임아웃 | 백오프 최대 3회 / 재시도 1회 → `PROVIDER_ERROR`, 클러스터는 `TO_INVESTIGATE` |
-| HTTP 200인데 답이 아닌 응답(세션 제한 안내 등) | `PROVIDER_INVALID` (AC-022) |
+| HTTP 200인데 답이 아닌 응답(세션 제한 안내, `guardrail.blocked=true` 등) | `PROVIDER_INVALID` (AC-022) |
+| be-myagent 그 밖의 4xx(본문이 없을 수 있음. 실측: 인젝션 pack에 본문 없는 403) | 재시도 없음 → `PROVIDER_ERROR`, 오류 본문을 JSON으로 가정하지 않음 |
 | 입력 가드레일 잔여 탐지 | 전송 안 함 → `BLOCKED_BY_GUARDRAIL` (AC-035) |
 | DB 오류 | run 단위 트랜잭션 롤백 |
 
@@ -222,7 +227,7 @@ analysis        (id, failure_cluster_id, provider, release_version, prompt_versi
 ## 주요 결정 ID / 미정 사항 / 승인
 - 결정: DEC-001~DEC-013 (`docs/records/DECISIONS.md`)
 - 미정
-  - be-myagent 세션 정책의 실제 동작과 `session_id` 사용 여부(T-108)
+  - be-myagent 세션 한도와 HTTP 200 안내문의 실제 형태(T-108에서 재현 안 됨), 플랫폼 검사 차단 시 응답 형태, 인젝션 pack 403의 원인(T-109b 실제 호출 때 확인)
   - 사용할 모델
   - 정확한 패키지 버전(T-002)
 - 승인: 2026-12-21 프로젝트 오너
