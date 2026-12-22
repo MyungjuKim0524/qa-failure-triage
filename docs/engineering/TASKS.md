@@ -58,7 +58,7 @@
 | ID | 줄기 | 목표 | REQ·AC | 선행 | L | 완료 조건 |
 |---|---|---|---|---|---|---|
 | T-201 | C | Collector + RawStore(GitHub REST: runs, attempts, jobs, artifacts, logs), 매니페스트, `verify-archive`, 백업 가져오기, **DiffSource·소스 조회 GitHub 구현**(읽기 전용) | AC-001~004 | T-101 | L2 | 백업과 같은 sha256으로 재수집 → **병합(PR #15, `33d89cd`)**. 후속 수정 FU-002·FU-003 |
-| T-202 ✋ | C+U | lab fork 생성(승인), Actions 활성화, **주입 카탈로그**(`docs/planning/INJECTION_CATALOG.md`) 확정. **27건 중 9건은 다른 계열 에이전트가 독립 설계**(설계 요청서 `eval/injection_brief.md`에 fork 코드·분류별 할당량·카탈로그 형식만 담고 분석기 정보는 제외, 사용자가 해당 에이전트 세션을 실행해 결과를 전달, 실현 가능성만 검토, `authored_by` 기록) | DEC-010, DEC-016 | – | L2 | 카탈로그 27건(독립 9건, 할당량 충족), 설계 요청 원문, 해시 |
+| T-202 ✋ | C+U | lab fork 생성(승인), Actions 활성화, **주입 카탈로그**(`docs/planning/INJECTION_CATALOG.md`) 확정. **27건 중 9건은 다른 계열 에이전트가 독립 설계**(설계 요청서 `eval/injection_brief.md`에 fork 코드·분류별 할당량·카탈로그 형식만 담고 분석기 정보는 제외, 사용자가 해당 에이전트 세션을 실행해 결과를 전달, 실현 가능성만 검토, `authored_by` 기록) | DEC-010, DEC-016, DEC-023 | – | L2 | 카탈로그 27건(독립 9건, 할당량 충족), 설계 요청 원문, 해시. **진행(2026-12-22)**: lab 저장소 생성(fork 대신 공개 복사본), 오너 설계 18건·요청서 초안(`s-c/t-202-catalog-draft` `f23c8ff`), 독립 설계 9건 대기 |
 | T-203 | C | 주입 배치 1: NOT_RUN·ENVIRONMENT (fork 브랜치, CI 실행, 수집) | – | T-202, T-201 | L1 | run 수집 완료 |
 | T-204 | C | 주입 배치 2: PRODUCT·TEST | – | T-202, T-201 | L1 | 〃 |
 | T-205 | C | 주입 배치 3: FLAKY (반복 실행) | – | T-202, T-201 | L1 | 〃 |
@@ -199,4 +199,4 @@ M이 VERIFICATION에 기록한다: 줄기별 소요 시간, 병합 충돌 수, �
 
 ## GitHub 연계
 - QA Agent 저장소: https://github.com/MyungjuKim0524/qa-failure-triage
-- lab fork URL은 생성 후 기록한다(T-202).
+- lab 저장소: https://github.com/MyungjuKim0524/AcademyMessageManager-lab (공개, SUT `9170637` 복사본, fork 아님, DEC-023). 주입은 lab `main` 대상 PR로 CI를 돌리고 병합하지 않는다.
