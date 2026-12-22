@@ -10,12 +10,11 @@
 | REV-001 | T-103 SafeXml | A | L2 | REVISE → Main 재검증 PASS | PR #14, `801868d` |
 | REV-002 | T-201 Collector | C | L2 | PASS(should-fix 2건은 FU-002·003) | PR #15, `33d89cd` |
 | REV-003 | T-106 입력 가드레일 | B | L3 | REVISE → REVISE → PASS | PR #16, `60a8865` |
+| REV-004 | T-102 JUnit 어댑터 | A | L1 | CI 실패 → 수정 → Main 재검증 PASS | PR #18, `ec86c27` |
 | REV-005 | T-109a LLM Provider·호출 제한·분석 기록 | B | L3 | REVISE → PASS | PR #22, `aed34e9` |
 | REV-006 | FU-001 입력 가드레일 후속 수정 | B | L3 | PASS | PR #21, `779300e` |
 | REV-007 | FU-002·003 Collector 후속 수정 | C | L1 | 1차 PASS(경미 1건) → 반영 → 재검수 PASS | PR #24, `5ca1bf4` |
 | REV-008 | T-207a 데이터셋·채점기 | C | L2 | REVISE → 재검수 REVISE(경미 1건) → 재확인 PASS | PR #25, `7987db6` |
-
-REV-004는 T-102 재검증 기록용으로 남겨 두었다(별도 기록 PR).
 
 ## 공통 조건 (REV-001~003)
 - **검수자**: 구현 세션과 분리된 새 서브에이전트 세션(Claude Opus 5.5). 읽기 전용이며 코드 수정, GitHub 코멘트, 외부 전송은 하지 않았다.
@@ -78,6 +77,30 @@ REV-004는 T-102 재검증 기록용으로 남겨 두었다(별도 기록 PR).
 - **남은 경미 사항**: FU-001.
 - **범위 밖 한계**: 대문자로 바뀐 비밀값, 이중 URL 인코딩(DEC-021).
 - **미실시**: 실제 be-myagent 전송 경로(T-109a 범위), 실제 CI 로그에서의 재현율.
+
+## REV-004 T-102 JUnit 어댑터 (AC-005, AC-006, L1)
+- **대상**: 기준 `801868d` → `97ffd0f`(1차), `77acc5c`(수정). 병합 `ec86c27`(PR #18, 2026-12-21 KST). fixture 줄바꿈 고정은 PR #19(`e925b8f`).
+- **검수자**: Main 세션의 재검증이다. L1이라 독립 검수 대상이 아니다. 재검증 당시 Main 세션의 모델 기록은 남아 있지 않다(미정).
+- **1차 CI 실패**(`97ffd0f`, push run `50816520732`, PR run `50821088151`)
+  - `test_ac006_cp949_console_does_not_break_parsing_or_utf8_output`이 Linux에서 실패했다(`assert b'utf-8' == b'cp949'`, 1 failed, 437 passed, 2 skipped).
+  - 원인: 자식 프로세스를 `-I`로 실행해서 `PYTHONIOENCODING`이 무시됐다. 한국어 Windows 로캘에서만 우연히 통과했다.
+- **수정**(`77acc5c`)
+  - 자식 프로세스를 `-s`로 실행하고, 스크립트 안에서 `sys.stdout/stderr.reconfigure(encoding="cp949")`로 인코딩을 직접 지정한다.
+  - 부모의 `PYTHONIOENCODING`을 cp949·utf-8 두 값으로 매개변수화해 호스트 로캘과 무관함을 확인한다.
+  - 자식이 이 checkout의 `src`에서 `qa_agent`를 import했는지 부모와 자식 양쪽에서 확인한다.
+  - Playwright 제목 구분자 U+203A는 cp949에 없어서 콘솔에 그대로 출력하면 예외가 난다. 콘솔 출력은 `errors="replace"`를 써야 한다(T-107 인계).
+- **Main 재검증 PASS**(PR #18 본문 기준)
+  - 줄기 venv에서 `qa_agent.__file__`를 확인했다. ruff check·format 통과.
+  - AC-005: 정규식으로 따로 센 값, 테스트 기대값, SUT README 수치(unit 227+1 skip, postgres 141, vitest 123, e2e 5)가 일치했다.
+  - 변이 4종(skip 판정, 선언 합계 대조, error>failure 우선순위, 루트 태그)을 테스트가 모두 잡았다. 줄기 보고의 변이 13종(12종 검출, 1종 등가)은 재현하지 않았다.
+  - fixture: 이메일은 `.invalid`, IP는 문서용 대역·루프백, DB URL은 자리표시 자격증명, 경로는 `/home/runner`뿐이었다. 토큰·전화번호 0건. 변경 경로는 줄기 A 허용 경로뿐이었다.
+  - 재검증 중 Windows 체크아웃(`core.autocrlf=true`)에서 fixture XML이 CRLF로 바뀌어 MANIFEST sha256과 맞지 않는 것을 찾았다. PR #19에서 `.gitattributes`에 `tests/fixtures/junit/** -text`를 넣었다. 파싱 결과에는 영향이 없다.
+  - PR 본문의 "pytest 440 passed"는 수정 전 head를 Windows에서 실행한 값으로 보인다(추정). 수정 커밋이 테스트를 2개 늘렸다.
+- **기록 시 재실행(Main, 2026-12-22)**: 전용 venv, `qa_agent.__file__`가 검수 worktree를 가리킴. Windows 11, Python 3.12.10.
+  - `77acc5c`와 `ec86c27` 모두 ruff 통과, pytest 442 passed. `tests/unit/parsers/test_junit_adapters.py`는 79 passed.
+  - `ec86c27` 체크아웃의 fixture XML 6개 sha256이 모두 `evidence-archive/MANIFEST.sha256` 항목과 일치했다. 보관본 MANIFEST 검증은 145개 OK다.
+- **CI**: `77acc5c` push run `50822180861`, PR run `50822191771` success. 병합 후 `main` `ec86c27` push run `50823737093` success(440 passed, 2 skipped). skip 2건은 `evidence-archive/`가 없는 CI 환경에서 건너뛰는 importer 테스트다(FOUNDATION B-2 규칙대로 보관본 전체 실행은 로컬에서 한다).
+- **미실시**: 줄기 보고의 변이 13종 재현.
 
 ## 공통 조건 (REV-005·006)
 - **검수자**: 구현 세션과 분리된 새 대화형 세션(Claude Opus 5.5). 읽기 전용이며 코드 수정, GitHub 코멘트, 외부 전송은 하지 않았다. REV-005의 재검증은 같은 Task의 국소 수정이라 같은 검수 세션에서 이어서 했다.
