@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+import re
 
 import httpx
 import pytest
-from conftest import SYNTH_ENV, SYNTH_KEY, SYNTH_URL, VALID_OUTPUT
+from llm_fixtures import BAD_200_BODIES, SYNTH_ENV, SYNTH_KEY, SYNTH_URL, VALID_OUTPUT
 
 from qa_agent.llm import BeMyAgentProvider, ProviderConfigError, ProviderReply, ReplyKind
 
@@ -104,6 +105,52 @@ def test_unparseable_retry_after_is_ignored(value):
 def test_other_client_errors_are_fatal(status):
     reply = provider_with(lambda r: httpx.Response(status, text="denied")).transmit("{}")
     assert reply.kind is ReplyKind.FATAL and reply.reason == f"HTTP_{status}"
+
+
+SHORT_CODE = re.compile(r"^[A-Z_]{1,40}$")
+
+
+@pytest.mark.parametrize(
+    "handler, reason, status", list(BAD_200_BODIES.values()), ids=list(BAD_200_BODIES)
+)
+def test_undecodable_or_deeply_nested_200_body_is_invalid_without_raising(handler, reason, status):
+    reply = provider_with(handler).transmit("{}")  # must not raise
+    assert reply.kind is ReplyKind.INVALID
+    assert reply.http_status == status and reply.text is None
+    assert reply.reason == reason and SHORT_CODE.match(reply.reason)
+
+
+class _FailingBody(httpx.SyncByteStream):
+    def __init__(self, exc: Exception) -> None:
+        self.exc = exc
+
+    def __iter__(self):
+        yield b'{"outputs": ['
+        raise self.exc
+
+
+def test_timeout_while_reading_the_body_is_a_timeout_with_status():
+    request = httpx.Request("POST", SYNTH_URL)
+    body = _FailingBody(httpx.ReadTimeout("slow " + SYNTH_KEY, request=request))
+    reply = provider_with(lambda r: httpx.Response(200, stream=body)).transmit("{}")
+    assert reply.kind is ReplyKind.TIMEOUT and reply.http_status == 200
+    assert reply.reason == "TIMEOUT"
+
+
+def test_connection_drop_while_reading_the_body_is_transient():
+    request = httpx.Request("POST", SYNTH_URL)
+    body = _FailingBody(httpx.RemoteProtocolError("dropped", request=request))
+    reply = provider_with(lambda r: httpx.Response(200, stream=body)).transmit("{}")
+    assert reply.kind is ReplyKind.TRANSIENT and reply.reason == "CONNECTION_ERROR"
+
+
+def test_other_request_errors_are_fatal_without_raising():
+    def handler(request):
+        raise httpx.TooManyRedirects("loop " + SYNTH_KEY, request=request)
+
+    reply = provider_with(handler).transmit("{}")
+    assert reply.kind is ReplyKind.FATAL and reply.reason == "REQUEST_ERROR"
+    assert reply.http_status is None
 
 
 def test_redirect_is_not_followed_and_key_goes_nowhere_else():

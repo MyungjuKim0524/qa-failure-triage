@@ -6,7 +6,7 @@ import threading
 import time
 
 import pytest
-from conftest import FakeTime
+from llm_fixtures import FakeTime
 
 from qa_agent.llm import CallLimiter, backoff_delay
 

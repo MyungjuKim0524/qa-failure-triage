@@ -7,7 +7,7 @@ import json
 
 import httpx
 import pytest
-from conftest import SYNTH_KEY, SYNTH_URL, VALID_OUTPUT, read_jsonl
+from llm_fixtures import BAD_200_BODIES, SYNTH_KEY, SYNTH_URL, VALID_OUTPUT, read_jsonl
 
 from qa_agent.domain.models import AnalysisOutcome, Category, EvidencePack
 from qa_agent.guardrails.input_gate import AUDIT_FIELDS
@@ -152,6 +152,40 @@ def test_notice_over_http_200_end_to_end(make_analyzer, pack01):
     assert result.outcome is AnalysisOutcome.PROVIDER_INVALID
     assert [r.reason for r in result.attempts] == ["BODY_NOT_JSON"] * 2
     assert result.category is Category.TO_INVESTIGATE
+
+
+def test_deeply_nested_answer_text_is_none_not_an_exception():
+    deep = "[" * 100_000
+    assert parse_triage_output(deep) is None
+    assert parse_triage_output(f"```json\n{deep}\n```") is None
+    validation = schema_validator(deep, None)  # type: ignore[arg-type]
+    assert validation.outcome is AnalysisOutcome.PROVIDER_INVALID
+    assert validation.reason == "NOT_TRIAGE_JSON"
+
+
+def test_deeply_nested_answer_is_provider_invalid_not_validator_error(make_analyzer, pack01):
+    provider = FakeProvider([ok("[" * 100_000)] * 2)
+    result = make_analyzer(provider).analyze(pack01)
+    assert result.outcome is AnalysisOutcome.PROVIDER_INVALID
+    assert [r.reason for r in result.attempts] == ["NOT_TRIAGE_JSON"] * 2
+
+
+@pytest.mark.parametrize(
+    "handler, reason, status", list(BAD_200_BODIES.values()), ids=list(BAD_200_BODIES)
+)
+def test_bad_200_bodies_are_provider_invalid_end_to_end(
+    make_analyzer, pack01, handler, reason, status
+):
+    provider = BeMyAgentProvider(
+        url=SYNTH_URL,
+        api_key=SYNTH_KEY,
+        release_version="v0.1",
+        transport=httpx.MockTransport(handler),
+    )
+    result = make_analyzer(provider).analyze(pack01)
+    assert result.outcome is AnalysisOutcome.PROVIDER_INVALID
+    assert [r.reason for r in result.attempts] == [reason] * 2
+    assert [r.http_status for r in result.attempts] == [status, status]
 
 
 def test_answer_wrapped_in_one_code_fence_is_parsed():

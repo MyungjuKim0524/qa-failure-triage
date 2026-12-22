@@ -142,30 +142,45 @@ class BeMyAgentProvider:
 
     def transmit(self, payload: str) -> ProviderReply:
         request_body = {"input_value": payload, "input_type": "chat", "output_type": "chat"}
+        request = self._client.build_request(
+            "POST",
+            self._url,
+            json=request_body,
+            headers={"x-api-key": self._api_key, "accept": "application/json"},
+        )
         start = self._perf_counter()
+        # Exception texts are never used: they may quote the URL or response content.
         try:
-            response = self._client.post(
-                self._url,
-                json=request_body,
-                headers={"x-api-key": self._api_key, "accept": "application/json"},
-            )
-        except httpx.TimeoutException:
-            return ProviderReply(
-                ReplyKind.TIMEOUT, latency_ms=self._elapsed(start), reason="TIMEOUT"
-            )
-        except httpx.TransportError:
-            return ProviderReply(
-                ReplyKind.TRANSIENT, latency_ms=self._elapsed(start), reason="CONNECTION_ERROR"
-            )
-        latency = self._elapsed(start)
-        return self._classify(response, latency)
+            response = self._client.send(request, stream=True)
+        except httpx.HTTPError as exc:
+            return self._request_failure(exc, None, start)
+        try:
+            return self._classify(response, start)
+        except httpx.HTTPError as exc:  # while reading the body
+            return self._request_failure(exc, response.status_code, start)
+        finally:
+            response.close()
 
     def _elapsed(self, start: float) -> int:
         return max(0, round((self._perf_counter() - start) * 1000))
 
-    @staticmethod
-    def _classify(response: httpx.Response, latency: int) -> ProviderReply:
+    def _request_failure(
+        self, exc: httpx.HTTPError, status: int | None, start: float
+    ) -> ProviderReply:
+        latency = self._elapsed(start)
+        if isinstance(exc, httpx.TimeoutException):
+            return ProviderReply(ReplyKind.TIMEOUT, status, latency, reason="TIMEOUT")
+        if isinstance(exc, httpx.DecodingError):  # e.g. a body that is not valid gzip
+            return ProviderReply(ReplyKind.INVALID, status, latency, reason="BODY_UNDECODABLE")
+        if isinstance(exc, httpx.TransportError):
+            return ProviderReply(ReplyKind.TRANSIENT, status, latency, reason="CONNECTION_ERROR")
+        return ProviderReply(ReplyKind.FATAL, status, latency, reason="REQUEST_ERROR")
+
+    def _classify(self, response: httpx.Response, start: float) -> ProviderReply:
         status = response.status_code
+        if 200 <= status < 300:
+            response.read()  # decoding errors surface here, with the status known
+        latency = self._elapsed(start)
         if status == 429 or status == 408 or status >= 500:
             return ProviderReply(
                 ReplyKind.TRANSIENT,
@@ -183,7 +198,7 @@ class BeMyAgentProvider:
             return ProviderReply(ReplyKind.INVALID, status, latency, reason="BODY_TOO_LARGE")
         try:
             body = json.loads(content)
-        except ValueError:
+        except (ValueError, RecursionError):  # RecursionError: deeply nested body
             return ProviderReply(ReplyKind.INVALID, status, latency, reason="BODY_NOT_JSON")
         text = _answer_text(body)
         if text is None:

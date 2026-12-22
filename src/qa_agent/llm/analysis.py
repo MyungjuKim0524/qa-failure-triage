@@ -90,7 +90,7 @@ def parse_triage_output(text: str) -> TriageOutput | None:
     body = m.group(1) if m else text
     try:
         data = json.loads(body)
-    except ValueError:
+    except (ValueError, RecursionError):  # RecursionError: deeply nested text
         return None
     if not isinstance(data, dict):
         return None
