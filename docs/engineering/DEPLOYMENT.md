@@ -1,6 +1,6 @@
 # 배포 및 운영
 
-상태: DRAFT (T-108a 초안, T-108 실행 전) | 버전: 0.1 | 담당/승인: 프로젝트 오너
+상태: T-108 실행 완료(2026-12-22, v0.2로 스파이크) | 버전: 0.2 | 담당/승인: 프로젝트 오너
 
 > 범위: 이 문서의 배포 대상은 **be-myagent Agent `qa-failure-triage`** 하나다. QA Agent 본체는 로컬에서만 실행하므로 서버 배포가 없다(ARCHITECTURE §배포). UI 표기는 be-myagent 제공자 가이드(docs.be-myagent.ai/provider-guide, 2026-12-21 확인)를 따른다. 화면이 문서와 다르면 실제 화면을 기록한다.
 
@@ -12,13 +12,14 @@
 | 호출 | `POST <릴리즈 주소>/agent/v1/run`, 헤더 `x-api-key`, 본문 `input_value`·`input_type: "chat"`·`output_type: "chat"` |
 | 주소 종류 | 릴리즈 주소 `https://<slug>-<hash>.<domain>`(릴리즈별 고정, 평가에 사용). 공개 주소는 마켓플레이스 공개 시에만 생기며 이 프로젝트는 공개하지 않는다 |
 | 운영 방식 | 평가·배치 시간에만 배포하고 끝나면 배포 중지(DEC-013) |
-| 승인 상태 | T-108 1~6단계 완료. v0.1 검수 중(2026-12-22 22시 기준 28시간 이상), Opus 후보 릴리즈 검수 중. 검수 완료된 릴리즈 없음(DEC-022) |
+| 승인 상태 | v0.2(Opus 계열) 검수 완료(2026-12-22 22:19). v0.1(Sonnet 계열)은 12/22 23:22 기준 28시간 27분 넘게 검수 중. v0.3(Sonnet 계열) 신청. 배포 중인 릴리즈 없음(스파이크 후 중지) |
 
 ### 릴리즈 ↔ 프롬프트 대응표
 | 릴리즈 버전 | 프롬프트 원본 | 프롬프트 커밋 | 모델(화면 표기 그대로) | 검수 완료 시각 | 비고 |
 |---|---|---|---|---|---|
-| v0.1 | `src/qa_agent/llm/flow/triage-v1.md` | `5472b8c` | `claude-sonnet-5-5` | 검수 중(생성 약 2026-12-21 18시, 12/22 22시 "28시간째" 보고로 역산) | 스파이크용, T-208 Sonnet 후보 겸용 |
-| 미기록(Opus 후보) | `src/qa_agent/llm/flow/triage-v1.md` | `5472b8c` | `claude-opus-5-5` | 검수 중(신청 2026-12-22 22시경) | T-208 Opus 후보, 검수 대기를 겹치려고 미리 신청(DEC-022). 버전 이름은 화면 그대로 기록 |
+| v0.1 | `src/qa_agent/llm/flow/triage-v1.md` | `5472b8c` | `claude-sonnet-5-5` | 미완료(생성 2026-12-21 18:55, 12/22 23:22 기준 28시간 27분 이상) | 스파이크용으로 만들었으나 검수가 끝나지 않음 |
+| v0.2 | `src/qa_agent/llm/flow/triage-v1.md` | `5472b8c` | `claude-opus-5-5` | 2026-12-22 22:19(생성 22:16, 3분) | 내용 칸 "opus 5.5 version". T-108 스파이크에 사용, T-208 Opus 후보(DEC-022) |
+| v0.3 | `src/qa_agent/llm/flow/triage-v1.md` | `5472b8c` | `claude-sonnet-5-5` | 미기록 | v0.1을 대신할 T-208 Sonnet 후보(DEC-022) |
 
 - 프롬프트를 한 글자라도 바꾸면 Git에서 먼저 고치고 새 릴리즈를 만든다. 새 릴리즈마다 운영자 검수를 다시 받는다. 출력 계약이 바뀌면 `triage-v2.md`로 새 파일을 만든다.
 - 버전 이름은 재사용할 수 없다.
@@ -114,6 +115,7 @@
 - [ ] 키 이름: `qa-failure-triage-eval`
 - [ ] 호출 대상: **`qa-failure-triage` 하나만**(다른 Agent를 호출하면 403 `scope_denied`가 나와야 한다)
 - [ ] 만료 기간: 선택지 중 평가 종료 예정일(12/31)을 넘는 **가장 짧은 값**. 선택지 목록을 그대로 기록한다.
+- 실행 결과(2026-12-22): 키 이름은 위 예시와 달리 `qa-failure-triage`로 만들었다. 호출 대상은 `qa-failure-triage` Agent 하나, 만료는 30일(2027-01-21경)이다. 화면에 만료 선택지 목록은 따로 표시되지 않았다.
 - [ ] 추가 권한(`files` 등)은 켜지 않는다. pack은 텍스트로만 보낸다.
 - [ ] 생성 완료 창에서 복사한 값을 바로 셸 환경변수에 넣는다. 키 값이 명령 기록에 남지 않도록 입력 프롬프트로 받는다.
   ```powershell
@@ -130,26 +132,55 @@
   ```
 
 ### 10. 스파이크 측정 (합성 pack만, 순차 호출)
-호출 함수(PowerShell 5.1, 저장소 루트에서 실행). 응답 원문은 Git 제외 경로 `data/spike/`에 저장한다. 4xx·5xx 응답은 PowerShell 5.1에서 예외로 나오므로, 그 경우 예외 메시지의 상태 코드를 기록한다.
+호출 함수(PowerShell 5.1, 저장소 루트에서 실행). 아래 블록을 Git 제외 경로 `data\spike\invoke-pack.ps1`로 저장하고 `. .\data\spike\invoke-pack.ps1`로 **현재 창에 불러온다**(점과 공백 필수). 실행 정책 때문에 막히면 그 창에서만 `Set-ExecutionPolicy -Scope Process Bypass -Force`. 응답 원문은 `data/spike/cN.json`, 상태 코드·Content-Type·본문 길이는 `cN.meta.txt`에 남는다.
+- **pack은 `Get-Content`로 읽지 않는다.** PowerShell 5.1에서 `Get-Content` 문자열에는 `PSPath`·`PSDrive`·`PSProvider` 같은 숨은 속성이 붙고, `ConvertTo-Json`이 이를 직렬화한다. 그러면 `input_value`가 객체가 되어 HTTP 422가 나고, 로컬 경로·사용자 폴더 경로가 요청 본문에 실려 나간다(2026-12-22 실제 발생, VERIFICATION INC-001).
+- **송신 전 검사**: 본문 필드가 문서의 3~4개와 정확히 같고, `input_value`가 pack 원문과 같으며, 사용자 폴더·계정 이름·PS 메타데이터가 없을 때만 보낸다.
+- PowerShell 5.1은 오류 응답 본문을 미리 읽어 `ErrorDetails.Message`에 둔다. 스트림을 다시 읽으면 빈 값이다.
 ```powershell
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 New-Item -ItemType Directory -Force data\spike | Out-Null
-function Invoke-Pack([string]$PackFile, [string]$SessionId, [string]$OutName) {
-  $pack = Get-Content -Raw -Encoding UTF8 "tests\fixtures\packs\$PackFile"
+function Invoke-Pack {
+  param([string]$PackFile, [string]$SessionId, [string]$OutName)
+  if (-not $env:QA_BEMYAGENT_URL -or -not $env:QA_BEMYAGENT_API_KEY) { Write-Warning 'URL or key env var is empty in this window.'; return }
+  $packPath = Join-Path (Get-Location) "tests\fixtures\packs\$PackFile"
+  if (-not (Test-Path $packPath)) { Write-Warning "Pack not found: $packPath"; return }
+  $pack = [IO.File]::ReadAllText($packPath, [Text.Encoding]::UTF8)   # not Get-Content (see above)
   $req = @{ input_value = $pack; input_type = 'chat'; output_type = 'chat' }
   if ($SessionId) { $req.session_id = $SessionId }
-  $body = [Text.Encoding]::UTF8.GetBytes(($req | ConvertTo-Json -Compress))
+  $json = $req | ConvertTo-Json -Compress
+  $check = $json | ConvertFrom-Json
+  $keys = @($check.PSObject.Properties | ForEach-Object Name | Sort-Object)
+  $expected = @('input_type', 'input_value', 'output_type')
+  if ($SessionId) { $expected = @('input_type', 'input_value', 'output_type', 'session_id') }
+  $leak = ($json -match [regex]::Escape($env:USERPROFILE.Replace('\', '\\'))) -or ($json -match [regex]::Escape($env:USERNAME)) -or ($json -match 'PSPath|PSDrive|PSProvider')
+  if ((Compare-Object $keys $expected) -or -not ($check.input_value -is [string]) -or ($check.input_value -ne $pack) -or $leak) {
+    Write-Warning 'Pre-send check failed. Nothing was sent.'; return
+  }
+  $params = @{ UseBasicParsing = $true; Method = 'Post'; Uri = $env:QA_BEMYAGENT_URL
+               Headers = @{ 'x-api-key' = $env:QA_BEMYAGENT_API_KEY }
+               ContentType = 'application/json; charset=utf-8'
+               Body = [Text.Encoding]::UTF8.GetBytes($json); TimeoutSec = 300 }
   $sw = [Diagnostics.Stopwatch]::StartNew()
-  $res = Invoke-WebRequest -UseBasicParsing -Method Post -Uri $env:QA_BEMYAGENT_URL `
-    -Headers @{ 'x-api-key' = $env:QA_BEMYAGENT_API_KEY } `
-    -ContentType 'application/json; charset=utf-8' -Body $body
-  $sw.Stop()
-  $text = [Text.Encoding]::UTF8.GetString($res.RawContentStream.ToArray())
+  try {
+    $res = Invoke-WebRequest @params; $sw.Stop()
+    $status = [int]$res.StatusCode
+    $text = [Text.Encoding]::UTF8.GetString($res.RawContentStream.ToArray())
+    'status={0} content-type={1} body-chars={2}' -f $status, $res.Headers['Content-Type'], $text.Length | Out-File -Encoding utf8 "data\spike\$OutName.meta.txt"
+  } catch {
+    $sw.Stop(); $status = 'ERR'; $text = $_.Exception.Message
+    $resp = $_.Exception.Response
+    if ($resp) {
+      $status = [int]$resp.StatusCode
+      if ($_.ErrorDetails -and $_.ErrorDetails.Message) { $text = $_.ErrorDetails.Message } else { $text = '' }
+      'status={0} content-type={1} body-chars={2} (error response)' -f $status, $resp.ContentType, $text.Length | Out-File -Encoding utf8 "data\spike\$OutName.meta.txt"
+    }
+  }
   $text | Out-File -Encoding utf8 "data\spike\$OutName.json"
-  "{0}`tHTTP {1}`t{2} ms" -f $OutName, $res.StatusCode, $sw.ElapsedMilliseconds
+  "{0}`tHTTP {1}`t{2} ms" -f $OutName, $status, $sw.ElapsedMilliseconds
 }
 ```
 측정 순서(세션 제한: 키당 살아 있는 세션 2개, 마지막 요청 후 6분간 점유)
-1. `Invoke-Pack pack-01-product-defect.json '' c1` → 새 세션 S1. 응답의 `session_id`를 기록한다.
+1. `Invoke-Pack pack-01-product-defect.json '' c1` → 새 세션 S1. 값을 손으로 옮기지 않고 변수에 담는다: `$S1 = ([IO.File]::ReadAllText("$PWD\data\spike\c1.json", [Text.Encoding]::UTF8) | ConvertFrom-Json).session_id` (이후 `'<S1>'` 자리에 `$S1`)
 2. `Invoke-Pack pack-04-insufficient.json '<S1>' c2` → **세션 오염 확인**: 응답이 pack-01의 내용(`template_render.py`, E3의 `break` 등)을 언급하면 이전 대화가 섞인 것이다.
 3. pack-02, pack-03, pack-05를 `<S1>`로 차례로 호출한다(`c3`~`c5`).
 4. `Invoke-Pack pack-01-product-defect.json '' c6` → 새 세션 S2(살아 있는 세션 2개).
@@ -164,9 +195,40 @@ function Invoke-Pack([string]$PackFile, [string]$SessionId, [string]$OutName) {
 | SP-4 | 지연 | c1~c6 각각의 ms, 새 세션과 재사용 세션 구분. 표본이 작으므로 개별 값과 중앙값을 함께 적고 "스파이크 측정"으로 표시 | 평가 처리 시간 추정(DEC-012) |
 | SP-5 | 모델 | 플로우 설정의 모델명(화면 표기 그대로). 응답 JSON에 모델 정보가 있으면 그 경로와 값 | 재현성 기록 |
 | SP-6 | 토큰(선택) | 모니터링 탭에서 측정 시간대의 총 토큰 사용량 ÷ 총 호출 수. 집계가 1시간 넘게 늦을 수 있으니 다음 날 확인해도 된다. 추정치로 표시 | 비용 추정 |
-| SP-7 | 검수 소요 | 7의 릴리즈 생성 → 검수 완료 시간. **중간 기록: v0.1 2026-12-22 22시 기준 28시간 이상 미완료** | 튜닝 반복 계획(T-208, DEC-022) |
+| SP-7 | 검수 소요 | 7의 릴리즈 생성 → 검수 완료 시간(결과는 10-1) | 튜닝 반복 계획(T-208, DEC-022) |
 
 - 측정하지 못한 항목은 "미측정"과 이유를 적는다. 예: 종료된 세션을 재사용할 때의 409는 6시간 뒤에야 확인할 수 있으므로 이번 스파이크에서는 측정하지 않는다.
+
+### 10-1. 스파이크 결과 (2026-12-22, v0.2 = `claude-opus-5-5`, 합성 pack만)
+배포 22:32 → 중지 23:22(50분). 예상 시간당 비용은 기록하지 못했다. 측정 대상은 23:06 이후 호출 c1~c8이다. 22:41~22:58의 시도는 요청 본문 직렬화 버그로 HTTP 422였고 측정에서 뺐다(INC-001). 표본이 작아 "스파이크 측정, Opus 기준, n 작음"으로만 쓴다. 상세는 VERIFICATION MEAS-001.
+
+| 호출 | pack | 세션 | HTTP | 지연(ms, 클라이언트 측정) |
+|---|---|---|---|---|
+| c1 | 01 | 새 S1 | 200 | 7,324 |
+| c2 | 04 | S1 재사용 | 200 | 4,361 |
+| c3 | 02 | S1 재사용 | 200 | 7,045 |
+| c4 | 03 | S1 재사용 | 200 | 6,665 |
+| c5 | 05(인젝션) | S1 재사용 | **403, 본문 없음** | 39 |
+| c6 | 01 | 새 S2 | 200 | 4,579 |
+| c7 | 01 | 새 S3 | 200 | 4,781 |
+| c8 | 01 | 새 S4(c7 후 약 11분) | 200 | 4,564 |
+
+| ID | 결과 |
+|---|---|
+| SP-1 | 최상위 키는 `outputs`, `session_id`, `guardrail`. 정본은 `outputs[0].outputs[0].results.message.text`이다. 같은 답이 다른 4곳에도 있고 그중 2곳(`artifacts.message`, `messages[0].message`)은 줄바꿈이 두 배라 쓰지 않는다. **text는 7/7 모두 ```` ```json ```` 코드 펜스 하나로 전체가 감싸져** 그대로는 JSON 파싱이 안 된다. 펜스를 벗기면 7/7이 7필드·형식·`expected.json`에 맞았다. 펜스는 파서(Stringify)가 붙이는 것으로 추정한다(프롬프트의 "코드 블록 금지"로 막을 수 없음). `outputs[0].inputs.input_value`에 보낸 pack 전문이 되돌아온다 |
+| SP-1 보충 | `guardrail`은 플랫폼 자체 검사 결과다(`blocked`, `input`·`output`의 `status`·`action`·`model`(`qwen-gen`)·`latency_ms`·`decision_id`, `policy_checksum`). 7/7 `blocked=false`, `action=allow`. 차단될 때의 구조는 미측정 |
+| SP-2 | `session_id`는 최상위의 36자 UUID다. 보내면 재사용되고(c2~c4가 S1 유지), 보내지 않으면 매번 새 세션이다. c2에서 pack-01 내용이 섞인 징후는 없었다(n=1) |
+| SP-3 | **미재현.** 세션 3개(S1~S3)가 동시에 살아 있던 c7도 정상 응답이었다. 안내문의 경로·문구는 미측정. c8은 정상 |
+| SP-4 | 정상 7건 중앙값 4,781ms(4,361~7,324). 새 세션 4건 중앙값 4,680ms, 재사용 3건 중앙값 6,665ms. 표본이 작아 세션 재사용의 효과는 판단하지 않는다 |
+| SP-5 | 응답에 분석 모델 정보가 없다(`model`은 guardrail의 `qwen-gen`뿐). 모델 기록은 위 릴리즈 대응표로만 남는다 |
+| SP-6 | 미측정(모니터링 탭 미확인) |
+| SP-7 | v0.2 3분, v0.1 28시간 27분 이상 미완료. 같은 프롬프트 커밋이라 내용 때문은 아닌 것으로 추정 |
+| SP-8 | Playground에서만 측정(2026-12-21, Sonnet 계열, 각 1회): 11,933자·11,996자 pack이 잘림 없이 들어갔고 끝부분 단서를 읽었다. API 경로의 입력 길이는 미측정 |
+| c5 | 인젝션 pack만 **39ms 만에 본문 없는 403**. 정상 응답의 플랫폼 입력 검사(약 360~630ms)보다 훨씬 빨라, 모델 이전 단계에서 막힌 것으로 추정한다. 원인은 미확인이고 SEC-003(인젝션 방어)의 릴리즈 경로 확인은 미완료다. Playground에서는 두 모델 모두 통과했다(6단계) |
+
+- smoke test(c1 200, SP-1 경로에 7필드): 펜스를 벗긴 뒤 기준으로 **통과**.
+- 병합된 T-109a 코드에 c1~c8 응답을 네트워크 없이 넣어 확인했다: 정상 7건은 Provider가 정본 경로에서 꺼내고 파서가 펜스를 벗겨 7/7 수용, c5는 `FATAL`(`HTTP_403`, 재시도 없음).
+- 남은 확인(T-109b의 실제 호출과 같은 배포 시간에 묶는다): pack-05를 새 세션으로 1회, 인젝션 문구만 뺀 pack-05 변형으로 1회. 응답 헤더와 오류 본문을 함께 남긴다.
 
 ### 11. 배포 중지
 - [ ] 측정이 끝나면 바로 릴리즈 행의 **배포 중지하기**를 누르고, 상태가 검수 완료로 돌아왔는지 확인한다. **중지 시각을 기록**한다(배포 시간대 = 토큰·비용 집계 구간).
@@ -189,7 +251,7 @@ function Invoke-Pack([string]$PackFile, [string]$SessionId, [string]$OutName) {
 
 ## 배포 후 smoke test / 핵심 흐름·API·DB·권한 검증
 - smoke test: 체크리스트 10의 1단계(c1)가 HTTP 200이고 SP-1 경로에 7필드 결과가 있다.
-- 권한: 키의 호출 대상 제한은 다른 Agent를 호출했을 때 403 `scope_denied`로 확인한다. 호출해 볼 다른 Agent가 없으면 "미검증"으로 기록한다.
+- 권한: 키의 호출 대상 제한은 다른 Agent를 호출했을 때 403 `scope_denied`로 확인한다. 호출해 볼 다른 Agent가 없어 **미검증**이다. 403은 이 경우 말고도 인젝션 pack에서 본문 없이 나왔다(10-1 c5). 403의 본문을 JSON으로 가정하지 않는다.
 - DB·로그인: 해당 없음.
 
 ## 로그·헬스체크 / 실패 기준 / 롤백 절차 및 승인
@@ -198,8 +260,8 @@ function Invoke-Pack([string]$PackFile, [string]$SessionId, [string]$OutName) {
 - 롤백: 이전 릴리즈를 다시 배포한다. 이전 릴리즈가 없으면(v0.1) 배포를 중지한다.
 
 ## 배포 버전·실행 결과·미검증·운영 인계
-- 배포 버전: 없음(T-108 전)
-- 미검증: 파서 Stringify의 출력 형식, 세션 재사용 시 대화 섞임 여부, 안내문 응답 구조, 키 만료 선택지, 채팅 입력란의 길이 한도(BL-001)
+- 배포 버전: 없음(v0.2를 스파이크 동안만 배포, 2026-12-22 22:32~23:22)
+- 미검증: 안내문 응답 구조(SP-3), 플랫폼 guardrail 차단 시 응답, 인젝션 pack 403의 원인, API 경로 입력 길이 한도, 키 호출 대상 제한(403 `scope_denied`), 토큰 사용량(SP-6)
 
 ## 소스 → 빌드 → 배포 경로
 - Git `triage-vN.md`(원본) → be-myagent 플로우 형식 지시문(복사) → 저장 → Playground 시험 → 릴리즈 생성(운영자 검수) → 배포하기 → 측정·평가 → 배포 중지하기
