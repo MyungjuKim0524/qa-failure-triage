@@ -19,7 +19,7 @@
 |---|---|---|---|---|---|
 | v0.1 | `src/qa_agent/llm/flow/triage-v1.md` | `5472b8c` | `claude-sonnet-5-5` | 미완료(생성 2026-12-21 18:55, 12/22 23:22 기준 28시간 27분 이상) | 스파이크용으로 만들었으나 검수가 끝나지 않음 |
 | v0.2 | `src/qa_agent/llm/flow/triage-v1.md` | `5472b8c` | `claude-opus-5-5` | 2026-12-22 22:19(생성 22:16, 3분) | 내용 칸 "opus 5.5 version". T-108 스파이크에 사용, T-208 Opus 후보(DEC-022) |
-| v0.3 | `src/qa_agent/llm/flow/triage-v1.md` | `5472b8c` | `claude-sonnet-5-5` | 미기록 | v0.1을 대신할 T-208 Sonnet 후보(DEC-022) |
+| v0.3 | `src/qa_agent/llm/flow/triage-v1.md` | `5472b8c` | `claude-sonnet-5-5` | 미완료(12/23 확인, 12/22 신청) | 내용 칸 "sonnet 5.5 version". v0.1을 대신할 T-208 Sonnet 후보. 통과하지 못하면 DEC-025 |
 
 - 프롬프트를 한 글자라도 바꾸면 Git에서 먼저 고치고 새 릴리즈를 만든다. 새 릴리즈마다 운영자 검수를 다시 받는다. 출력 계약이 바뀌면 `triage-v2.md`로 새 파일을 만든다.
 - 버전 이름은 재사용할 수 없다.
