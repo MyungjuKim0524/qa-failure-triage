@@ -1,0 +1,58 @@
+{
+  "checks": [
+    {
+      "check_id": "pytest-unit",
+      "counts": {
+        "errors": 0,
+        "failed": 0,
+        "passed": 227,
+        "skipped": 1,
+        "total": 228
+      },
+      "reason": null,
+      "required": true,
+      "status": "PASS"
+    },
+    {
+      "check_id": "pytest-postgres",
+      "counts": {
+        "errors": 0,
+        "failed": 0,
+        "passed": 141,
+        "skipped": 0,
+        "total": 141
+      },
+      "reason": null,
+      "required": true,
+      "status": "PASS"
+    },
+    {
+      "check_id": "vitest",
+      "counts": {
+        "errors": 0,
+        "failed": 0,
+        "passed": 123,
+        "skipped": 0,
+        "total": 123
+      },
+      "reason": null,
+      "required": true,
+      "status": "PASS"
+    },
+    {
+      "check_id": "playwright",
+      "counts": {
+        "errors": 0,
+        "failed": 0,
+        "passed": 5,
+        "skipped": 0,
+        "total": 5
+      },
+      "reason": null,
+      "required": true,
+      "status": "PASS"
+    }
+  ],
+  "reasons": [],
+  "verdict": "PASS"
+}
