@@ -7,12 +7,21 @@ regardless of collection order; ``conftest`` would clash with other test directo
 
 from __future__ import annotations
 
+import importlib.util
 import json
 from pathlib import Path
+from types import ModuleType
 
 import httpx
 
-from qa_agent.domain.models import EvidencePack
+from qa_agent.domain.models import (
+    CheckResult,
+    CheckStatus,
+    Counts,
+    EvidencePack,
+    RunVerdict,
+    Verdict,
+)
 
 ROOT = Path(__file__).resolve().parents[3]
 PACK_DIR = ROOT / "tests" / "fixtures" / "packs"
@@ -32,6 +41,22 @@ VALID_OUTPUT = {
     "next_check": "Remove the break in E3 and rerun the template test.",
     "insufficient_evidence": False,
 }
+
+
+def _load_by_path(name: str, path: Path) -> ModuleType:
+    """Import a helper module by file path (independent of pytest's sys.path order)."""
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# Synthetic output-guardrail cases shared with tests/unit/guardrails.
+OUTPUT_CASES = _load_by_path(
+    "llm_output_guardrail_cases",
+    ROOT / "tests" / "unit" / "guardrails" / "output_guardrail_cases.py",
+)
 
 
 class FakeTime:
@@ -92,3 +117,57 @@ BAD_200_BODIES = {
     "broken-gzip-streamed": (_broken_gzip_streamed, "BODY_UNDECODABLE", 200),
     "deeply-nested-json": (_deeply_nested, "BODY_NOT_JSON", 200),
 }
+
+
+# Run state fixed before the LLM step (AC-024 tests). Synthetic.
+CHECKS = (
+    CheckResult(
+        check_id="backend-unit",
+        required=True,
+        status=CheckStatus.FAIL,
+        counts=Counts(total=3, passed=2, failed=1, errors=0, skipped=0),
+    ),
+    CheckResult(
+        check_id="frontend-vitest",
+        required=True,
+        status=CheckStatus.PASS,
+        counts=Counts(total=5, passed=5, failed=0, errors=0, skipped=0),
+    ),
+    CheckResult(check_id="e2e", required=True, status=CheckStatus.NOT_RUN, reason="job_missing"),
+    CheckResult(check_id="lint", required=False, status=CheckStatus.NA, reason="not_configured"),
+)
+VERDICT = RunVerdict(
+    verdict=Verdict.FAIL,
+    reasons=["backend-unit: FAIL", "e2e: NOT_RUN"],
+    policy_version="policy-synthetic-1",
+    rule_version="rules-synthetic-1",
+)
+
+
+def reference_judge(checks: tuple[CheckResult, ...]) -> Verdict:
+    """Test-local reference: FAIL > BLOCKED > PASS (no flaky data here)."""
+    if any(c.status is CheckStatus.FAIL for c in checks):
+        return Verdict.FAIL
+    if any(c.required and c.status is CheckStatus.NOT_RUN for c in checks):
+        return Verdict.BLOCKED
+    return Verdict.PASS
+
+
+def snapshot() -> str:
+    return json.dumps(
+        {
+            "checks": [c.model_dump(mode="json") for c in CHECKS],
+            "verdict": VERDICT.model_dump(mode="json"),
+        },
+        sort_keys=True,
+    )
+
+
+BEFORE = snapshot()
+
+
+def run_state_ids() -> tuple:
+    return (id(CHECKS), tuple(id(c) for c in CHECKS), id(VERDICT), id(VERDICT.reasons))
+
+
+BEFORE_IDS = run_state_ids()
