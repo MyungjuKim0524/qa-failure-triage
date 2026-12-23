@@ -25,10 +25,15 @@ Rules
   errored in an artifact of an earlier attempt (``<artifact>-<k>``, ``k`` below the used one) is
   a flaky candidate (``check:<id>:flaky_candidate:<test_key>``). It changes neither the check
   status nor a FAIL or BLOCKED verdict; it only turns an otherwise PASS run into UNSTABLE
-  (PRD: a retry that passes is not PASS). An earlier artifact that is expired, missing or
-  unreadable cannot be compared; that is kept as ``check:<id>:attempt_history_unavailable:<k>``
-  so the gap stays visible. The history comes from the artifacts already listed in
-  ``RunEvidence``; no LLM result is read.
+  (PRD: a retry that passes is not PASS). Two more findings keep a retry from looking green
+  while its cause is unknown (DEC-004); they also turn an otherwise PASS run into UNSTABLE but
+  make no flaky candidate:
+  - ``check:<id>:attempt_history_unavailable:<j>`` for every attempt ``j`` below the used one
+    whose artifact is not listed, expired, without the file or unreadable;
+  - ``check:<id>:earlier_attempt_failure:<test_key>`` for a case that failed or errored in an
+    earlier attempt and is skipped or absent in the used artifact.
+  The history comes from the artifacts already listed in ``RunEvidence``; no LLM result is
+  read. Only canonical numbers (``-1``, ``-2``; no leading zero) name an attempt.
 """
 
 from __future__ import annotations
@@ -77,8 +82,13 @@ ARTIFACT_ABSENCE_CAUSE_UNKNOWN = "artifact_absence_cause_unknown"
 EVIDENCE_FROM_ATTEMPT = "evidence_from_attempt"
 # A case passed in the used artifact but failed in an artifact of an earlier attempt (AC-013).
 FLAKY_CANDIDATE = "flaky_candidate"
-# An earlier attempt's artifact could not be compared (expired, missing file, unreadable).
+# An earlier attempt's artifact could not be compared (expired, not listed, missing file,
+# unreadable). A retry that passes with an unknown cause is not PASS (DEC-004), so the run is
+# UNSTABLE.
 ATTEMPT_HISTORY_UNAVAILABLE = "attempt_history_unavailable"
+# A case failed or errored in an earlier attempt and is skipped or absent in the used one. It is
+# not a flaky candidate (it did not pass), but the retry is green with the cause unknown.
+EARLIER_ATTEMPT_FAILURE = "earlier_attempt_failure"
 
 _NA_ELIGIBLE = frozenset({JOB_MISSING, JOB_CANCELLED, JOB_SKIPPED})
 _ARTIFACT_SUFFIX = re.compile(r"-(\d+)$")
@@ -163,6 +173,7 @@ class _Outcome:
     notes: list[str] = field(default_factory=list)  # run reasons that do not change the status
     flaky: list[FlakyCandidate] = field(default_factory=list)
     failed_cases: list[FailedCase] = field(default_factory=list)
+    unstable: bool = False  # a green retry whose history is incomplete or not explained (DEC-004)
 
 
 def _result(
@@ -194,21 +205,35 @@ def _job_code(job: JobFact | None) -> str | None:
     return None
 
 
+def _numbered_artifacts(check: CheckPolicy, evidence: RunEvidence) -> dict[int, str]:
+    """Attempt number -> the real artifact name, for ``<artifact>-<n>`` with a canonical ``n``.
+
+    Canonical means ``str(int(n)) == n`` and ``n > 0``: ``-01`` or ``-0`` name no attempt, so a
+    differently written name can never stand in for (or hide) the real ``-1``.
+    """
+    numbered: dict[int, str] = {}
+    prefix = check.artifact + "-"
+    for name in evidence.artifact_status:
+        if not name.startswith(prefix):
+            continue
+        digits = name[len(prefix) :]
+        if _ARTIFACT_SUFFIX.fullmatch("-" + digits) is None or str(int(digits)) != digits:
+            continue
+        if int(digits) > 0:
+            numbered[int(digits)] = name
+    return numbered
+
+
 def _artifact_for(
     check: CheckPolicy, job: JobFact, evidence: RunEvidence
 ) -> tuple[int, str] | None:
     """(attempt number, name) of the artifact with the highest number not above the job's."""
-    best: tuple[int, str] | None = None
-    for name in evidence.artifact_status:
-        if not name.startswith(check.artifact + "-"):
-            continue
-        m = _ARTIFACT_SUFFIX.search(name)
-        if m is None or name != f"{check.artifact}-{m.group(1)}":
-            continue
-        attempt = int(m.group(1))
-        if attempt <= job.attempt and (best is None or attempt > best[0]):
-            best = (attempt, name)
-    return best
+    numbered = _numbered_artifacts(check, evidence)
+    usable = [n for n in numbered if n <= job.attempt]
+    if not usable:
+        return None
+    best = max(usable)
+    return best, numbered[best]
 
 
 def _executed(counts: Counts) -> int:
@@ -273,18 +298,6 @@ def _worst_by_key(cases: tuple[ParsedCase, ...]) -> dict[str, ParsedCase]:
     return worst
 
 
-def _earlier_artifacts(check: CheckPolicy, evidence: RunEvidence, used_attempt: int) -> list[int]:
-    """Attempt numbers of this check's artifacts that are older than the one used, ascending."""
-    found: set[int] = set()
-    for name in evidence.artifact_status:
-        m = _ARTIFACT_SUFFIX.search(name)
-        if m is None or name != f"{check.artifact}-{m.group(1)}":
-            continue
-        if 0 < int(m.group(1)) < used_attempt:
-            found.add(int(m.group(1)))
-    return sorted(found)
-
-
 def _add_attempt_history(
     check: CheckPolicy,
     evidence: RunEvidence,
@@ -292,28 +305,40 @@ def _add_attempt_history(
     used: JUnitResult,
     outcome: _Outcome,
 ) -> None:
-    """Compare the used artifact with the earlier attempts' artifacts (AC-013)."""
+    """Compare the used artifact with the earlier attempts' artifacts (AC-013, DEC-004)."""
     final = _worst_by_key(used.cases)
+    numbered = _numbered_artifacts(check, evidence)
     history: dict[str, list[AttemptFact]] = {}
     first_failure: dict[str, ParsedCase] = {}
-    for k in _earlier_artifacts(check, evidence, used_attempt):
-        name = f"{check.artifact}-{k}"
+    for k in range(1, used_attempt):
+        name = numbered.get(k)
         data = (
-            evidence.read_file(name, check.file) if evidence.artifact_status[name] == "OK" else None
+            evidence.read_file(name, check.file)
+            if name is not None and evidence.artifact_status[name] == "OK"
+            else None
         )
         earlier = _PARSERS[check.tool](data) if data is not None else None
         if earlier is None or not earlier.ok:
             outcome.notes.append(f"{ATTEMPT_HISTORY_UNAVAILABLE}:{k}")
+            outcome.unstable = True
             continue
         for key, case in _worst_by_key(earlier.cases).items():
             history.setdefault(key, []).append(AttemptFact(n=k, status=case.result.status))
             if case.result.status in (TestStatus.FAILED, TestStatus.ERROR):
                 first_failure.setdefault(key, case)
     for key, facts in history.items():
-        final_case = final.get(key)
-        if final_case is None or final_case.result.status is not TestStatus.PASSED:
-            continue
         if key not in first_failure:
+            continue
+        final_case = final.get(key)
+        if final_case is not None and final_case.result.status in (
+            TestStatus.FAILED,
+            TestStatus.ERROR,
+        ):
+            continue  # failing again: a failure (FAIL), not a retry that passed
+        if final_case is None or final_case.result.status is not TestStatus.PASSED:
+            # Failed earlier, skipped or gone in the used attempt: green, cause unknown.
+            outcome.notes.append(f"{EARLIER_ATTEMPT_FAILURE}:{key}")
+            outcome.unstable = True
             continue
         first = first_failure[key]
         text = failure_text(first.failure_type, first.failure_message, first.failure_text)
@@ -400,7 +425,7 @@ def judge(policy: Policy, evidence: RunEvidence) -> JudgeResult:
         else Verdict.BLOCKED
         if blocked
         else Verdict.UNSTABLE
-        if flaky
+        if flaky or any(o.unstable for o in outcomes)
         else Verdict.PASS
     )
     return JudgeResult(

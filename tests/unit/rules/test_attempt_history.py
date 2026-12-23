@@ -3,6 +3,11 @@
 A case that passes in the artifact a check used but failed in an artifact of an earlier attempt
 is a flaky candidate, and an otherwise green run becomes UNSTABLE. FAIL and BLOCKED keep their
 priority; the earlier failure is still recorded.
+
+A retry that is green with an unknown cause is not PASS either (PRD glossary UNSTABLE, DEC-004):
+an earlier attempt that cannot be compared (not listed, expired, no file, unreadable) and an
+earlier failure that the used artifact does not show as passed make the run UNSTABLE without a
+flaky candidate. Owner decision 2026-12-23.
 """
 
 from pathlib import Path
@@ -101,19 +106,21 @@ def test_all_green_attempts_stay_pass() -> None:
     assert result.flaky == ()
 
 
-def test_a_test_missing_from_the_final_attempt_is_not_flaky() -> None:
+def test_a_test_missing_from_the_final_attempt_is_not_flaky_but_not_pass_either() -> None:
     other = ("src/b.test.tsx", "other", "pass")
     result = judge(POLICY, frontend_run({1: [BAD, other], 2: [other]}, job_attempt=2))
-    assert result.verdict.verdict is Verdict.PASS
+    assert result.verdict.verdict is Verdict.UNSTABLE
     assert result.flaky == ()
+    assert result.verdict.reasons == [f"check:vitest:earlier_attempt_failure:{KEY}"]
 
 
-def test_a_test_skipped_in_the_final_attempt_is_not_flaky() -> None:
+def test_a_test_skipped_in_the_final_attempt_is_not_flaky_but_not_pass_either() -> None:
     skip = ("src/a.test.tsx", "renders", "skip")
     other = ("src/b.test.tsx", "other", "pass")
     result = judge(POLICY, frontend_run({1: [BAD, other], 2: [skip, other]}, job_attempt=2))
-    assert result.verdict.verdict is Verdict.PASS
+    assert result.verdict.verdict is Verdict.UNSTABLE
     assert result.flaky == ()
+    assert result.verdict.reasons == [f"check:vitest:earlier_attempt_failure:{KEY}"]
 
 
 def test_another_test_name_in_the_same_file_does_not_borrow_the_failure() -> None:
@@ -121,7 +128,9 @@ def test_another_test_name_in_the_same_file_does_not_borrow_the_failure() -> Non
         POLICY,
         frontend_run({1: [BAD], 2: [("src/a.test.tsx", "different name", "pass")]}, job_attempt=2),
     )
-    assert result.verdict.verdict is Verdict.PASS
+    assert result.flaky == ()  # no flaky candidate; the earlier failure is simply unexplained
+    assert result.verdict.verdict is Verdict.UNSTABLE
+    assert result.verdict.reasons == [f"check:vitest:earlier_attempt_failure:{KEY}"]
 
 
 def test_an_artifact_of_a_later_attempt_than_the_job_is_not_history() -> None:
@@ -184,7 +193,7 @@ def test_unstable_does_not_change_any_check_status() -> None:
 def test_an_expired_earlier_artifact_is_noted_and_not_guessed() -> None:
     ev = frontend_run({1: [BAD], 2: [CASE]}, job_attempt=2, expired_names=("junit-frontend-1",))
     result = judge(POLICY, ev)
-    assert result.verdict.verdict is Verdict.PASS
+    assert result.verdict.verdict is Verdict.UNSTABLE
     assert "check:vitest:attempt_history_unavailable:1" in result.verdict.reasons
     assert result.flaky == ()
 
@@ -197,8 +206,9 @@ def test_an_unreadable_earlier_artifact_is_noted() -> None:
     jobs = {n: JobFact(name=n, attempt=1, conclusion=c) for n, c in GOOD_JOBS.items()}
     jobs["Frontend"] = JobFact(name="Frontend", attempt=2, conclusion="success")
     result = judge(POLICY, evidence(files, job_map=jobs, latest_attempt=2))
-    assert result.verdict.verdict is Verdict.PASS
+    assert result.verdict.verdict is Verdict.UNSTABLE
     assert "check:vitest:attempt_history_unavailable:1" in result.verdict.reasons
+    assert result.flaky == ()
 
 
 def test_an_earlier_artifact_without_the_file_is_noted() -> None:
@@ -209,7 +219,102 @@ def test_an_earlier_artifact_without_the_file_is_noted() -> None:
     files[("junit-frontend-1", "other.xml")] = junit([BAD])  # artifact listed, file absent
     result = judge(POLICY, evidence(files, job_map=ev.jobs, latest_attempt=2))
     assert "check:vitest:attempt_history_unavailable:1" in result.verdict.reasons
+    assert result.verdict.verdict is Verdict.UNSTABLE
+    assert result.flaky == ()
+
+
+def test_an_earlier_artifact_that_is_not_listed_at_all_makes_the_retry_unstable() -> None:
+    """Attempt 1 left no artifact (its job died before the upload): the cause is unknown."""
+    result = judge(POLICY, frontend_run({2: [CASE]}, job_attempt=2))
+    assert result.verdict.verdict is Verdict.UNSTABLE
+    assert result.verdict.reasons == ["check:vitest:attempt_history_unavailable:1"]
+    assert result.flaky == ()
+    assert [c.status for c in result.checks if c.check_id == "vitest"] == [CheckStatus.PASS]
+
+
+def test_every_missing_attempt_below_the_used_one_is_noted() -> None:
+    # -1 present and green, -2 not listed, -3 used: only attempt 2 cannot be compared.
+    result = judge(POLICY, frontend_run({1: [CASE], 3: [CASE]}, job_attempt=3))
+    assert result.verdict.verdict is Verdict.UNSTABLE
+    assert result.verdict.reasons == ["check:vitest:attempt_history_unavailable:2"]
+
+
+def test_a_comparable_history_without_any_failure_stays_pass() -> None:
+    result = judge(POLICY, frontend_run({1: [CASE], 2: [CASE], 3: [CASE]}, job_attempt=3))
     assert result.verdict.verdict is Verdict.PASS
+    assert result.verdict.reasons == []
+
+
+def test_an_unexplained_earlier_failure_does_not_override_fail_or_blocked() -> None:
+    other = ("src/b.test.tsx", "other", "pass")
+    files = good_files()
+    files[("junit-frontend-1", "vitest.xml")] = junit([BAD, other])
+    files[("junit-frontend-2", "vitest.xml")] = junit([other])
+    files[("junit-e2e-1", "playwright.xml")] = junit([("a.spec.ts", "login", "fail")])
+    ev = evidence(files, job_map=attempt2_frontend_jobs(E2E="failure"), run_conclusion="failure")
+    assert judge(POLICY, ev).verdict.verdict is Verdict.FAIL
+    blocked = evidence(
+        {k: v for k, v in files.items() if k[0] != "junit-e2e-1"},
+        job_map=attempt2_frontend_jobs(E2E="cancelled"),
+        run_conclusion="cancelled",
+    )
+    assert judge(POLICY, blocked).verdict.verdict is Verdict.BLOCKED
+
+
+def test_a_case_that_fails_in_the_final_attempt_too_adds_no_earlier_failure_reason() -> None:
+    result = judge(POLICY, frontend_run({1: [BAD], 2: [BAD]}, job_attempt=2))
+    assert result.verdict.verdict is Verdict.FAIL
+    assert not [r for r in result.verdict.reasons if "earlier_attempt_failure" in r]
+
+
+# ----------------------------------------------- artifact numbers are canonical (no leading 0)
+def test_artifact_names_with_a_leading_zero_name_no_attempt() -> None:
+    files = good_files()
+    del files[("junit-frontend-1", "vitest.xml")]
+    files[("junit-frontend-01", "vitest.xml")] = junit(VITEST_OK)
+    files[("junit-frontend-02", "vitest.xml")] = junit(VITEST_OK)
+    jobs = {n: JobFact(name=n, attempt=1, conclusion=c) for n, c in GOOD_JOBS.items()}
+    jobs["Frontend"] = JobFact(name="Frontend", attempt=2, conclusion="success")
+    result = judge(POLICY, evidence(files, job_map=jobs, latest_attempt=2))  # no exception
+    vitest = next(c for c in result.checks if c.check_id == "vitest")
+    assert (vitest.status, vitest.reason) == (CheckStatus.NOT_RUN, "evidence_missing")
+    assert result.verdict.verdict is Verdict.BLOCKED
+
+
+def test_a_leading_zero_name_cannot_stand_in_for_or_hide_the_real_attempt() -> None:
+    files = good_files()
+    files[("junit-frontend-1", "vitest.xml")] = junit([CASE])
+    files[("junit-frontend-01", "vitest.xml")] = junit([BAD])  # listed after -1
+    files[("junit-frontend-2", "vitest.xml")] = junit([CASE])
+    jobs = {n: JobFact(name=n, attempt=1, conclusion=c) for n, c in GOOD_JOBS.items()}
+    jobs["Frontend"] = JobFact(name="Frontend", attempt=2, conclusion="success")
+    result = judge(POLICY, evidence(files, job_map=jobs, latest_attempt=2))
+    assert result.verdict.verdict is Verdict.PASS  # -01 is ignored, -1 is green
+    assert result.verdict.reasons == []
+    assert result.flaky == ()
+
+
+def test_attempt_zero_and_other_non_canonical_names_are_ignored() -> None:
+    files = good_files()
+    for name in ("junit-frontend-0", "junit-frontend-+1", "junit-frontend-1.0", "junit-frontend-١"):
+        files[(name, "vitest.xml")] = junit([BAD])
+    result = judge(POLICY, evidence(files))  # job attempt 1 uses -1
+    assert result.verdict.verdict is Verdict.PASS
+    assert result.verdict.reasons == []
+
+
+# ---------------------------------------------------- the used artifact is not the job's attempt
+def test_ac013_the_candidate_is_found_when_the_job_attempt_has_no_artifact() -> None:
+    """Job attempt 3 kept -2 (no -3): attempt 1 failed, 2 passed. Still flaky, not hidden."""
+    result = judge(POLICY, frontend_run({1: [BAD], 2: [CASE]}, job_attempt=3))
+    assert result.verdict.verdict is Verdict.UNSTABLE
+    assert "check:vitest:evidence_from_attempt:2" in result.verdict.reasons
+    assert flaky_reasons(result) == [f"check:vitest:flaky_candidate:{KEY}"]
+    (candidate,) = result.flaky
+    assert [(a.n, a.status) for a in candidate.attempts] == [
+        (1, TestStatus.FAILED),
+        (2, TestStatus.PASSED),
+    ]
 
 
 # ------------------------------------------------------------------------------- privacy

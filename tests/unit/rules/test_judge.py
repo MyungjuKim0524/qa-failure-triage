@@ -381,9 +381,12 @@ def test_final_attempt_artifact_wins_over_an_earlier_failed_one() -> None:
     job_map = run_jobs() | {"Frontend": JobFact(name="Frontend", attempt=2, conclusion="success")}
     result = judge(POLICY, evidence(files, job_map=job_map, latest_attempt=2))
     assert statuses(result)["vitest"] is CheckStatus.PASS
-    # The two artifacts hold different cases, so no case failed and then passed (see
-    # test_attempt_history.py for the flaky case).
-    assert result.verdict.verdict is Verdict.PASS
+    # The two artifacts hold different cases, so no case failed and then passed (no flaky
+    # candidate, see test_attempt_history.py). The earlier failure is still unexplained, so a
+    # green retry is UNSTABLE, not PASS (DEC-004).
+    assert result.flaky == ()
+    assert result.verdict.verdict is Verdict.UNSTABLE
+    assert result.verdict.reasons == ["check:vitest:earlier_attempt_failure:a::t"]
 
 
 def test_evidence_from_an_earlier_attempt_is_recorded_in_the_run_reasons() -> None:
@@ -401,7 +404,10 @@ def test_evidence_from_the_jobs_own_attempt_leaves_no_note() -> None:
     files[("junit-frontend-2", "vitest.xml")] = files.pop(("junit-frontend-1", "vitest.xml"))
     job_map = run_jobs() | {"Frontend": JobFact(name="Frontend", attempt=2, conclusion="success")}
     result = judge(POLICY, evidence(files, job_map=job_map, latest_attempt=2))
-    assert result.verdict.reasons == []
+    # Used the job's own attempt: no evidence_from_attempt note. Attempt 1 left no artifact at
+    # all, so the retry cannot be compared and the run is UNSTABLE, not PASS (DEC-004).
+    assert result.verdict.reasons == ["check:vitest:attempt_history_unavailable:1"]
+    assert result.verdict.verdict is Verdict.UNSTABLE
 
 
 def test_earlier_attempt_note_does_not_change_a_failure() -> None:
@@ -420,6 +426,22 @@ def test_earlier_attempt_note_does_not_change_a_failure() -> None:
 def test_rerun_of_failed_jobs_keeps_the_other_jobs_first_attempt_artifacts() -> None:
     files = good_files()  # backend/e2e artifacts are -1, frontend is -2
     files[("junit-frontend-2", "vitest.xml")] = files.pop(("junit-frontend-1", "vitest.xml"))
+    job_map = {n: JobFact(name=n, attempt=2, conclusion="success") for n in GOOD_JOBS}
+    result = judge(POLICY, evidence(files, job_map=job_map, latest_attempt=2))
+    # Backend and E2E use their -1 artifacts (nothing earlier to compare). Frontend ran again
+    # without leaving an attempt-1 artifact: that history is unknown, so the run is UNSTABLE.
+    assert result.verdict.verdict is Verdict.UNSTABLE
+    assert result.verdict.reasons == [
+        "check:pytest-unit:evidence_from_attempt:1",
+        "check:pytest-postgres:evidence_from_attempt:1",
+        "check:vitest:attempt_history_unavailable:1",
+        "check:playwright:evidence_from_attempt:1",
+    ]
+
+
+def test_rerun_of_failed_jobs_with_a_green_attempt_one_artifact_stays_pass() -> None:
+    files = good_files()
+    files[("junit-frontend-2", "vitest.xml")] = files[("junit-frontend-1", "vitest.xml")]
     job_map = {n: JobFact(name=n, attempt=2, conclusion="success") for n in GOOD_JOBS}
     result = judge(POLICY, evidence(files, job_map=job_map, latest_attempt=2))
     assert result.verdict.verdict is Verdict.PASS

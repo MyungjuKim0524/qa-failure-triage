@@ -213,6 +213,11 @@ def _step_clusters(
     judged: JudgeResult,
     step_logs: Mapping[tuple[str, str], Sequence[str]],
 ) -> Iterator[FailureCluster]:
+    """One cluster per failed step that no failed test case explains.
+
+    ``tool`` is ``checks[0].tool`` of the job (an arbitrary pick, not the step's tool) and
+    ``message_hash`` is the hash of the step name, not of a failure message.
+    """
     checks_with_cases = {f.check_id for f in judged.failed_cases}
     for job_name in dict.fromkeys(c.job for c in policy.checks):
         job = evidence.jobs.get(job_name)

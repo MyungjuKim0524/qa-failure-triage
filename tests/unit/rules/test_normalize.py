@@ -63,10 +63,32 @@ def test_placeholders_are_stable_and_readable() -> None:
         ("UnicodeError: utf8 codec", "UnicodeError: utf16 codec"),
         # a plain word is not a hash even when it is made of hex letters
         ("face defaced decade", "face effaced decade"),
+        # numbers inside a longer number-bearing identifier are not cut in the middle
+        ("no such table student12", "no such table student22"),
+        ("column int64 overflow", "column int32 overflow"),
+        ("unknown digest sha256", "unknown digest sha512"),
+        ("failed in test_case_10", "failed in test_case_20"),
+        # a hex-looking token needs 7 characters to be a hash; shorter ones are names
+        ("step a1c failed", "step b2d failed"),
+        ("step deadb1 failed", "step feedc2 failed"),
     ],
 )
 def test_different_causes_keep_different_hashes(a: str, b: str) -> None:
     assert message_hash(a) != message_hash(b)
+
+
+@pytest.mark.parametrize(
+    "identifier", ["int64", "student12", "sha256", "test_case_10", "utf8", "step3", "abc12xy34"]
+)
+def test_digits_inside_an_identifier_survive_whole(identifier: str) -> None:
+    assert normalize_message(f"error in {identifier} here") == f"error in {identifier} here"
+    assert normalize_message(f"error in {identifier} 42") == f"error in {identifier} <n>"
+
+
+def test_hex_tokens_of_seven_or_more_characters_are_hashes() -> None:
+    assert message_hash("commit deadbe1 failed") == message_hash("commit feedcd2 failed")
+    assert normalize_message("commit deadbe1") == "commit <hash>"
+    assert normalize_message("step a1c") == "step a1c"
 
 
 def test_a_ratio_and_a_closing_tag_are_not_paths() -> None:

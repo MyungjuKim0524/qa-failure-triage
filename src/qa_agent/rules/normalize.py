@@ -41,8 +41,10 @@ _RELATIVE_PATH = re.compile(r"(?<![\w/.<>])(?:[\w.@+~-]+/)+[\w.@+~-]+\.\w{1,6}(?
 _HEX_PREFIXED = re.compile(r"\b0[xX][0-9a-fA-F]+\b")
 # A hash needs both a digit and a letter a-f, so plain numbers and words like "defaced" stay.
 _HEX_ID = re.compile(r"\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,64}\b")
-# Numbers glued to letters inside identifiers (``utf8``, ``step3``) are part of the name.
-_NUMBER = re.compile(r"(?<![A-Za-z_])\d+(?:\.\d+)*")
+# Numbers glued to letters inside identifiers (``utf8``, ``int64``, ``test_case_10``) are part
+# of the name. The look-behind also rejects a digit, so a match cannot start in the middle of
+# such a number (``student12`` must not become ``student1<n>``).
+_NUMBER = re.compile(r"(?<![A-Za-z_\d])\d+(?:\.\d+)*")
 _SPACE = re.compile(r"\s+")
 
 

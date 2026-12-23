@@ -291,6 +291,25 @@ required = true
     assert cluster.category is None
 
 
+def test_a_failed_lint_step_stays_a_cluster_when_another_job_has_failed_cases() -> None:
+    """Failed cases of Backend explain Backend's test step only, not the Frontend lint step."""
+    frontend = (
+        StepFact(1, "Set up job", "success"),
+        StepFact(2, "Frontend lint (oxlint)", "failure"),
+        StepFact(3, "Frontend unit tests (Vitest)", "skipped"),
+    )
+    jobs = jobs_with(Backend="failure", Frontend="failure")
+    jobs["Frontend"] = JobFact("Frontend", 1, "failure", frontend)
+    files = failing_unit(("tests.t", "test_x", FAIL, "AssertionError: bad"))
+    del files[("junit-frontend-1", "vitest.xml")]
+    judged, result = run_classify(files, jobs, run_conclusion="failure")
+    assert {c.kind for c in result.clusters} == {ClusterKind.TEST, ClusterKind.STEP}
+    (step,) = [c for c in result.llm_targets if c.kind is ClusterKind.STEP]
+    assert step.test_key == "step::Frontend::Frontend lint (oxlint)"
+    assert step.category is None
+    assert len(result.llm_targets) == 2  # the failed Backend case is unclassified too
+
+
 def test_a_cancelled_or_skipped_step_is_not_a_failure_cluster() -> None:
     backend = backend_steps(s5="cancelled", s6="skipped")
     _, result = run_classify(good_files(), jobs_with(backend), run_conclusion="success")
@@ -410,6 +429,35 @@ def test_cluster_message_hash_is_the_normalized_hash() -> None:
     )
     assert result.clusters[0].message_hash == message_hash("boom 5")
     assert result.clusters[0].message_hash == message_hash("boom 77")
+
+
+def xml_with_bodies(cases: list[tuple[str, str]]) -> bytes:
+    """Same test key and, after normalization, the same message; only the stack text differs."""
+    body = "".join(
+        f'<testcase classname="tests.t" name="test_x"><failure message={quoteattr(msg)}>'
+        f"{stack}</failure></testcase>"
+        for msg, stack in cases
+    )
+    return (
+        f'<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="s" '
+        f'tests="{len(cases)}">{body}</testsuite></testsuites>'
+    ).encode()
+
+
+@pytest.mark.parametrize("env_first", [True, False])
+def test_a_cluster_is_environment_if_any_member_shows_a_signature(env_first: bool) -> None:
+    """Retries of one test inside one file: one cluster; the signature may be in any member."""
+    members = [("boom 1", "connect ECONNREFUSED 127.0.0.1:5173"), ("boom 2", "plain trace")]
+    files = good_files()
+    files[("junit-backend-1", "pytest-unit.xml")] = xml_with_bodies(
+        members if env_first else members[::-1]
+    )
+    _, result = run_classify(files, jobs_with(Backend="failure"), run_conclusion="failure")
+    (cluster,) = result.clusters
+    assert cluster.occurrences == 2
+    assert cluster.category is Category.ENVIRONMENT
+    assert cluster.rule == ENV_CONNECTION_REFUSED
+    assert result.llm_targets == ()
 
 
 # ---------------------------------------------------------------------------- flaky (AC-013)
