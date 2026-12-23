@@ -340,3 +340,27 @@
 - **트레이드오프**: 반복 인용을 한 답은 재시도 1회를 쓴다. 근거도 없고 중복도 있는 답은 REJECTED_UNGROUNDED가 아니라 PROVIDER_INVALID로 집계된다(결과별 건수를 적을 때 이 우선순위를 함께 적는다).
 - **재검토 조건**: T-107에서 test_key 형식이 정해지면 tool 접두 조건을 다시 본다. 실제 pack(T-112)에서 오거부율이 높으면 경로 인정 범위를 다시 정한다.
 - **증거**: VERIFICATION REV-011(1차 REVISE, 재검수 PASS, 변이 27/29), `tests/unit/guardrails/test_output_validator.py`, `tests/fixtures/guardrails/output_cases.json`
+
+## DEC-027 T-105 attempt 이력 판정(원인 미확인 재시도 = UNSTABLE)과 분류 해석
+- **연결**: TASKS T-105·T-107·T-112, PRD 용어집 UNSTABLE·AC-013~015, ARCHITECTURE 소스 구조·정책, VERIFICATION REV-012, DEC-004, DEC-024
+- **문제·기준**: PRD 용어집 UNSTABLE의 "원인 미확인 재시도 성공은 PASS가 아님"과 DEC-004를 판정 규칙으로 옮겨야 한다. 1차 구현은 "이전 실패 → 최종 통과"인 같은 테스트만 인정해서, 이전 attempt 증적이 없거나 이전 실패가 최종에서 skip·누락되면 PASS였다(검수 S1). 분류 쪽에서는 AC-014 문구를 그대로 읽으면 lint 실패도 ENVIRONMENT가 된다. 기준은 False PASS 방지, 코드 결함이 LLM 대상에서 빠지지 않을 것, 데이터 없는 튜닝을 하지 않을 것이다.
+- **결정**(오너 승인 2026-12-23, 검수자 추천안 채택)
+  1. 판정이 PASS일 수 있는 run에서만, 검사가 사용한 artifact 번호 used에 대해
+     - ① j=1..used-1 중 비교 가능한 artifact가 없으면(목록 없음·만료·파일 없음·읽기 불가) `check:<id>:attempt_history_unavailable:<j>`, run은 UNSTABLE.
+     - ② 이전 attempt에서 FAILED·ERROR였고 사용 artifact에서 PASSED가 아닌(skip·없음) 키는 `check:<id>:earlier_attempt_failure:<test_key>`, run은 UNSTABLE.
+     - FLAKY 후보는 fail→pass 키만 만든다. 우선순위 FAIL > BLOCKED > UNSTABLE > PASS, 검사 상태, DEC-024 사유는 바꾸지 않는다.
+     - 사용 artifact에서도 FAILED·ERROR인 키는 검사가 이미 FAIL이므로 ②를 붙이지 않는다.
+  2. artifact 번호는 정식 형식(`str(int(n)) == n`)만 attempt로 본다. `-01` 같은 이름은 무시한다.
+  3. 코드 품질 step(정책 `non_environment_steps`: lint, 생성 문서 검사)은 "테스트 step 이전의 step 실패 = ENVIRONMENT" 규칙에서 제외해 LLM 대상으로 둔다(PRD AC-014 주석).
+  4. 명령 echo 블록(`##[group]Run` ~ `##[endgroup]`)은 시그니처 검색에서 제외한다(정상 E2E 로그에도 `did not become ready` echo가 있다).
+  5. 클러스터 = (tool, test_key, 정규화 메시지 해시). 규칙이 분류하지 못한 클러스터(`category` None)만 LLM 대상이며, TO_INVESTIGATE는 LLM 경로 결과로만 쓴다.
+  6. 규칙 버전: 정책 `academy-2`, 판정 `judge-2`(S1 포함, 병합 전이라 다시 올리지 않음), 분류 `classify-1`.
+- **알려진 한계**(지금 바꾸면 데이터 없는 튜닝이라 기록만)
+  - 이전 attempt 증적이 만료되면, 실제로는 이전 시도가 통과했어도 UNSTABLE이 된다(보수적 방향).
+  - "비교 가능"은 같은 파일을 읽고 파싱할 수 있다는 뜻이다. 테스트 0개인 이전 JUnit도 비교 가능으로 본다. 사용 artifact보다 뒤의 job attempt는 비교하지 않는다(DEC-024 c2의 `evidence_from_attempt`로 드러남).
+  - 테스트 step 앞의 마이그레이션·시드 step 실패는 원인이 제품 결함이어도 ENVIRONMENT다(카탈로그 E02·E04가 이 규칙에 기댄다).
+  - 메시지 시그니처가 제품 assertion 문구(`unhealthy`, `Connection refused`)에 과매칭할 수 있다. 보관본 20건과 카탈로그 27건의 예상 메시지에는 사례가 없다. dev split 결과로 다시 본다.
+  - 정규화는 포트·상태 코드 같은 의미 있는 숫자도 지운다. 같은 테스트 키 안에서만 합쳐진다.
+- **반례 검토**: "만료 때문에 UNSTABLE이 늘면 지표가 나빠진다." → UNSTABLE은 실패가 아니라 '원인 확인 필요' 표시이고, False PASS를 막는 쪽이 이 도구의 목적이다. 보관본 19개 run은 변하지 않았다. "lint 제외는 AC-014 위반이다." → 문구를 그대로 지키면 코드 결함이 LLM 분석에서 빠져 분류 정확도가 떨어진다. 그래서 PRD에 주석으로 명시했다.
+- **재검토 조건**: 실제 GitHub API에서 attempt별 artifact 목록·만료 순서·job 목록을 확인했을 때(T-112) ①의 범위를 다시 본다. dev split에서 시그니처 과매칭이 나오면 AssertionError류 메시지에 시그니처를 적용하지 않는 안을 검토한다.
+- **증거**: VERIFICATION REV-012(1차 REVISE, 재검수 PASS, stdlib 오라클 20/20, 변이 20/21), `tests/unit/rules/test_attempt_history.py`, `tests/unit/rules/golden/`

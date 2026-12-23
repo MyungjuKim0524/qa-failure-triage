@@ -57,7 +57,7 @@ src/qa_agent/
   collect/     github_client.py, collector.py, raw_store.py
   rules/       policy.py, judge.py, classify.py, compare.py, normalize.py
   guardrails/  detectors.py, sanitizer.py, validator.py
-  evidence/    pack_builder.py
+  evidence/    pack_builder.py, run_loader.py, step_logs.py(합본 CI 로그를 job·step별 출력으로 나눔, 명령 echo 블록 제외)
   llm/         provider.py(Protocol), fake.py, bemyagent.py, flow/triage-v1.md(프롬프트 원본)
   report/      markdown.py, templates/
   store/       db.py, tables.py, repository.py      (Phase 3)
@@ -65,6 +65,7 @@ src/qa_agent/
   eval/        dataset.py, runner.py, scorer.py
   cli.py
 config/        policy.academy.toml, sanitizer.toml   (stdlib tomllib, 추가 의존성 없음)
+               정책 검사별 선택 키 `test_step`, `non_environment_steps`(분류 전용, 판정 영향 없음, DEC-027)
 tests/         unit/, golden/, fixtures/(백업에서 잘라낸 최소 파일)
 ```
 

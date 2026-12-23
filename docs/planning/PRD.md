@@ -13,7 +13,7 @@
 | **검사 상태** (check) | VibeCoding PLAYBOOK §7.2 규약 v1: `PASS` / `FAIL` / `NOT_RUN` / `N/A` |
 | **테스트 상태** (test case) | `PASSED` / `FAILED` / `ERROR` / `SKIPPED` (JUnit 기준) |
 | **run 판정** (verdict) | `PASS` / `FAIL` / `BLOCKED` / `UNSTABLE`. 우선순위는 FAIL > BLOCKED > UNSTABLE > PASS이며 모든 사유를 함께 기록 |
-| **UNSTABLE** | 최종 attempt는 통과했지만 같은 SHA의 이전 attempt에서 실패한 테스트가 있음 (원인 미확인 재시도 성공은 PASS가 아님. 규약 §7.1) |
+| **UNSTABLE** | 최종 attempt는 통과했지만 같은 SHA의 이전 attempt에서 실패한 테스트가 있음 (원인 미확인 재시도 성공은 PASS가 아님. 규약 §7.1). 이전 attempt를 비교할 수 없거나 이전 실패가 최종에서 통과로 확인되지 않는 경우도 포함한다(DEC-027) |
 | **BLOCKED** | 필수 검사가 NOT_RUN이거나 증적이 부족해서 판정할 수 없음 |
 | **실패 분류** (category) | `PRODUCT_DEFECT`(앱 결함), `TEST_DEFECT`(테스트 코드 결함), `ENVIRONMENT`(환경·인프라), `FLAKY`(비결정적), `NOT_RUN`(미실행·증적 누락), `TO_INVESTIGATE`(판단 보류) |
 | **클러스터** | 같은 run 안에서 (테스트 키, 정규화된 실패 메시지 해시)가 같은 실패 묶음 |
@@ -70,6 +70,7 @@
 규칙 분류 (REQ-005)
 - **AC-013** [자동] Given run 50027729111(같은 SHA에서 attempt 1 실패, attempt 2 통과), When 판정하면, Then 해당 테스트는 `FLAKY` 후보이고 run은 `UNSTABLE`이다.
 - **AC-014** [자동] Given 환경 시그니처(서버 준비 실패 `did not become ready`, `connection refused`, DB health check 실패, 테스트 step 이전의 step 실패), When 분류하면, Then `ENVIRONMENT`이고 LLM 호출 수는 0이다.
+  - 단, 코드 품질 step(정책 `non_environment_steps`: lint, 생성 문서 검사)은 "테스트 step 이전의 step 실패" 규칙에서 제외하며 LLM 대상이다(DEC-027).
 - **AC-015** [자동] Given 규칙으로 분류된 클러스터와 그렇지 않은 클러스터가 섞여 있을 때, When 분석하면, Then Provider 호출 수는 미분류 클러스터 수와 같다.
 
 비교 (REQ-006)

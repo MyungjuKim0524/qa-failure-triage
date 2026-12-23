@@ -484,6 +484,41 @@
 - **병합(Main, 2026-12-23)**: PR #35(`5d27053`). PR CI success. 병합 전 확인: 브랜치 CI success, 커밋 작성자 noreply, 추가 줄 비밀·개인정보·금지 문구 스캔 0건.
 - **병합 후**: `main` `5d27053`에서 ruff 통과, pytest 1236 passed(메인 venv, `qa_agent.__file__` 확인). push CI run `51303925791` success.
 
+## REV-012 T-105 Classifier: attempt 기반 flaky, 환경 시그니처, 클러스터링·메시지 정규화 (AC-013~015, AC-024 관련, L2)
+- **대상**: 기준 `c12a2d3` → `3c9b101`(1차) → merge `4eb4c11`(origin/main `7868c47`) → 수정 `ea8d9e5` → `da7f19a`(재검수). 브랜치 `s-a/t-105-classifier`. 브랜치 CI run `51302269453`(`3c9b101`), `51309632505`(`da7f19a`) 모두 success.
+- **1차 판정 REVISE**(`3c9b101`, blocker 없음, should-fix 4건)
+  - ruff 통과, pytest 879 passed. 보관본 없는 환경 모사에서는 874 passed, 5 skipped(사유 표시).
+  - 골든: 판정 골든의 변경은 50027729111의 PASS → UNSTABLE과 사유 1줄(`check:vitest:flaky_candidate:…`), 머리글 버전 2줄뿐이다. 기준 골든과 stdlib로 비교해 나머지 19개 run이 불변임을 확인했다.
+  - 분류 골든 `archive-run-clusters.json`: qa_agent 없이 보관본 JUnit·run.json을 직접 읽어 계산한 테스트 클러스터와 범주가 20/20 일치한다. 같은 해시라는 주장 2건은 원문 메시지가 동일하다.
+  - fixture 2건의 sha256이 MANIFEST와 일치한다.
+  - 적대 탐침 40건에서 빨간 CI가 PASS·UNSTABLE로 약해지는 경로는 0건이다. DEC-024 (a)(b)(c1)(c2)(c3)는 유지된다.
+  - 변이 24종 중 19종 검출. 생존: R08(`evidence_from_attempt`인 검사의 flaky 탐지 생략), R12(실패 케이스가 있으면 다른 job의 실패 step도 숨김), R14, R23, R16(등가).
+  - should-fix
+    1. 이전 attempt가 실패했거나 비교할 수 없는데도 run이 PASS다. 해당 경우: 이전 artifact 만료·읽기 불가·파일 없음, 이전 artifact가 목록에 없음, 이전 실패 케이스가 최종에서 skip되거나 없음. PRD 용어집 UNSTABLE의 "원인 미확인 재시도 성공은 PASS가 아님"과 DEC-004에 어긋난다.
+    2. 앞자리 0이 있는 artifact 이름(`-01`)에서 판정이 KeyError로 중단된다.
+    3. 생존 변이 R08·R12를 고정하는 테스트가 없다.
+    4. 정규화가 두 자리 이상 숫자를 가진 식별자를 반만 지운다(`int64`→`int6<n>`). 수정안을 적용해도 고정 해시는 변하지 않는다.
+  - nit 6건: 메시지 시그니처 과매칭(제품 assertion 속 `unhealthy`·`Connection refused`), 마이그레이션·시드 step이 위치 규칙으로 ENV가 되는 한계, R14·R23 테스트, classify-1 버전 미기록, step 클러스터 tool·hash 의미, 클러스터 0개인 BLOCKED run.
+  - 해석 7건: (1)(4)(5)(6)(7) 채택. (2)는 채택하되 PRD AC-014 문구 보완과 DECISIONS 기록. (3)은 사유 코드는 채택하고 판정은 UNSTABLE로 할 것을 추천(should-fix 1).
+  - 변경 경로는 줄기 A 허용 범위 안이다. domain·pyproject·docs 변경 0. 추가된 줄(fixture 포함)의 비밀·개인정보 패턴 실히트는 0건이다.
+  - `evidence-archive` MANIFEST는 검수 전후 145개 OK.
+- **오너 결정(2026-12-23, DEC-027)**: S1 원인 미확인 재시도 성공 = UNSTABLE. PASS일 수 있는 run에서만 ① j=1..used-1 중 비교 가능한 artifact가 없으면 `attempt_history_unavailable:<j>` ② 이전 FAILED·ERROR이고 최종에서 PASSED가 아닌 키는 `earlier_attempt_failure:<key>`. FLAKY 후보는 fail→pass만, 우선순위·검사 상태·DEC-024 불변. 해석 2(`non_environment_steps` 제외) 승인, 해석 1·4·5·6·7 승인. S2·S3·S4·N3·N5 수정, N1·N2·N4·N6 기록만.
+- **수정**(줄기 A): `4eb4c11` origin/main merge(충돌 없음), `ea8d9e5` S1~S4·N3·N5, `da7f19a` `-0` 허용을 이전대로 되돌림·테스트 이름 정정. 기존 테스트 9건의 기대를 PASS → UNSTABLE로 바꿨다(지시 5건 + S1의 직접 결과 4건). 테스트 1370 → 1397.
+- **재검수 판정 PASS**(`da7f19a`, 새 Orca 워커 세션)
+  - merge `4eb4c11`: 트리가 `git merge-tree 3c9b101 7868c47` 결과와 같고, 변경의 patch-id가 `c12a2d3..7868c47`과 같다. origin/main 외 변경 0. 수정 diff 7개 파일은 줄기 A 허용 경로 안이고 골든·config·domain·docs 변경은 0이다.
+  - ruff 통과, pytest 1397 passed. 보관본 무효 경로에서는 1392 passed, 5 skipped(사유 표시).
+  - 결정 반영: S1 ①②, FLAKY는 fail→pass만, 우선순위 불변, S2 정식 번호, S3·N3 테스트, S4 뒤보기, N5 docstring을 모두 코드와 탐침으로 확인했다.
+  - 구현 해석: (가) 추가 기대 변경 4건은 모두 S1의 직접 결과이고 더 엄격한 방향이다. 원래 의도는 다른 단언이나 새 테스트로 유지된다. (나) 최종에서도 실패한 키에 `earlier_attempt_failure`를 붙이지 않는 것은 수용한다. `Counts`가 케이스 상태로 계산되므로 그 검사는 항상 FAIL이다. (다) `judge-2`는 이 브랜치에서 처음 생겨 병합 전이고 저장·공개된 판정이 없어 그대로 둔다.
+  - 탐침: 1차 40건 재실행 결과 J07·J11·J12는 UNSTABLE, J13은 예외 없음(BLOCKED), J14는 `-01` 무시, N03은 분리된다. 빨간 CI → PASS·UNSTABLE 약화 0건. 재검수 탐침 28건에서 UNSTABLE이 FAIL·BLOCKED를 가리는 경우 0건.
+  - 골든: 골든 파일 변경 0. stdlib 오라클로 보관본 20개 run의 이력 사유(①②·flaky)를 직접 계산해 불일치 0건. 판정이 기준과 다른 run은 50027729111 하나이고 사유는 1차와 같다. 분류 골든 20/20.
+  - 변이 21종 중 20종 검출(1차 생존 R08·R12·R14·R23 포함, S1 ①② 되돌림 12종, UNSTABLE이 FAIL·BLOCKED를 가리는 2종, S2, S4 2종). 생존 1종은 등가 변이.
+  - 추가 줄의 비밀·개인정보 패턴 실히트 0건. MANIFEST 검수 전후 145 OK.
+  - nit 2건(기록만): N7 테스트 0개인 이전 JUnit을 비교 가능으로 봄(PASS 유지), N8 사용 artifact보다 뒤의 job attempt는 비교하지 않음(DEC-024 c2 사유로 드러남).
+- **미실시**: lab 실로그의 환경 시그니처, GitHub API 로그 zip 구조, 실제 attempt별 artifact 목록·만료 순서·job 목록, 이전 attempt가 빈 JUnit을 올리는지, AC-015 Provider 호출 수(T-112). 구현 보고의 변이 56종·12종 전체 재실행.
+- **검수자**: 1차·재검수 모두 구현 세션과 분리된 Orca 워커(Claude Opus 5.5, high)이고 서로 다른 세션이다. 읽기 전용이었고 detached worktree `D:\QA_agent_wt\review-a-104`의 별도 venv로 확인했다. 구현 세션은 Orca 워커(Claude Sonnet 5.5)다.
+- **병합(Main, 2026-12-23)**: PR #37(`b139a99`). PR CI success. 병합 전 확인: 변경 21개 파일 모두 줄기 A 허용 경로, 커밋 작성자 noreply, 추가 줄 비밀·개인정보·금지 문구 스캔 0건.
+- **병합 후**: `main` `b139a99`에서 ruff 통과, pytest 1397 passed(메인 venv, `qa_agent.__file__` 확인). push CI run `51312814501`.
+
 ## 병렬 실행 지표 (DEC-014, 줄기 A·B·C 첫 Task)
 시각은 2026-12-21 KST이고 GitHub PR 기록 기준이다. 줄기 세션의 시작 시각은 기록하지 않아 구현 소요 시간은 미정이다.
 
