@@ -16,7 +16,8 @@
 #   started"). Without `test_step` that rule is not applied to the check.
 # - `non_environment_steps`: parts of step names whose failure is a code or quality finding even
 #   though it comes before the tests (lint, generated-doc check). It is not environment.
-# PackBuilder setting (T-107; no effect on any status or verdict, so the policy version stays):
+# PackBuilder setting (T-107; no effect on any status or verdict; the file changed, so the
+# version is academy-3):
 # - `source_root`: repository directory the tool runs in. JUnit class names are relative to it
 #   (pytest `tests.test_x`, Vitest `src/a/B.test.tsx`, Playwright `a.spec.ts`), so the PackBuilder
 #   joins it to get the repository path of the test file (`backend/tests/test_x.py`).
@@ -24,7 +25,7 @@
 # position. Step names change between workflow versions, so the match is by substring.
 
 [policy]
-version = "academy-2"
+version = "academy-3"
 workflow = "CI"
 
 [[check]]

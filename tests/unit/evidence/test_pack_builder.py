@@ -574,16 +574,41 @@ def test_the_validator_accepts_the_derived_file_as_a_suspected_file() -> None:
 
 
 @pytest.mark.parametrize(
-    "diff",
-    [None, FakeDiff(texts={}), FakeDiff(fail=False, texts={"other.ts": "x"})],
+    ("diff", "reason"),
+    [
+        (None, "test_file_unverified"),
+        (FakeDiff(texts={}), "test_file_not_at_head"),
+        (FakeDiff(texts={"other.ts": "x"}), "test_file_not_at_head"),
+    ],
     ids=["no-source", "file-missing-at-head", "other-file-only"],
 )
-def test_an_unverified_file_leaves_the_segment_empty_but_the_pack_is_built(diff) -> None:
+def test_an_unverified_file_leaves_the_segment_empty_with_the_reason(diff, reason) -> None:
+    """Owner decision (2026-12-23): no invented path; the pack is still built and says why."""
     ev, cluster, judged = vitest_run()
     built = builder(diff).build(cluster, evidence=ev, judged=judged, change=CHANGE)
     assert built.pack.cluster.test_key == f"vitest::::{cluster.test_key}"
     assert file_segment_of_test_key(built.pack) == ""
     assert EvidenceKind.TEST_SOURCE not in kinds(built)
+    assert reason in built.notes
+    assert built.pack.evidence  # the failure evidence is still there
+
+
+def test_without_a_change_range_the_file_cannot_be_verified() -> None:
+    ev, cluster, judged = vitest_run()
+    built = builder(standard_diff()).build(cluster, evidence=ev, judged=judged)
+    assert built.pack.cluster.test_key == f"vitest::::{cluster.test_key}"
+    assert "test_file_unverified" in built.notes
+
+
+def test_a_class_name_that_gives_no_file_path_leaves_the_segment_empty_with_the_reason() -> None:
+    files = passing_files()
+    files[("junit-frontend-1", "vitest.xml")] = junit([("no extension", "t", "fail", "m", "s")])
+    ev = run_evidence(files, failing_job="Frontend")
+    judged = judge(POLICY, ev)
+    (cluster,) = classify(POLICY, ev, judged).clusters
+    built = builder(standard_diff()).build(cluster, evidence=ev, judged=judged, change=CHANGE)
+    assert built.pack.cluster.test_key == f"vitest::::{cluster.test_key}"
+    assert "test_file_not_derived" in built.notes
 
 
 def test_a_file_lookup_error_is_not_fatal_and_is_not_echoed() -> None:
@@ -594,7 +619,7 @@ def test_a_file_lookup_error_is_not_fatal_and_is_not_echoed() -> None:
     ev, cluster, judged = vitest_run()
     built = builder(Broken()).build(cluster, evidence=ev, judged=judged, change=CHANGE)
     assert built.pack.cluster.test_key.startswith("vitest::::")
-    assert any(n.startswith("test_file_unverified:RuntimeError") for n in built.notes)
+    assert "test_file_unverified:RuntimeError" in built.notes
     assert GITHUB_TOKEN not in " ".join(built.notes)
 
 

@@ -26,7 +26,7 @@ required = true
 
 def test_shipped_policy_describes_the_four_required_checks() -> None:
     policy = load_policy(POLICY_FILE)
-    assert policy.version == "academy-2"
+    assert policy.version == "academy-3"
     assert [c.id for c in policy.checks] == [
         "pytest-unit",
         "pytest-postgres",
@@ -163,7 +163,6 @@ def test_shipped_policy_roots_match_where_each_tool_runs() -> None:
         "vitest": "frontend",
         "playwright": "frontend/e2e",
     }
-    assert policy.version == "academy-2"  # PackBuilder-only key: no verdict rule changed
 
 
 @pytest.mark.parametrize(

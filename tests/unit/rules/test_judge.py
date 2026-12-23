@@ -43,7 +43,7 @@ def test_all_green_is_pass_with_counts_and_no_reasons() -> None:
     assert set(statuses(result).values()) == {CheckStatus.PASS}
     unit = result.checks[0]
     assert unit.counts is not None and (unit.counts.total, unit.counts.skipped) == (2, 1)
-    assert result.verdict.policy_version == "academy-2"
+    assert result.verdict.policy_version == "academy-3"
     assert result.verdict.rule_version == "judge-2"
 
 
