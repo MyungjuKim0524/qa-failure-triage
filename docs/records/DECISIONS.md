@@ -327,3 +327,16 @@
 - **트레이드오프**: 모델 비교라는 평가 항목 하나를 잃는다. 호출은 dev split 비교분 27회가 줄어든다.
 - **재검토 조건**: T-208 시작 전에 Sonnet 릴리즈가 검수를 통과하면 DEC-019 절차를 그대로 따른다. 운영자가 검수 지연 원인을 알려 주면 기록한다.
 - **증거**: DEPLOYMENT 릴리즈 대응표(각 릴리즈의 생성·검수 상태), T-208 시작 시각과 그 시점의 릴리즈 상태, 결과 문서의 한계 기록.
+
+## DEC-026 T-110 출력 가드레일 해석: test_key file 구간 인정, 목록 중복 거부, 제어 문자 거부
+- **연결**: TASKS T-110·T-107·T-111·T-112·FU-005·BL-005, PRD AC-021~024·AC-036·AC-041, ARCHITECTURE 출력 가드레일, VERIFICATION REV-011, DEC-001, DEC-021
+- **문제·기준**: T-110 구현 세션이 문서에 없던 해석 6건을 정했고, L3 독립 검수가 질문 1건(ASK-1)과 빈틈 2건(S1 거대 목록, N3 제어 문자)을 찾았다. 기준은 지어낸 파일을 막는다는 AC-023의 목적, 비신뢰 응답 하나가 저장·표시를 망가뜨리지 않을 것, 애매하면 더 막는다는 원칙(DEC-021)이다.
+- **결정**(오너 승인 2026-12-23, 검수자 추천안 채택)
+  - **구현 해석 6건 승인**: ① `suspected_files`는 evidence source·text의 경로 토큰만 인정하고 꼬리 일치는 거부한다(아래 ASK-1로 test_key file 구간 추가) ② `insufficient_evidence=true`이면 confidence LOW ③ NOT_RUN은 항상 거부(규칙이 정하는 분류) ④ strict 타입과 7개 필드 필수 ⑤ 공백만인 텍스트 거부 ⑥ 마스킹 후 길이를 넘으면 PROVIDER_INVALID로 1회 재시도하고 저장하지 않는다.
+  - **ASK-1 = (b)**: `cluster.test_key`가 `tool::file::…` 형식이고 첫 구간이 `cluster.tool`과 같을 때만 두 번째(file) 구간의 경로 토큰을 근거로 인정한다. test name 구간은 인정하지 않는다. test_key는 evidence와 같은 JUnit에서 나오고 같은 Sanitizer를 거치므로 신뢰 경계가 넓어지지 않는다. 프롬프트 v1("source or text")은 바꾸지 않는다(릴리즈 변경 없음, DEC-022). v2를 낼 때 문구를 맞춘다.
+  - **S1**: `evidence_refs`·`suspected_files`의 중복은 PROVIDER_INVALID(`DUPLICATE_ITEM`)다. 목록 길이가 pack의 ref 수·경로 수 이하로 묶인다. 근거 검사보다 먼저 본다. 명시적 길이 상한은 두지 않는다.
+  - **N3**: 출력의 모든 문자열(목록 항목 포함)에서 C0(탭·LF·CR 제외)·DEL·C1·양방향 제어 문자는 PROVIDER_INVALID(`CONTROL_CHAR`)다. 근거 검사 뒤에 본다. 공백과 Default_Ignorable 문자만으로 된 hypothesis·next_check는 `BLANK_TEXT`다. U+2028 같은 남은 문자는 표시 쪽(T-111·T-30x)이 이스케이프한다.
+- **반례 검토**: "test_key 인정은 프롬프트보다 너그럽다." → 프롬프트는 안내이고 Validator가 안전망이다. 경로가 pack에 그대로 있으므로 AC-023의 목적은 지켜진다. 현행 유지(a)는 실패 메시지만 있는 클러스터에서 정답 경로를 거부해 근거 유효율을 모델 품질과 무관하게 깎는다. "parser의 test_key는 `classname::name`이라 효과가 없다." → 맞다. 그래서 tool 접두 조건을 두었고(더 막는 쪽), 형식은 T-107에서 확정한다. "중복 거부로 정상 답이 실패한다." → T-108 실제 응답 10건에 중복은 없었다.
+- **트레이드오프**: 반복 인용을 한 답은 재시도 1회를 쓴다. 근거도 없고 중복도 있는 답은 REJECTED_UNGROUNDED가 아니라 PROVIDER_INVALID로 집계된다(결과별 건수를 적을 때 이 우선순위를 함께 적는다).
+- **재검토 조건**: T-107에서 test_key 형식이 정해지면 tool 접두 조건을 다시 본다. 실제 pack(T-112)에서 오거부율이 높으면 경로 인정 범위를 다시 정한다.
+- **증거**: VERIFICATION REV-011(1차 REVISE, 재검수 PASS, 변이 27/29), `tests/unit/guardrails/test_output_validator.py`, `tests/fixtures/guardrails/output_cases.json`

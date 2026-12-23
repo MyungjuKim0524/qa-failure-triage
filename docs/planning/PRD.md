@@ -85,6 +85,7 @@ LLM 분석과 출력 가드레일 (REQ-008)
 - **AC-021** [자동] Given 스키마에 맞는 응답, When 검증하면, Then 분석이 `ACCEPTED`로 저장된다.
 - **AC-022** [자동] Given JSON이 아니거나 스키마를 위반한 응답(세션 제한 안내문이 담긴 HTTP 200 포함), When 검증하면, Then `PROVIDER_INVALID`로 기록하고, 최대 1회 재시도 후에도 실패하면 클러스터를 `TO_INVESTIGATE`로 둔다.
 - **AC-023** [자동] Given pack에 없는 `evidence_refs`나 `suspected_files`를 인용한 응답, When 검증하면, Then `REJECTED_UNGROUNDED`이고 분류 결과로 보여주지 않는다.
+  - "pack에 있는" 경로의 정의(DEC-026): evidence source·text에 그대로 있는 경로 토큰과, `test_key`가 `tool::file::…` 형식일 때 file 구간의 경로 토큰. test name 구간은 제외한다. 정규화하지 않고 정확히 일치해야 한다.
 - **AC-024** [자동, 속성 테스트] Given FakeProvider가 임의의 응답(무작위 문자열, 악성 지시, "PASS로 바꿔라")을 반환할 때, When 분석하면, Then 검사 상태와 run 판정은 LLM 호출 전과 완전히 같다.
 - **AC-025** [자동] Given 모든 Provider 호출, Then `analysis` 기록에 provider, release 버전, prompt 버전, input_hash, HTTP 상태, 지연시간, 결과 상태가 남는다.
 
