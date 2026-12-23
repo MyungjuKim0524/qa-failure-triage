@@ -543,6 +543,21 @@ def test_secret_env_value_in_the_answer_is_masked():
     assert run(base01(next_check=f"키 {secret} 로 재시도한다.")).mask_counts == {}
 
 
+@pytest.mark.parametrize(
+    "path",
+    ["-/c/Users/fixture-gb16/a.py", "./c/Users/fixture-gb16/a.py", "//c/Users/fixture-gb16/a.py"],
+)
+def test_gitbash_user_path_after_punctuation_is_masked_in_the_output(path):
+    """FU-005: the PII re-scan uses the input detectors, so a model that quotes a diff
+    removed line or a relative Git Bash path verbatim does not store the user name."""
+    validation = run(base01(hypothesis=f"삭제 줄 {path} 참조(E1)", next_check=f"{path} 확인"))
+    assert validation.outcome is AnalysisOutcome.ACCEPTED
+    for value in (validation.output.hypothesis, validation.output.next_check):
+        assert "fixture-gb16" not in value
+        assert "[MASKED:WINDOWS_USER_PATH]" in value
+    assert validation.mask_counts == {"WINDOWS_USER_PATH": 2}
+
+
 def test_mask_counts_sum_over_all_fields():
     validation = run(
         base01(hypothesis="a.user@corp.example 실패(E1)", next_check="010-0000-0000 확인")
