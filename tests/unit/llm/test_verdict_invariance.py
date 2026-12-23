@@ -308,6 +308,7 @@ PLANTED = {
     "model_construct": "def leak(cls):\n    return cls.model_construct(x=1)\n",
     "importlib": "import importlib\nm = importlib.import_module('qa_agent.domain.models')\n",
     "from_importlib": "from importlib import import_module\n",
+    "importlib_bare": "import importlib.util\n",
     "dunder_import": "m = __import__('qa_agent.domain.models')\n",
     "builtins_import": "import builtins\n",
     "gc": "import gc\nobjs = gc.get_objects()\n",
