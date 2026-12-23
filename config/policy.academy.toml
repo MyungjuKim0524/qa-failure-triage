@@ -1,0 +1,51 @@
+# Required-check policy for the Academy LearningOps CI workflow (T-104, REQ-004).
+#
+# The Judge compares the collected run against this file; nothing here is inferred from the
+# run itself. A check is one JUnit file produced by one job. Job names are the GitHub Actions
+# job names. `artifact` is the artifact name without the attempt suffix: the real name is
+# `<artifact>-<attempt>` (e.g. `junit-backend-1`). `required_modules` lists test modules that
+# must have at least one executed (non-skipped) case; for pytest a module is the file path
+# (`tests/test_x.py`), matched against the JUnit classname (`tests.test_x`).
+#
+# A check with `required = false` may become N/A (with a reason) when its job is not part of
+# the run. A required check can never be N/A (AC-012).
+
+[policy]
+version = "academy-1"
+workflow = "CI"
+
+[[check]]
+id = "pytest-unit"
+job = "Backend"
+tool = "pytest"
+artifact = "junit-backend"
+file = "pytest-unit.xml"
+required = true
+
+[[check]]
+id = "pytest-postgres"
+job = "Backend"
+tool = "pytest"
+artifact = "junit-backend"
+file = "pytest-postgres.xml"
+required = true
+required_modules = [
+  "tests/test_auth_rbac_integration.py",
+  "tests/test_postgres_integration.py",
+]
+
+[[check]]
+id = "vitest"
+job = "Frontend"
+tool = "vitest"
+artifact = "junit-frontend"
+file = "vitest.xml"
+required = true
+
+[[check]]
+id = "playwright"
+job = "E2E"
+tool = "playwright"
+artifact = "junit-e2e"
+file = "playwright.xml"
+required = true

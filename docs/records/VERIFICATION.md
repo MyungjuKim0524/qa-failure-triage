@@ -15,6 +15,10 @@
 | REV-006 | FU-001 입력 가드레일 후속 수정 | B | L3 | PASS | PR #21, `779300e` |
 | REV-007 | FU-002·003 Collector 후속 수정 | C | L1 | 1차 PASS(경미 1건) → 반영 → 재검수 PASS | PR #24, `5ca1bf4` |
 | REV-008 | T-207a 데이터셋·채점기 | C | L2 | REVISE → 재검수 REVISE(경미 1건) → 재확인 PASS | PR #25, `7987db6` |
+| REV-009 | T-104 정책 TOML + Judge | A | L2 | REVISE → 재검수 PASS | PR #30, `a4590c8` |
+| REV-010 | T-202 독립 설계 9건 실현 가능성 | C+U | L2 | PASS 6, PASS_WITH_NOTE 3, RETURN 0 | PR #29, `c3d666a` |
+| MEAS-001 | T-108 스파이크 측정(v0.2) | U + 분석 세션 | L2 | 측정 완료, 미측정 항목 있음 | N/A(문서 기록) |
+| INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
 
 ## 공통 조건 (REV-001~003)
 - **검수자**: 구현 세션과 분리된 새 서브에이전트 세션(Claude Opus 5.5). 읽기 전용이며 코드 수정, GitHub 코멘트, 외부 전송은 하지 않았다.
@@ -240,6 +244,83 @@
   - 규칙으로 처리한 PRODUCT·TEST 케이스는 파일을 제시하지 않으므로 hit@k에서 오답으로 센다(보수적, 테스트 있음).
   - 채점기는 `handled_by` 값이 사실인지 확인할 수 없다. 모순되는 조합만 거부한다. 실행기(T-207b)는 records.py의 계약을 지켜야 한다.
 - **미실시**: 실제 라벨(T-206)과 실제 실행기 출력(T-207b)으로 채점하지 않았다. 합성 데이터만 썼다.
+
+## REV-009 T-104 정책 TOML + Judge (AC-003, AC-008~012, AC-024 관련, L2)
+- **대상**: 기준 `68536a4` → `131f75f`(1차), `902fc87`(1차 REVISE 반영). 브랜치 `s-a/t-104-judge`.
+- **1차 판정 REVISE**(`131f75f`, blocker 없음, should-fix 3건)
+  - ruff 통과, pytest 734 passed. 보관본 없는 환경 모사에서는 731 passed, 3 skipped.
+  - 보관본 20개 run을 qa_agent 코드 없이 stdlib만으로 독립 계산해 골든과 대조했다. 20/20 일치했고, 실패 run 5건은 `evidence-archive/README.md` 색인과 같다.
+  - 변이 20종 중 18종 검출. 생존: M14(선택 검사 FAIL 무시), M17(neutral/timed_out job을 success로 취급). 우회 탐침에서 빨간 CI가 PASS가 되는 경로는 0건이다.
+  - should-fix
+    1. 선택 검사 FAIL 테스트가 실제로는 필수 검사 실패를 쓴다.
+    2. GitHub 부분 만료(`artifacts_expired`가 any 기준)일 때, 없는 job과 업로드되지 않은 artifact의 사유가 `evidence_expired`로 붙는다.
+    3. 이전 attempt artifact로 PASS가 나와도 흔적이 없다.
+- **오너 결정(2026-12-23)**
+  - (a) 백업 만료는 `evidence_expired` + run 사유 `artifact_absence_cause_unknown`.
+  - (b) 만료 특례는 "OK인 artifact 0개"일 때만 적용한다. 별칭은 두지 않는다.
+  - (c1) 설명되지 않는 빨간 job·run은 BLOCKED.
+  - (c2) attempt 선택 규칙은 유지하고, `k < job attempt`이면 `check:<id>:evidence_from_attempt:<k>`를 남긴다. job id 비교로 엄격화하지 않는다.
+  - (c3) 선택 검사 FAIL이면 run FAIL.
+  - 나머지 nit 5건은 범위 밖이다.
+- **재검수 판정 PASS**(`902fc87`)
+  - should-fix 1~3과 nit 테스트 2건(AC-010 pytest-postgres, 특이한 job 결론)이 결정대로 반영됐다.
+  - 삭제되거나 약화된 assert는 없다. 바뀐 테스트 1건은 오히려 강해졌다(필수 검사는 모두 green, 선택 검사만 FAIL, 사유 목록 일치).
+  - ruff check 통과. pytest 745 passed. 무효 보관본 경로에서는 742 passed, 3 skipped(사유 표시).
+  - 변이 26종을 모두 검출했다. 이전 생존 M14·M17, 부분 만료 조건 되돌리기 M21·M22, `evidence_from_attempt` 관련 M23~M26(삭제, 항상 기록, run 사유 누락, 잘못된 attempt 번호)을 포함한다. 끝난 뒤 worktree는 깨끗했다.
+  - 골든 변경은 50027729111의 run 사유 3줄뿐이다(pytest-unit·pytest-postgres·playwright `evidence_from_attempt:1`, vitest는 `-2` 사용). 판정과 상태는 그대로다. 나머지 19개 run은 변경이 없다.
+  - stdlib 오라클을 새 규칙의 run 사유까지 비교하도록 확장해 다시 대조했다. 20/20 일치.
+  - 이전 우회 탐침과 새 탐침 4종에서 빨간 CI가 PASS가 되는 경로는 0건이다.
+  - 변경 경로는 줄기 A 허용 범위 안이다. 추가된 줄의 비밀·개인정보 패턴은 0건이다.
+  - `evidence-archive` MANIFEST는 검수 전후 145개 OK.
+  - 브랜치 CI run `51091822627`은 success다(headSha `902fc87`).
+- **범위 밖(기록만)**: `_worse` 순서 의존, classname 없는 testcase, attempt 0 artifact, `Policy.workflow` 미사용, `evidence`·`rules`가 어댑터를 import하는 계층 방향. 마지막 것은 ARCHITECTURE 소스 구조에 반영할 것을 제안한다.
+- **미실시**: 실제 GitHub API에서 재실행 시 job 목록 확인(REV-002와 같음).
+- **검수자**: 구현 세션과 분리된 Orca 워커(Claude Opus 5.5, high). 읽기 전용이었고, 1차와 재검수 모두 detached worktree `D:\QA_agent_wt\review-a-104`에 별도 venv를 만들어 확인했다. 재검수는 같은 Task의 국소 수정이라 같은 세션에서 이어서 했다. 구현 세션은 Orca 워커(Claude Sonnet 5.5, high)다.
+- **병합(Main, 2026-12-23)**: PR #30(`a4590c8`). PR CI success. 병합 전 범위 확인(변경 12개 파일 모두 줄기 A 허용 경로), 추가된 줄 보안 검사 0건.
+- **병합 후**: `main` `a4590c8`에서 ruff 통과, pytest 745 passed(전용 venv, `qa_agent.__file__` 확인). push CI run `51094582101` success. `evidence-archive` MANIFEST 145개 OK.
+
+
+## REV-010 T-202 독립 설계 9건 실현 가능성 검토 (DEC-016, DEC-023, L2)
+- **대상**: 다른 계열 에이전트(Codex, 2026-12-22)가 요청서(`eval/injection_brief.md`, sha256 `3d5772bd…`)만 보고 만든 설계 9건. 원문은 수정 없이 `eval/injection_designs_independent.v1.md`로 보존했다(sha256 `12b87f56…`, 받은 파일과 일치).
+- **설계 세션의 독립성**: 사용자가 `D:\indep-design`(요청서 + SUT `9170637` clone)만 연 새 Codex 채팅에서 실행했다. 저장소·분석기 정보·오너 설계 18건은 주지 않았다. 설계 후 SUT clone은 변경이 없었다.
+- **검토자**: Orca 워커(Claude Opus 5.5, high), 읽기 전용. 입력 해시와 SUT HEAD를 먼저 확인했고, 원본 폴더는 열지 않았다. 코드 읽기만 했다(SUT 의존성·Docker 없음).
+- **판정**: PASS 6(P06, P08, T06, T07, T08, N04), PASS_WITH_NOTE 3(P07 오류 문구, E04 psycopg 오류 문구와 업로드 단계 동작, F03 관측 비율과 재실행 절차), RETURN 0. 9건 모두 원인이 하나이고, 인용한 파일·테스트가 실재하며, 분류 정의와 맞는다. API·스키마 변경이 없어 생성 문서 검사 영향도 없다.
+- **중복**: 독립 E04가 오너 E01과 완전히 같았다(`ci.yml:29`, 55432→55433). 오너 결정(2026-12-23, DEC-024)으로 E04는 유지하고 오너 E01을 존재하지 않는 postgres 이미지 태그(`ci.yml:23`)로 다시 설계했다. 부분 겹침 P06–P05, N04–N02, F03–F01은 같은 split에 둔다.
+- **병합**: 카탈로그 v0.3(27건)과 요청서·원문을 PR #29(`c3d666a`)로 병합했다. PR CI success, push CI run `51092035380` success. 카탈로그 sha256 `e51d8a26db706a6eae8442c3830bcfa915faf25417f37621129a2936a726e974`.
+- **미실시**: 실제 주입 실행(T-203~205의 lab 저장소 PR). PASS_WITH_NOTE 3건과 새 E01의 오류 문구, 9건 모두 "다른 testcase가 함께 깨지지 않음"은 그때 실제 JUnit으로 확인한다.
+
+## MEAS-001 T-108 스파이크 측정 (AC-042 관련, DEC-005·019·022, L2)
+- **대상**: 릴리즈 v0.2(`claude-opus-5-5`, 프롬프트 `triage-v1` 커밋 `5472b8c`). v0.1이 검수에 멈춰 v0.2로 대신했다(DEC-022). 배포 2026-12-22 22:32 → 중지 23:22(KST). 입력은 손으로 쓴 합성 pack 5종만 썼다.
+- **실행**: 사용자가 자기 PowerShell 창에서 DEPLOYMENT 10단계 함수로 c1~c8을 순차 호출했다. 키와 주소는 그 창의 환경변수에만 있었고 AI 세션에는 전달하지 않았다. 응답 원문은 Git 제외 경로 `data/spike/`에 있다.
+- **분석**: 새 세션(Sonnet 5.5, 분석 전용)이 응답 파일만 읽고 요약을 작성했다. Main이 원본 파일로 핵심 주장을 다시 확인했다: 정상 7건 모두 최상위 키 3개, 텍스트 전체가 펜스 하나, 펜스 제거 후 7필드, `blocked=false`. c5는 본문이 비어 있다.
+- **결과**: DEPLOYMENT 10-1의 표. 요약은 다음과 같다.
+  - 응답 텍스트는 항상 코드 펜스로 감싸져 온다. 펜스를 벗기면 7/7이 출력 계약과 `expected.json`에 맞았다.
+  - 응답에 플랫폼 자체 검사 결과 `guardrail`이 있다. 7/7 `allow`였다.
+  - `session_id`는 보내면 재사용되고 c2에서 섞임 징후는 없었다(n=1).
+  - 세션 3개가 동시에 살아 있어도 HTTP 200 안내문은 오지 않았다. 안내문 구조는 미측정이다.
+  - 지연 중앙값은 4,781ms(정상 7건)다.
+  - 인젝션 pack(pack-05)만 39ms 만에 본문 없는 403이 났다. 원인은 미확인이다.
+- **구현 대조(Main, 네트워크 없음)**: 병합된 T-109a(`BeMyAgentProvider` + `parse_triage_output`)에 c1~c8 응답 본문을 MockTransport로 넣었다. 정상 7건은 7/7 수용되었고 c5는 `FATAL`(`HTTP_403`, 재시도 없음)이었다. Provider는 `guardrail.blocked`를 보지 않는다. T-109b에서 보완한다(TASKS).
+- **미측정**: SP-3 안내문, SP-6 토큰, 플랫폼 차단 시 응답 구조, API 경로 입력 길이, 키 호출 대상 제한(`scope_denied`), 예상 시간당 비용.
+- **한계**: 표본이 작다(정상 7건, 모델 1개). 지연은 클라이언트 측정이고 네트워크를 포함한다. 같은 pack-01 4회에서 분류·신뢰도는 같았지만 `suspected_files` 수와 문장은 달랐다.
+
+## INC-001 T-108 스파이크 스크립트가 요청 본문에 로컬 메타데이터를 실어 보냄 (S10, 영향 낮음)
+- **발견**: 2026-12-22 22:58경 Main이 HTTP 422 원인을 조사하다가 발견했다.
+- **위치·범주**: DEPLOYMENT 10단계의 PowerShell 함수(Main 작성). `Get-Content`로 읽은 pack 문자열에 붙은 숨은 속성을 PowerShell 5.1 `ConvertTo-Json`이 직렬화했다. 그 결과 `input_value`가 객체가 되었다.
+- **외부로 나간 것**: 22:41~22:58의 요청 약 10건이 v0.2 엔드포인트(승인된 수신자)로 갔다. 합성 pack 본문 외에 다음이 함께 실렸다.
+  - 저장소 안의 로컬 파일 경로
+  - D 드라이브의 볼륨 이름
+  - Windows 사용자 폴더 경로(로컬 계정 이름 포함)
+  
+  API 키는 헤더에만 있었고 본문에는 없었다. 비밀값, 실제 데이터, 개인 연락처도 없었다. 값은 이 기록에 적지 않는다.
+- **영향**: 서버가 입력 검증에서 422로 거부했다. LLM이 처리하지 않았을 가능성이 높지만, 플랫폼이 거부된 요청 본문을 로그에 남기는지는 알 수 없다. 키 노출이 없어 키를 폐기하지 않았다. 운영자에게 로그 삭제를 요청하지 않는다. 오너가 이 판단과 아래 조치를 승인했다(2026-12-22).
+- **원인 분석**: 수동 스파이크 경로는 Python 입력 가드레일(`guarded_send`)을 거치지 않는다. pack 자체는 안전했지만 전송 과정에서 붙는 정보를 막는 장치가 없었다. 실제 파이프라인(Python `httpx`, `json=` 직렬화)은 이 문제의 영향을 받지 않는다.
+- **조치**
+  - 함수가 pack을 `[IO.File]::ReadAllText`로 읽게 했다.
+  - 송신 전 검사를 추가했다: 필드 집합 일치, `input_value`가 pack 원문과 같음, 사용자 폴더·계정 이름·PS 메타데이터 없음. 하나라도 어긋나면 보내지 않는다.
+  - 네트워크 없이 가짜 전송으로 3건을 확인했다: 정상 전송, `session_id` 포함 전송, 계정 이름이 든 본문 차단. DEPLOYMENT 10단계에 반영했다.
+  - 오너 승인을 받고 스파이크를 재개했다(23:06).
+- **재발 방지 지시**: T-109b에 "요청 본문에는 문서에 적힌 필드만 들어간다"는 테스트를 넣는다(TASKS T-109b).
 
 ## 병렬 실행 지표 (DEC-014, 줄기 A·B·C 첫 Task)
 시각은 2026-12-21 KST이고 GitHub PR 기록 기준이다. 줄기 세션의 시작 시각은 기록하지 않아 구현 소요 시간은 미정이다.

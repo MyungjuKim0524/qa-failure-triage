@@ -1,0 +1,1166 @@
+{
+  "policy_version": "academy-1",
+  "rule_version": "judge-1",
+  "runs": {
+    "46344944384": {
+      "checks": [
+        {
+          "check_id": "pytest-unit",
+          "counts": null,
+          "reason": "evidence_expired",
+          "required": true,
+          "status": "NOT_RUN"
+        },
+        {
+          "check_id": "pytest-postgres",
+          "counts": null,
+          "reason": "evidence_expired",
+          "required": true,
+          "status": "NOT_RUN"
+        },
+        {
+          "check_id": "vitest",
+          "counts": null,
+          "reason": "evidence_expired",
+          "required": true,
+          "status": "NOT_RUN"
+        },
+        {
+          "check_id": "playwright",
+          "counts": null,
+          "reason": "evidence_expired",
+          "required": true,
+          "status": "NOT_RUN"
+        }
+      ],
+      "reasons": [
+        "check:pytest-unit:evidence_expired",
+        "check:pytest-unit:job_missing",
+        "check:pytest-postgres:evidence_expired",
+        "check:pytest-postgres:job_missing",
+        "check:vitest:evidence_expired",
+        "check:vitest:job_missing",
+        "check:playwright:evidence_expired",
+        "check:playwright:job_missing",
+        "run:artifact_absence_cause_unknown"
+      ],
+      "verdict": "BLOCKED"
+    },
+    "50027604484": {
+      "checks": [
+        {
+          "check_id": "pytest-unit",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 193,
+            "skipped": 1,
+            "total": 194
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "pytest-postgres",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 141,
+            "skipped": 0,
+            "total": 141
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "vitest",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 121,
+            "skipped": 0,
+            "total": 121
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "playwright",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 5,
+            "skipped": 0,
+            "total": 5
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        }
+      ],
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "50027729111": {
+      "checks": [
+        {
+          "check_id": "pytest-unit",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 193,
+            "skipped": 1,
+            "total": 194
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "pytest-postgres",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 141,
+            "skipped": 0,
+            "total": 141
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "vitest",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 121,
+            "skipped": 0,
+            "total": 121
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "playwright",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 5,
+            "skipped": 0,
+            "total": 5
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        }
+      ],
+      "reasons": [
+        "check:pytest-unit:evidence_from_attempt:1",
+        "check:pytest-postgres:evidence_from_attempt:1",
+        "check:playwright:evidence_from_attempt:1"
+      ],
+      "verdict": "PASS"
+    },
+    "50028571454": {
+      "checks": [
+        {
+          "check_id": "pytest-unit",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 193,
+            "skipped": 1,
+            "total": 194
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "pytest-postgres",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 141,
+            "skipped": 0,
+            "total": 141
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "vitest",
+          "counts": {
+            "errors": 0,
+            "failed": 1,
+            "passed": 120,
+            "skipped": 0,
+            "total": 121
+          },
+          "reason": "failed_cases",
+          "required": true,
+          "status": "FAIL"
+        },
+        {
+          "check_id": "playwright",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 5,
+            "skipped": 0,
+            "total": 5
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        }
+      ],
+      "reasons": [
+        "check:vitest:failed_cases"
+      ],
+      "verdict": "FAIL"
+    },
+    "50031777402": {
+      "checks": [
+        {
+          "check_id": "pytest-unit",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 193,
+            "skipped": 1,
+            "total": 194
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "pytest-postgres",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 141,
+            "skipped": 0,
+            "total": 141
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "vitest",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 121,
+            "skipped": 0,
+            "total": 121
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "playwright",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 5,
+            "skipped": 0,
+            "total": 5
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        }
+      ],
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "50032187455": {
+      "checks": [
+        {
+          "check_id": "pytest-unit",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 193,
+            "skipped": 1,
+            "total": 194
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "pytest-postgres",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 141,
+            "skipped": 0,
+            "total": 141
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "vitest",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 121,
+            "skipped": 0,
+            "total": 121
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "playwright",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 5,
+            "skipped": 0,
+            "total": 5
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        }
+      ],
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "50078300101": {
+      "checks": [
+        {
+          "check_id": "pytest-unit",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 193,
+            "skipped": 1,
+            "total": 194
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "pytest-postgres",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 141,
+            "skipped": 0,
+            "total": 141
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "vitest",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 123,
+            "skipped": 0,
+            "total": 123
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "playwright",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 5,
+            "skipped": 0,
+            "total": 5
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        }
+      ],
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "50083115790": {
+      "checks": [
+        {
+          "check_id": "pytest-unit",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 193,
+            "skipped": 1,
+            "total": 194
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "pytest-postgres",
+          "counts": {
+            "errors": 0,
+            "failed": 1,
+            "passed": 140,
+            "skipped": 0,
+            "total": 141
+          },
+          "reason": "failed_cases",
+          "required": true,
+          "status": "FAIL"
+        },
+        {
+          "check_id": "vitest",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 123,
+            "skipped": 0,
+            "total": 123
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "playwright",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 5,
+            "skipped": 0,
+            "total": 5
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        }
+      ],
+      "reasons": [
+        "check:pytest-postgres:failed_cases"
+      ],
+      "verdict": "FAIL"
+    },
+    "50087821169": {
+      "checks": [
+        {
+          "check_id": "pytest-unit",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 193,
+            "skipped": 1,
+            "total": 194
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "pytest-postgres",
+          "counts": {
+            "errors": 0,
+            "failed": 1,
+            "passed": 140,
+            "skipped": 0,
+            "total": 141
+          },
+          "reason": "failed_cases",
+          "required": true,
+          "status": "FAIL"
+        },
+        {
+          "check_id": "vitest",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 123,
+            "skipped": 0,
+            "total": 123
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "playwright",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 5,
+            "skipped": 0,
+            "total": 5
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        }
+      ],
+      "reasons": [
+        "check:pytest-postgres:failed_cases"
+      ],
+      "verdict": "FAIL"
+    },
+    "50129803991": {
+      "checks": [
+        {
+          "check_id": "pytest-unit",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 193,
+            "skipped": 1,
+            "total": 194
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "pytest-postgres",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 141,
+            "skipped": 0,
+            "total": 141
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "vitest",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 123,
+            "skipped": 0,
+            "total": 123
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "playwright",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 5,
+            "skipped": 0,
+            "total": 5
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        }
+      ],
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "50130672035": {
+      "checks": [
+        {
+          "check_id": "pytest-unit",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 198,
+            "skipped": 1,
+            "total": 199
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "pytest-postgres",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 141,
+            "skipped": 0,
+            "total": 141
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "vitest",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 123,
+            "skipped": 0,
+            "total": 123
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "playwright",
+          "counts": {
+            "errors": 0,
+            "failed": 1,
+            "passed": 4,
+            "skipped": 0,
+            "total": 5
+          },
+          "reason": "failed_cases",
+          "required": true,
+          "status": "FAIL"
+        }
+      ],
+      "reasons": [
+        "check:playwright:failed_cases"
+      ],
+      "verdict": "FAIL"
+    },
+    "50131137038": {
+      "checks": [
+        {
+          "check_id": "pytest-unit",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 193,
+            "skipped": 1,
+            "total": 194
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "pytest-postgres",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 141,
+            "skipped": 0,
+            "total": 141
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "vitest",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 123,
+            "skipped": 0,
+            "total": 123
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "playwright",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 5,
+            "skipped": 0,
+            "total": 5
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        }
+      ],
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "50131398334": {
+      "checks": [
+        {
+          "check_id": "pytest-unit",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 198,
+            "skipped": 1,
+            "total": 199
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "pytest-postgres",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 141,
+            "skipped": 0,
+            "total": 141
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "vitest",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 123,
+            "skipped": 0,
+            "total": 123
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "playwright",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 5,
+            "skipped": 0,
+            "total": 5
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        }
+      ],
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "50134157536": {
+      "checks": [
+        {
+          "check_id": "pytest-unit",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 198,
+            "skipped": 1,
+            "total": 199
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "pytest-postgres",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 141,
+            "skipped": 0,
+            "total": 141
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "vitest",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 123,
+            "skipped": 0,
+            "total": 123
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "playwright",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 5,
+            "skipped": 0,
+            "total": 5
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        }
+      ],
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "50134915523": {
+      "checks": [
+        {
+          "check_id": "pytest-unit",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 198,
+            "skipped": 1,
+            "total": 199
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "pytest-postgres",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 141,
+            "skipped": 0,
+            "total": 141
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "vitest",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 123,
+            "skipped": 0,
+            "total": 123
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "playwright",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 5,
+            "skipped": 0,
+            "total": 5
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        }
+      ],
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "50690503493": {
+      "checks": [
+        {
+          "check_id": "pytest-unit",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 211,
+            "skipped": 1,
+            "total": 212
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "pytest-postgres",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 141,
+            "skipped": 0,
+            "total": 141
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "vitest",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 123,
+            "skipped": 0,
+            "total": 123
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "playwright",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 5,
+            "skipped": 0,
+            "total": 5
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        }
+      ],
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "50690726798": {
+      "checks": [
+        {
+          "check_id": "pytest-unit",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 211,
+            "skipped": 1,
+            "total": 212
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "pytest-postgres",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 141,
+            "skipped": 0,
+            "total": 141
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "vitest",
+          "counts": {
+            "errors": 0,
+            "failed": 1,
+            "passed": 122,
+            "skipped": 0,
+            "total": 123
+          },
+          "reason": "failed_cases",
+          "required": true,
+          "status": "FAIL"
+        },
+        {
+          "check_id": "playwright",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 5,
+            "skipped": 0,
+            "total": 5
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        }
+      ],
+      "reasons": [
+        "check:vitest:failed_cases"
+      ],
+      "verdict": "FAIL"
+    },
+    "50697575519": {
+      "checks": [
+        {
+          "check_id": "pytest-unit",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 211,
+            "skipped": 1,
+            "total": 212
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "pytest-postgres",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 141,
+            "skipped": 0,
+            "total": 141
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "vitest",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 123,
+            "skipped": 0,
+            "total": 123
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "playwright",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 5,
+            "skipped": 0,
+            "total": 5
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        }
+      ],
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "50698024867": {
+      "checks": [
+        {
+          "check_id": "pytest-unit",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 211,
+            "skipped": 1,
+            "total": 212
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "pytest-postgres",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 141,
+            "skipped": 0,
+            "total": 141
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "vitest",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 123,
+            "skipped": 0,
+            "total": 123
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "playwright",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 5,
+            "skipped": 0,
+            "total": 5
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        }
+      ],
+      "reasons": [],
+      "verdict": "PASS"
+    },
+    "50702947696": {
+      "checks": [
+        {
+          "check_id": "pytest-unit",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 227,
+            "skipped": 1,
+            "total": 228
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "pytest-postgres",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 141,
+            "skipped": 0,
+            "total": 141
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "vitest",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 123,
+            "skipped": 0,
+            "total": 123
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        },
+        {
+          "check_id": "playwright",
+          "counts": {
+            "errors": 0,
+            "failed": 0,
+            "passed": 5,
+            "skipped": 0,
+            "total": 5
+          },
+          "reason": null,
+          "required": true,
+          "status": "PASS"
+        }
+      ],
+      "reasons": [],
+      "verdict": "PASS"
+    }
+  }
+}
