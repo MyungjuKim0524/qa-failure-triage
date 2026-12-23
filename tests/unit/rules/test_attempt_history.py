@@ -294,9 +294,9 @@ def test_a_leading_zero_name_cannot_stand_in_for_or_hide_the_real_attempt() -> N
     assert result.flaky == ()
 
 
-def test_attempt_zero_and_other_non_canonical_names_are_ignored() -> None:
+def test_other_non_canonical_names_are_ignored() -> None:
     files = good_files()
-    for name in ("junit-frontend-0", "junit-frontend-+1", "junit-frontend-1.0", "junit-frontend-١"):
+    for name in ("junit-frontend-+1", "junit-frontend-1.0", "junit-frontend-١"):
         files[(name, "vitest.xml")] = junit([BAD])
     result = judge(POLICY, evidence(files))  # job attempt 1 uses -1
     assert result.verdict.verdict is Verdict.PASS

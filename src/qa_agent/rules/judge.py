@@ -208,8 +208,8 @@ def _job_code(job: JobFact | None) -> str | None:
 def _numbered_artifacts(check: CheckPolicy, evidence: RunEvidence) -> dict[int, str]:
     """Attempt number -> the real artifact name, for ``<artifact>-<n>`` with a canonical ``n``.
 
-    Canonical means ``str(int(n)) == n`` and ``n > 0``: ``-01`` or ``-0`` name no attempt, so a
-    differently written name can never stand in for (or hide) the real ``-1``.
+    Canonical means ``str(int(n)) == n``: ``-01`` names no attempt, so a differently written
+    name can never stand in for (or hide) the real ``-1``.
     """
     numbered: dict[int, str] = {}
     prefix = check.artifact + "-"
@@ -219,8 +219,7 @@ def _numbered_artifacts(check: CheckPolicy, evidence: RunEvidence) -> dict[int, 
         digits = name[len(prefix) :]
         if _ARTIFACT_SUFFIX.fullmatch("-" + digits) is None or str(int(digits)) != digits:
             continue
-        if int(digits) > 0:
-            numbered[int(digits)] = name
+        numbered[int(digits)] = name
     return numbered
 
 
