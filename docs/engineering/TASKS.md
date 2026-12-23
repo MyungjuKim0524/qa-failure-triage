@@ -46,20 +46,20 @@
 | T-104 | A | 정책 TOML + Judge(필수 job·파일·모듈, 0개 실행, 우선순위) | AC-008~012 | T-102 | L2 | 판정 테스트 + 백업 run 판정이 골든 파일과 일치 → **병합(PR #30, `a4590c8`)**. 검수 REVISE → PASS(VERIFICATION REV-009), 판정 해석은 DEC-024. UNSTABLE(AC-013)은 T-105에서 Judge 입력에 이전 attempt 이력을 더해 처리한다 |
 | T-105 | A | Classifier: attempt 기반 flaky, 환경 시그니처, 클러스터링·메시지 정규화 | AC-013~015 | T-104 | L2 | 50027729111이 UNSTABLE로 판정 |
 | T-106 | B | **입력 가드레일**: 탐지기, Sanitizer, 잔여 탐지 시 차단, 합성 코퍼스 | AC-034, AC-035, AC-037 | T-101 | **L3** | 코퍼스 전부 마스킹, 차단 시 HTTP 0회 → **병합(PR #16, `60a8865`)**. 독립 검수 3회(REVISE 2회 후 PASS, VERIFICATION REV-003). 해석·한계는 DEC-021 |
-| T-107 | A | PackBuilder: 허용 필드, ref 부여, 크기 상한. 변경 diff·테스트 소스는 `DiffSource` 프로토콜로 받고(테스트는 가짜 구현), 실제 GitHub 구현은 T-201 | AC-019, AC-020 | T-105, T-106 | L2 | 실제 실패 5건 pack 생성(T-201 이후 실제 diff), 상한 준수. **크기 상한은 마스킹이 끝난 문자열에 적용한다**(마스킹 표식이 원래 값보다 길 수 있음, T-106 검수). `DiffSource` 시그니처는 T-201 구현(`changed_files`, `file_text`)과 대조 |
+| T-107 | A | PackBuilder: 허용 필드, ref 부여, 크기 상한. 변경 diff·테스트 소스는 `DiffSource` 프로토콜로 받고(테스트는 가짜 구현), 실제 GitHub 구현은 T-201 | AC-019, AC-020 | T-105, T-106 | L2 | 실제 실패 5건 pack 생성(T-201 이후 실제 diff), 상한 준수. **크기 상한은 마스킹이 끝난 문자열에 적용한다**(마스킹 표식이 원래 값보다 길 수 있음, T-106 검수). `DiffSource` 시그니처는 T-201 구현(`changed_files`, `file_text`)과 대조 **T-110 인계(REV-011)**: ① pack `test_key` 형식 확정(PRD·프롬프트는 `tool::file::classname::name`, parser는 `classname::name`. 형식이 다르면 DEC-026의 file 구간 인정 효과가 0) ② log_excerpt의 ANSI 이스케이프 제거(색상 코드가 붙은 경로는 근거로 인정되지 않음) ③ 러너 절대 경로 때문에 생기는 근거 오거부율을 T-112와 함께 측정 |
 | T-108 ✋ | U | **be-myagent**(사용자 직접): Agent `qa-failure-triage` 생성, T-108a의 프롬프트로 플로우 구성(도구 카드 없음), Playground 시험(Sonnet·Opus 계열 모두, DEC-019) → 릴리즈 v0.1 → 배포 → **스파이크 측정**(응답 경로, 세션 동작, 200 안내문, 지연, 모델) → 배포 중지. 측정은 합성 샘플만 사용 | AC-042, DEC-005 | T-108a | L2 | 측정 결과를 M에게 전달 → VERIFICATION 기록, 키는 환경변수로만. **완료(2026-12-22)**: v0.1이 검수에 멈춰 v0.2(Opus 계열, 검수 3분)로 스파이크를 했다. 결과는 DEPLOYMENT 10-1, VERIFICATION MEAS-001. 스크립트의 요청 본문 문제는 INC-001. Sonnet 후보는 v0.3으로 다시 신청 |
 | T-109a | B | LLMProvider 프로토콜, FakeProvider, BeMyAgentProvider(문서화된 요청·응답 형태, MockTransport), 호출 제한·백오프·감사 로그, **HTTP 200 안내문을 실패로 처리** | AC-021, AC-022, AC-025, AC-039, AC-040 | T-101 | **L3** | MockTransport 테스트 통과. **전송 경로는 `guarded_send` 하나뿐이고 `JsonlAuditLog`를 연결한다**(AC-037이 모든 호출에 적용되도록, T-106 검수) → **병합(PR #22, `aed34e9`)**. 독립 검수 REVISE 후 PASS(VERIFICATION REV-005). T-110·T-112 인계 사항은 REV-005 기록 사항 |
 | T-109b | B | 스파이크 결과 반영(응답 경로, `session_id` 사용 여부) + 실제 호출 1회(합성 샘플) + **ReplayProvider**(녹화 응답 재생, 네트워크 없음, 미등록 pack은 명시적 오류)와 `examples/replay/` 녹화본(T-108 스파이크의 **합성 pack 응답 중 Validator 통과분**, 모델명·릴리즈·기록 시각 포함. 릴리즈가 없으면 T-108 6단계 Playground 응답을 출처 `playground`·릴리즈 `없음`으로 쓴다, DEC-022) | AC-025, AC-048 | T-108, T-109a | L2 | 실제 응답이 Validator를 통과하는 기록, 재생 테스트 통과(네트워크 차단 상태). 릴리즈가 없으면 녹화·재생 부분만 먼저 병합하고 실제 호출 1회(AC-025)는 승인 후. **T-108 결과 반영(MEAS-001)**: ① `guardrail.blocked=true`이면 `PROVIDER_INVALID`(재시도 없음) ② 녹화본은 응답 전체가 아니라 정본 텍스트와 메타데이터만 저장(응답에 pack이 되돌아옴) ③ "요청 본문에는 문서에 적힌 필드만 들어간다" 테스트(INC-001 재발 방지) ④ 녹화본 원천은 `data/spike/` c1~c4·c6~c8(v0.2, Validator 통과분) ⑤ 실제 호출과 같은 배포 시간에 pack-05 새 세션 1회와 인젝션 문구를 뺀 변형 1회로 403 원인 분리 |
-| T-110 | B | **출력 가드레일**: Validator(JSON, 스키마, 근거 실존, 값 집합, 개인정보 재검사), 판정 불변 속성 테스트, 인젝션 테스트 | AC-023, AC-024, AC-036, AC-041 | T-106, T-109a | **L3** | 속성 테스트 통과 |
-| T-111 | A | Markdown 리포트(섹션 순서, "후보" 표기, ref 링크). LLM 분석은 계약 모델과 FakeProvider 결과로 시험 | AC-026 | T-105, T-101 | L1 | 골든 리포트 일치 |
-| T-112 | A | CLI `qa-agent analyze --run-dir`, 실제 실패 5건 끝까지 실행(실제 LLM 호출은 T-108·T-109b 이후) + **P1 독립 검수(새 세션, 가드레일 중심)** | AC-027 | T-107, T-110, T-111, T-201 | **L3** | 리포트 5건, 검수 기록 |
+| T-110 | B | **출력 가드레일**: Validator(JSON, 스키마, 근거 실존, 값 집합, 개인정보 재검사), 판정 불변 속성 테스트, 인젝션 테스트 | AC-023, AC-024, AC-036, AC-041 | T-106, T-109a | **L3** | 속성 테스트 통과 → **병합(PR #35, `5d27053`)**. L3 독립 검수 REVISE → PASS(VERIFICATION REV-011), 해석은 DEC-026. 범위 밖 발견은 FU-005·BL-005 |
+| T-111 | A | Markdown 리포트(섹션 순서, "후보" 표기, ref 링크). LLM 분석은 계약 모델과 FakeProvider 결과로 시험 | AC-026 | T-105, T-101 | L1 | 골든 리포트 일치 **T-110 인계**: `suspected_files`·hypothesis는 비신뢰 문자열이다. 텍스트로만 표시하고 남은 보이지 않는 문자·줄 구분자(U+2028 등)는 이스케이프한다(DEC-026) |
+| T-112 | A | CLI `qa-agent analyze --run-dir`, 실제 실패 5건 끝까지 실행(실제 LLM 호출은 T-108·T-109b 이후) + **P1 독립 검수(새 세션, 가드레일 중심)** | AC-027 | T-107, T-110, T-111, T-201 | **L3** | 리포트 5건, 검수 기록 **T-110 인계**: 실제 Judge로 AC-024 재확인과 역방향 import 검사(rules가 llm·guardrails를 import하지 않음), CLI는 `TriageAnalyzer(validator=None)`·`environ=None` 기본값 |
 
 ### P2 정답 데이터와 LLM 평가
 | ID | 줄기 | 목표 | REQ·AC | 선행 | L | 완료 조건 |
 |---|---|---|---|---|---|---|
 | T-201 | C | Collector + RawStore(GitHub REST: runs, attempts, jobs, artifacts, logs), 매니페스트, `verify-archive`, 백업 가져오기, **DiffSource·소스 조회 GitHub 구현**(읽기 전용) | AC-001~004 | T-101 | L2 | 백업과 같은 sha256으로 재수집 → **병합(PR #15, `33d89cd`)**. 후속 수정 FU-002·FU-003 |
 | T-202 ✋ | C+U | lab fork 생성(승인), Actions 활성화, **주입 카탈로그**(`docs/planning/INJECTION_CATALOG.md`) 확정. **27건 중 9건은 다른 계열 에이전트가 독립 설계**(설계 요청서 `eval/injection_brief.md`에 fork 코드·분류별 할당량·카탈로그 형식만 담고 분석기 정보는 제외, 사용자가 해당 에이전트 세션을 실행해 결과를 전달, 실현 가능성만 검토, `authored_by` 기록) | DEC-010, DEC-016, DEC-023 | – | L2 | 카탈로그 27건(독립 9건, 할당량 충족), 설계 요청 원문, 해시. → **병합(PR #29, `c3d666a`)**. lab 저장소는 fork 대신 공개 복사본(DEC-023), 카탈로그 v0.3 27건(독립 9건), 실현 가능성 검토 VERIFICATION REV-010, 중복·분할 규칙 DEC-024. 해시: 카탈로그 `e51d8a26…`, 요청서 `3d5772bd…`, 독립 원문 `12b87f56…` |
-| T-203 | C | 주입 배치 1: NOT_RUN·ENVIRONMENT (fork 브랜치, CI 실행, 수집) | – | T-202, T-201 | L1 | run 수집 완료 |
+| T-203 | C | 주입 배치 1: NOT_RUN·ENVIRONMENT (fork 브랜치, CI 실행, 수집) | – | T-202, T-201 | L1 | run 수집 완료 → **병합(PR #34, `bf962e5`)**. 8건(N01~N04, E01~E04) 모두 의도한 분류가 증적에 드러남(MATCH). lab PR #3~#10은 병합 없이 닫음. 기록 `eval/injection_runs.batch1.*` |
 | T-204 | C | 주입 배치 2: PRODUCT·TEST | – | T-202, T-201 | L1 | 〃 |
 | T-205 | C | 주입 배치 3: FLAKY (반복 실행) | – | T-202, T-201 | L1 | 〃 |
 | T-206 ✋ | U | GT-REAL 라벨링(근거 링크) + **교차 에이전트 라벨 검토**(Codex·Antigravity, 분석기 출력은 보여주지 않음) | – | T-201, T-202 | L2 | 라벨 33건 검토 기록, 불일치 해소 후 동결 |
@@ -71,7 +71,7 @@
 ### P3 영속화와 이력 (줄기 D, 줄기 B 종료 후 시작)
 | ID | 줄기 | 목표 | REQ·AC | 선행 | L | 완료 조건 |
 |---|---|---|---|---|---|---|
-| T-301 ✋ | D | Docker 기동(사용자), PG 컨테이너·D 볼륨 승인, SQLAlchemy 모델, Alembic 최초 마이그레이션 | REQ-010 | T-002, T-101 | L3(DB) | `alembic upgrade head` 성공 |
+| T-301 ✋ | D | Docker 기동(사용자), PG 컨테이너·D 볼륨 승인, SQLAlchemy 모델, Alembic 최초 마이그레이션 | REQ-010 | T-002, T-101 | L3(DB) | `alembic upgrade head` 성공 **T-110 인계**: `analysis` 테이블에 `output_masked`, `output_mask_counts` 컬럼 |
 | T-302 | D | 적재 리포지토리(upsert, run 단위 트랜잭션), `rebuild`. 파이프라인 연결(`analyze`→저장)은 T-112 이후 M이 배선 | AC-002, AC-028 | T-301 | L2 | 두 번 적재해도 행 수 같음 |
 | T-303 | D | Comparator | AC-016~018 | T-302 | L2 | AC-016 정확히 1건 |
 | T-304 | D | FastAPI 읽기 전용 API + OpenAPI 생성·`--check` | AC-029 | T-302 | L2 | 쓰기 메서드 405 |
@@ -149,6 +149,7 @@ M이 VERIFICATION에 기록한다: 줄기별 소요 시간, 병합 충돌 수, �
 | FU-002 | C | T-201 REV-002 | importer가 artifact 이름을 디스크 목록(`iterdir`)에서, 만료 여부를 MANIFEST에 없는 `artifacts.log`에서 정한다. MANIFEST에 없는 파일이 끼면 AC-003의 만료 신호가 사라질 수 있다. 이름은 MANIFEST 항목에서 뽑고 만료는 "목록에 든 artifact 0개"를 기준으로 → **병합(PR #24, `5ca1bf4`, REV-007 PASS)** | 중간 |
 | FU-003 | C | T-201 REV-002 | RawStore `put_many`와 collector의 artifact 이름 중복 검사가 대소문자를 구분한다. Windows에서 뒤 파일이 앞 파일을 덮어쓴다. `lower()` 기준으로 중복 거부(safe_zip과 같게) → **병합(PR #24, `5ca1bf4`, REV-007 PASS)** | 중간 |
 | FU-004 | C | T-201 REV-002 | 경미 3건: 1차 rate limit에서 `x-ratelimit-reset` 무시(즉시 실패, 안전 쪽), import 시 다시 읽은 파일의 sha 재확인 없음, `evidence-archive` 쓰기 금지가 CLI에만 있음(라이브러리 직접 호출은 막지 않음) | 경미 |
+| FU-005 | B | T-110 REV-011(범위 밖 X1) | 입력 가드레일: diff 삭제 줄처럼 `-` 바로 뒤에 오는 Git Bash 사용자 경로(`-/c/Users/<이름>/…`)가 마스킹되지 않는다(`+`·`-C:\Users`·`-/mnt/c/Users`는 마스킹됨). 원인은 `detectors.py`의 lookbehind에 `-`가 있음. `./c/Users/…`도 같다. DEC-021 원칙으로 처리. 가드레일 코드라 **L3 독립 검수** 필요. 줄기 B가 다음 Task 전에 먼저 처리 | 중간 |
 
 ## 백로그 (아직 Task가 아닌 메모, MVP 범위 동결 중에는 여기에만 모은다)
 | ID | 내용 | 시점 | 비고 |
@@ -157,6 +158,7 @@ M이 VERIFICATION에 기록한다: 줄기별 소요 시간, 병합 충돌 수, �
 | BL-002 | **(완료 2026-12-23)** **DEPLOYMENT 갱신**: T-108 결과(SP-1~8, 키 설정, 함수 수정)를 DEPLOYMENT 10-1에 반영했다 | – | 남은 미확인: 생성 화면 실제 항목, 첨부 형식 제한의 문서화(Playground 관찰만 있음). Stringify 출력은 JSON 코드 펜스로 확정되어 Parser 템플릿 대안은 필요 없다 |
 | BL-003 | **가드레일 카드 문서 확인**: be-myagent 빌더에 있는 가드레일 카드의 동작을 문서로 확인한다(입력·출력 검사 방식, 차단 시 응답 형태, 우리 로컬 가드레일과의 중복 여부). 지금 플로우에는 넣지 않았다 | MVP 이후 또는 T-108 후반에 여유가 있을 때 | 근거: 카드 동작이 문서에 없어 효과를 판단할 수 없다. 로컬 가드레일(AC-034~037, AC-023~024, AC-036, AC-041)이 기준선이며 이 카드가 있어도 대체하지 않는다. 플로우를 바꾸면 새 릴리즈와 검수가 필요하다 |
 | BL-004 | **FU-001 잔여 형태**: 유니코드 따옴표(`“authorization”, “token X”`), 백틱, `;`로 구분한 authorization 쌍과, 값 문자열 안에 줄바꿈이 든 형태에서는 `token`·자체 방식 값이 남는다(Bearer·Basic은 BEARER 탐지기가 잡음) | MVP 이후. 실제 CI 로그에서 나타나면 앞당긴다 | 출처 REV-006. DEC-021의 "경계가 애매하면 더 가린다" 원칙으로 처리 |
+| BL-005 | **마스킹 표지 위장**: `MARKER_RE`(`\[MASKED:[A-Z_]+\]`)가 알려진 탐지기 라벨이 아닌 값도 표지로 인정한다. 대문자와 `_`로만 된 비밀값을 `[MASKED:<값>]`으로 쓰면 입력·출력 모두 이미 가린 값으로 보고 넘어간다 | MVP 이후. DetectorKind 라벨로만 제한 | 출처 REV-011(X2). 이런 형태의 비밀값은 드물다 |
 
 ## 위험 표
 | 위험 | 영향 | 대응 |

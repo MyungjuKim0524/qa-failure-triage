@@ -120,19 +120,27 @@ tests/         unit/, golden/, fixtures/(백업에서 잘라낸 최소 파일)
 | Name | Type | As List | 로컬 검증 |
 |---|---|---|---|
 | category | str | – | `allowed_categories` 안의 값 |
-| hypothesis | str | – | 1~600자 |
-| evidence_refs | str | ✓ | 1개 이상, 모두 pack의 ref 안 (AC-023) |
-| suspected_files | str | ✓ | pack 안에 등장한 경로만 |
+| hypothesis | str | – | 1~600자, 보이는 문자 1개 이상, 제어 문자 금지 |
+| evidence_refs | str | ✓ | 1개 이상, 모두 pack의 ref 안 (AC-023), 중복 없음 |
+| suspected_files | str | ✓ | evidence source·text의 경로 토큰, 또는 `cluster.test_key`가 `tool::file::…` 형식(첫 구간 = `cluster.tool`)일 때 file 구간의 경로 토큰과 정확히 일치(정규화 없음). 중복 없음 (AC-023, DEC-026) |
 | confidence | str | – | LOW / MEDIUM / HIGH |
-| next_check | str | – | 1~300자 |
-| insufficient_evidence | bool | – | true이면 category는 TO_INVESTIGATE여야 함 |
+| next_check | str | – | 1~300자, 보이는 문자 1개 이상, 제어 문자 금지 |
+| insufficient_evidence | bool | – | true이면 category는 TO_INVESTIGATE, confidence는 LOW여야 함 |
 
-**출력 가드레일(Validator) 순서**
-1. 전체 펜스 제거 후 JSON 파싱(실패 또는 안내문 → `PROVIDER_INVALID`, AC-022)
-2. 스키마 검사
-3. 근거 실존 검사(→ `REJECTED_UNGROUNDED`)
-4. 개인정보 재검사(PRIV-003)
-5. `ACCEPTED`
+**출력 가드레일(Validator) 순서** (처음 실패한 단계에서 멈춘다. DEC-026)
+1. 전체 펜스 제거 후 JSON 파싱(실패 또는 안내문 → `PROVIDER_INVALID` `NOT_TRIAGE_JSON`, AC-022)
+2. strict 스키마 검사(7개 필드 필수, 기본값 채우지 않음 → `SCHEMA_STRICT`)
+3. 값 집합 검사(→ `PROVIDER_INVALID`)
+   - category가 허용 값 안이고 NOT_RUN이 아님 → `CATEGORY_NOT_ALLOWED`
+   - insufficient이면 TO_INVESTIGATE·LOW → `INSUFFICIENT_NOT_LOW`
+   - 공백·폭 없는 문자(Default_Ignorable)만인 텍스트 금지 → `BLANK_TEXT`
+   - `evidence_refs`·`suspected_files` 중복 금지 → `DUPLICATE_ITEM`(목록 길이가 pack 안으로 묶인다)
+4. 근거 실존 검사(→ `REJECTED_UNGROUNDED` `REF_NOT_IN_PACK`/`FILE_NOT_IN_PACK`, 재시도 없음)
+5. 문자 검사: 모든 문자열(목록 항목 포함)의 C0(탭·LF·CR 제외)·DEL·C1·양방향 제어 문자 → `PROVIDER_INVALID` `CONTROL_CHAR`
+6. 개인정보 재검사(PRIV-003, → `OUTPUT_PII_RESIDUAL`/`OUTPUT_PII_UNMASKABLE`)
+7. `ACCEPTED`
+
+`PROVIDER_INVALID`는 1회 재시도한다. 중복은 근거 검사 앞, 제어 문자는 근거 검사 뒤에 본다. 근거는 **전송한(마스킹된) pack** 기준이다. 주입한 추가 validator는 1~6을 통과한 뒤에만 실행되고 거부로만 바꿀 수 있다. 표시 쪽(리포트·화면)은 `suspected_files`·텍스트를 비신뢰 문자열로 다루고 남은 보이지 않는 문자·줄 구분자(U+2028 등)를 이스케이프한다.
 
 판정 필드는 출력 계약에 아예 없다. LLM 출력은 판정 데이터 구조에 쓸 수 있는 경로가 없다(AC-024).
 
