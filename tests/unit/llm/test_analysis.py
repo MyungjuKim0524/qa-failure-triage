@@ -38,6 +38,8 @@ RECORD_FIELDS = {
     "outcome",
     "reason",
     "output",
+    "output_masked",
+    "output_mask_counts",
     "created_at",
 }
 
@@ -77,6 +79,8 @@ def test_valid_answer_is_accepted_and_recorded(make_analyzer, pack01):
         "outcome": "ACCEPTED",
         "reason": None,
         "output": VALID_OUTPUT,
+        "output_masked": False,
+        "output_mask_counts": {},
         "created_at": "2026-12-21T00:00:00+00:00",
     }
     assert len(rec["analysis_id"]) == 32

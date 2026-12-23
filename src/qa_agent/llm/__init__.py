@@ -1,5 +1,6 @@
 """LLM adapter (T-109a): provider contract, be-myagent and fake providers, call limits,
-and the triage analyzer, which is the only path from an Evidence Pack to a provider."""
+and the triage analyzer, which is the only path from an Evidence Pack to a provider and
+always applies the output guardrail (T-110) to answers."""
 
 from qa_agent.llm.analysis import (
     AnalysisRecord,
