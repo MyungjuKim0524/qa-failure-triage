@@ -9,9 +9,18 @@
 #
 # A check with `required = false` may become N/A (with a reason) when its job is not part of
 # the run. A required check can never be N/A (AC-012).
+#
+# Classifier settings (T-105, AC-014; they do not change the verdict):
+# - `test_step`: part of the CI step name that runs this check's tests (case-insensitive).
+#   A failed step before it, in the same job, is read as an environment failure ("the tests never
+#   started"). Without `test_step` that rule is not applied to the check.
+# - `non_environment_steps`: parts of step names whose failure is a code or quality finding even
+#   though it comes before the tests (lint, generated-doc check). It is not environment.
+# A step that is itself the test step of any check in the job is never read as environment by
+# position. Step names change between workflow versions, so the match is by substring.
 
 [policy]
-version = "academy-1"
+version = "academy-2"
 workflow = "CI"
 
 [[check]]
@@ -21,6 +30,8 @@ tool = "pytest"
 artifact = "junit-backend"
 file = "pytest-unit.xml"
 required = true
+test_step = "unit tests"
+non_environment_steps = ["lint", "Generated API and ERD docs"]
 
 [[check]]
 id = "pytest-postgres"
@@ -33,6 +44,8 @@ required_modules = [
   "tests/test_auth_rbac_integration.py",
   "tests/test_postgres_integration.py",
 ]
+test_step = "integration tests"
+non_environment_steps = ["lint", "Generated API and ERD docs"]
 
 [[check]]
 id = "vitest"
@@ -41,6 +54,8 @@ tool = "vitest"
 artifact = "junit-frontend"
 file = "vitest.xml"
 required = true
+test_step = "Vitest"
+non_environment_steps = ["lint"]
 
 [[check]]
 id = "playwright"
@@ -49,3 +64,4 @@ tool = "playwright"
 artifact = "junit-e2e"
 file = "playwright.xml"
 required = true
+test_step = "Playwright E2E"

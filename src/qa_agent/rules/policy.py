@@ -20,7 +20,19 @@ _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 _MODULE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./-]*$")
 _TOP_KEYS = frozenset({"policy", "check"})
 _POLICY_KEYS = frozenset({"version", "workflow"})
-_CHECK_KEYS = frozenset({"id", "job", "tool", "artifact", "file", "required", "required_modules"})
+_CHECK_KEYS = frozenset(
+    {
+        "id",
+        "job",
+        "tool",
+        "artifact",
+        "file",
+        "required",
+        "required_modules",
+        "test_step",
+        "non_environment_steps",
+    }
+)
 _CHECK_REQUIRED_KEYS = frozenset({"id", "job", "tool", "artifact", "file", "required"})
 
 
@@ -39,6 +51,11 @@ class CheckPolicy:
     file: str
     required: bool
     required_modules: tuple[str, ...] = ()
+    # Classifier only (T-105): the step that runs this check's tests, and steps before it whose
+    # failure is a code or quality finding (lint, generated-doc check) rather than environment.
+    # Both are matched as case-insensitive substrings of the CI step name.
+    test_step: str | None = None
+    non_environment_steps: tuple[str, ...] = ()
 
     def module_matches(self, test_key: str, module: str) -> bool:
         """Whether a test key (``<classname>::<name>``) belongs to a policy module.
@@ -112,6 +129,16 @@ def _check(raw: Any, index: int) -> CheckPolicy:
             raise PolicyError(f"{where}: unsafe module path")
     if len(set(modules)) != len(modules):
         raise PolicyError(f"{where}: duplicate required module")
+    test_step = raw.get("test_step")
+    if test_step is not None and (not isinstance(test_step, str) or not test_step.strip()):
+        raise PolicyError(f"{where}: 'test_step' must be a non-empty string")
+    quality = raw.get("non_environment_steps", [])
+    if (
+        not isinstance(quality, list)
+        or not all(isinstance(q, str) and q.strip() for q in quality)
+        or len(set(quality)) != len(quality)
+    ):
+        raise PolicyError(f"{where}: 'non_environment_steps' must be a list of distinct strings")
     return CheckPolicy(
         id=check_id,
         job=_text(raw, "job", where),
@@ -120,6 +147,8 @@ def _check(raw: Any, index: int) -> CheckPolicy:
         file=file,
         required=required,
         required_modules=tuple(modules),
+        test_step=test_step,
+        non_environment_steps=tuple(quality),
     )
 
 

@@ -14,6 +14,8 @@ entry for the same path in `evidence-archive/MANIFEST.sha256`
 | `run-50702947696/playwright.xml` | 50702947696 | AC-005 aggregates | 1474 | `b7963c237c57455b8c17f673f2f42e5dbcf83e98c7af3e590cb5f98d40138da3` |
 | `run-50130672035/playwright.xml` | 50130672035 | AC-006 Korean case names, 1 failure | 4938 | `204ceb0761a243b6bd17ce5afacae78540b5f44c5f38f3629e8156bc7fead24d` |
 | `run-50083115790/pytest-postgres.xml` | 50083115790 | real pytest failure | 21983 | `5ee01c103db019b3e58440072bc24859967fa739ed2cdd98fa3f89b722bc1623` |
+| `run-50027729111/vitest-attempt1.xml` | 50027729111 (`junit-frontend-1`) | AC-013 attempt 1, 1 real failure | 229058 | `74b43b8935e0ab9544551a2cbb7049babc702365051f47fa27382e0c4cc0c2da` |
+| `run-50027729111/vitest-attempt2.xml` | 50027729111 (`junit-frontend-2`) | AC-013 attempt 2, all passed | 228276 | `0baa612ce48be03bde7dde18f9f6a93bfe6410e376afca8c7405affb761141eb` |
 
 ## Privacy scan (before commit)
 
