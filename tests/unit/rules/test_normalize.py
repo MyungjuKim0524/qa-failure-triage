@@ -132,3 +132,23 @@ def test_failure_text_falls_back_to_the_head_of_the_body() -> None:
 
 def test_failure_text_with_nothing_is_empty() -> None:
     assert failure_text(None, None, None) == ""
+
+
+# ------------------------------------------------------------------- placeholders, one each
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("on 2026-12-17 x", "on <date> x"),
+        ("at 10:11:12 x", "at <time> x"),
+        ("at 2026-12-17T10:11:12Z x", "at <ts> x"),
+        ("see tmpa1b2/src/a.tsx:3 x", "see <path> x"),
+        ("see tmpc3d4/src/a.tsx:3 x", "see <path> x"),
+        (r"see C:\build\a.py x", "see <path> x"),
+        ("at 0x7f3a x", "at <hex> x"),
+        ("sha 9db77696cb18 x", "sha <hash> x"),
+        ("id 123e4567-e89b-12d3-a456-426614174000 x", "id <uuid> x"),
+        ("v 17.6.2 x", "v <n> x"),
+    ],
+)
+def test_each_kind_of_variable_part_has_its_own_placeholder(text: str, expected: str) -> None:
+    assert normalize_message(text) == expected

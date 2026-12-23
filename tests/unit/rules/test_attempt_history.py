@@ -219,3 +219,18 @@ def test_judge_result_repr_does_not_show_raw_failure_text() -> None:
     result = judge(POLICY, evidence(files, run_conclusion="failure"))
     assert result.failed_cases  # the raw details are there for the Classifier ...
     assert "trace" not in repr(result)  # ... but not in the repr (logs, tracebacks)
+
+
+# ------------------------------------------------ a test key that repeats inside one file
+def test_a_key_repeated_in_the_earlier_file_counts_as_failed_if_any_copy_failed() -> None:
+    """Retries inside one file: the worst copy decides, in either order."""
+    for order in ([CASE, BAD], [BAD, CASE]):
+        result = judge(POLICY, frontend_run({1: order, 2: [CASE]}, job_attempt=2))
+        assert result.verdict.verdict is Verdict.UNSTABLE, order
+        assert result.flaky[0].attempts[0].status is TestStatus.FAILED
+
+
+def test_a_key_repeated_in_the_final_file_with_one_failed_copy_is_a_failure() -> None:
+    result = judge(POLICY, frontend_run({1: [BAD], 2: [CASE, BAD]}, job_attempt=2))
+    assert result.verdict.verdict is Verdict.FAIL
+    assert result.flaky == ()

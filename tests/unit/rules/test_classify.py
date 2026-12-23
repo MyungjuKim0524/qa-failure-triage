@@ -149,6 +149,32 @@ def test_ac014_ordinary_failures_are_not_environment(message: str) -> None:
     assert result.llm_targets == (cluster,)
 
 
+def test_environment_text_in_the_stack_and_not_in_the_message_is_found() -> None:
+    body = "OperationalError\n  File x.py\npsycopg.OperationalError: Connection refused\n"
+    data = (
+        '<testsuites><testsuite name="s" tests="1"><testcase classname="tests.t" name="test_x">'
+        f'<failure message="OperationalError">{body}</failure></testcase></testsuite></testsuites>'
+    ).encode()
+    files = good_files()
+    files[("junit-backend-1", "pytest-unit.xml")] = data
+    _, result = run_classify(files, jobs_with(Backend="failure"), run_conclusion="failure")
+    (cluster,) = result.clusters
+    assert cluster.rule == ENV_CONNECTION_REFUSED
+    assert cluster.category is Category.ENVIRONMENT
+
+
+def test_a_signature_far_down_the_stack_is_not_searched() -> None:
+    body = "\n".join(["frame"] * 60 + ["Connection refused"])
+    data = (
+        '<testsuites><testsuite name="s" tests="1"><testcase classname="tests.t" name="test_x">'
+        f'<failure message="OperationalError">{body}</failure></testcase></testsuite></testsuites>'
+    ).encode()
+    files = good_files()
+    files[("junit-backend-1", "pytest-unit.xml")] = data
+    _, result = run_classify(files, jobs_with(Backend="failure"), run_conclusion="failure")
+    assert result.clusters[0].category is None
+
+
 # ------------------------------------------------------- environment signatures: step position
 def test_ac014_a_setup_step_that_failed_before_the_tests_is_environment() -> None:
     backend = backend_steps(s5="failure", s6="skipped", s7="skipped", s8="skipped", s9="skipped")
@@ -194,6 +220,18 @@ def test_a_failed_lint_step_before_the_tests_is_not_environment() -> None:
     del files[("junit-backend-1", "pytest-postgres.xml")]
     _, result = run_classify(files, jobs_with(backend, Backend="failure"), run_conclusion="failure")
     (cluster,) = result.clusters
+    assert cluster.category is None
+    assert result.llm_targets == (cluster,)
+
+
+def test_a_failed_step_after_the_tests_is_not_environment() -> None:
+    """Only a step before the test step can mean "the tests never started"."""
+    backend = (*backend_steps(), StepFact(10, "Upload backend test reports", "failure"))
+    _, result = run_classify(
+        good_files(), jobs_with(backend, Backend="failure"), run_conclusion="failure"
+    )
+    (cluster,) = result.clusters
+    assert cluster.kind is ClusterKind.STEP
     assert cluster.category is None
     assert result.llm_targets == (cluster,)
 
