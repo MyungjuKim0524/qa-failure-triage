@@ -80,7 +80,14 @@
     {"id": "auth-header-variant-tuple-str-list", "kind": "AUTH_HEADER", "variant": "variant", "text": "pairs: [(\"X-Authorization\", \"Custom SYNTHopaque0011 realm\")]\npairs: ['proxy-authorization' ,'SYNTHopaque0012']]", "secrets": ["SYNTHopaque0011", "SYNTHopaque0012"]},
     {"id": "auth-header-variant-tuple-multiline", "kind": "AUTH_HEADER", "variant": "variant", "text": "headers = [\n    (\n        \"authorization\",\n        \"token SYNTHopaque0013\",\n    ),\n]", "secrets": ["SYNTHopaque0013"]},
     {"id": "auth-header-variant-tuple-json-escaped", "kind": "AUTH_HEADER", "variant": "variant", "text": "raw=[[\\\"Authorization\\\", \\\"token SYNTHopaque0014\\\"]]", "secrets": ["SYNTHopaque0014"]},
-    {"id": "phone-variant-abbreviated-prefix-dot", "kind": "PHONE", "variant": "variant", "text": "Tel.010-0000-0012 / TEL.0200000015 / No.031-000-0016 / Mob.01000000017", "secrets": ["010-0000-0012", "0200000015", "031-000-0016", "01000000017"]}
+    {"id": "phone-variant-abbreviated-prefix-dot", "kind": "PHONE", "variant": "variant", "text": "Tel.010-0000-0012 / TEL.0200000015 / No.031-000-0016 / Mob.01000000017", "secrets": ["010-0000-0012", "0200000015", "031-000-0016", "01000000017"]},
+    {"id": "windows-path-variant-gitbash-diff-removed-line", "kind": "WINDOWS_USER_PATH", "variant": "variant", "text": "-/c/Users/fixture16/proj/a.py", "secrets": ["fixture16"]},
+    {"id": "windows-path-variant-gitbash-dot-relative", "kind": "WINDOWS_USER_PATH", "variant": "variant", "text": "cd ./c/Users/fixture17/x && cat ../c/Users/fixture18/y", "secrets": ["fixture17", "fixture18"]},
+    {"id": "windows-path-variant-gitbash-diff-hunk", "kind": "WINDOWS_USER_PATH", "variant": "variant", "text": "diff --git a/config/paths.txt b/config/paths.txt\n--- a/config/paths.txt\n+++ b/config/paths.txt\n@@ -1,4 +1,4 @@\n-/c/Users/fixture19/proj/a.py\n+/c/Users/fixture20/proj/a.py\n /c/Users/fixture21/proj/b.py\n-./c/Users/fixture22/proj/c.py", "secrets": ["fixture19", "fixture20", "fixture21", "fixture22"]},
+    {"id": "windows-path-variant-diff-header-absolute", "kind": "WINDOWS_USER_PATH", "variant": "variant", "text": "diff --git a/C:/Users/fixture23/one.txt b/C:/Users/fixture23/two.txt\n--- a/C:/Users/fixture23/one.txt\n+++ b/mnt/c/Users/fixture24/two.txt", "secrets": ["fixture23", "fixture24"]},
+    {"id": "windows-path-variant-gitbash-dash-quote-space-name", "kind": "WINDOWS_USER_PATH", "variant": "variant", "text": "- \"/c/Users/Fixture Person25/a.py\"\n-'/c/Users/Fixture Person26'\n-/c/Users/Fixture Person27/proj/a.py", "secrets": ["Fixture Person25", "Person25", "Fixture Person26", "Person26", "Fixture Person27", "Person27"]},
+    {"id": "windows-path-variant-gitbash-dash-dot-uppercase", "kind": "WINDOWS_USER_PATH", "variant": "variant", "text": "-/C/USERS/fixture28/x and ./D/users/fixture29/y", "secrets": ["fixture28", "fixture29"]},
+    {"id": "windows-path-variant-gitbash-double-slash", "kind": "WINDOWS_USER_PATH", "variant": "variant", "text": "docker run -v //c/Users/fixture30/proj:/app; open file:///c/Users/fixture31/report.html", "secrets": ["fixture30", "fixture31"]}
   ],
   "keep": [
     {"id": "keep-reserved-emails", "text": "users: a@example.com, b@ci.example.org, c@example.net, d@host.invalid, e@svc.test, f@app.localhost"},
@@ -92,6 +99,7 @@
     {"id": "keep-pass-words", "text": "12 passed, 1 failed; passed=12 failed=1 bypass=on; compass: north"},
     {"id": "keep-hex-hashes", "text": "commit deadbeef0212345678ab built c0101234567e (object a9f0212345678)"},
     {"id": "keep-unquoted-authorization-word", "text": "401 missing authorization, retrying in 5s; authorization , skipped"},
-    {"id": "keep-decimal-fractions", "text": "elapsed=3.01098765432s ratio 0.0298765432 load 1.0312340000"}
+    {"id": "keep-decimal-fractions", "text": "elapsed=3.01098765432s ratio 0.0298765432 load 1.0312340000"},
+    {"id": "keep-users-segment-inside-deeper-paths", "text": "/srv/app/c/Users/list.py, web/src/c/users/view.ts, https://cdn.example.com/c/users/list?page=2, --- a/c/users/model.py"}
   ]
 }

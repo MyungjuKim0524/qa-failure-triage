@@ -169,8 +169,13 @@ _EMAIL = re.compile(
 # (at most 64 characters). When no delimiter is found within that range the end of the
 # name is unknown, so the first three words are masked (ambiguous -> mask more; names
 # have at most three parts in practice).
+# The Git Bash form starts after any character but a letter or digit, like the drive
+# form: '-' (diff removed line "-/c/Users/..."), '.' ("./c/Users", "../c/Users"), '/'
+# (Docker "-v //c/Users/...", "file:///c/Users/...") and '_' all begin a user path in
+# practice (FU-005; ambiguous -> mask more, DEC-021). A letter or digit before it means
+# a deeper path segment ("/srv/app/c/Users", "a/c/users") and is left alone.
 _WINDOWS_USER_PATH = re.compile(
-    r"(?i:(?<![A-Za-z0-9])[a-z][:$]|/mnt/[a-z]|(?<![A-Za-z0-9./_-])/[a-z])"
+    r"(?i:(?<![A-Za-z0-9])[a-z][:$]|/mnt/[a-z]|(?<![A-Za-z0-9])/[a-z])"
     r"(?:\\+|/)(?i:users)(?:\\+|/)"
     r"([^\\/\r\n\t\"'<>|:*?\[\];,=]{1,64}?(?=[\\/\r\n\t\"'<>|:*?\[\];,=]|$)"
     r"|[^\\/\s\"'<>|:*?\[\];,=]++(?:[ ]++[^\\/\s\"'<>|:*?\[\];,=]++){0,2})"

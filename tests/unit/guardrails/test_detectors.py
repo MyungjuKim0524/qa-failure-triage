@@ -147,6 +147,56 @@ def test_non_secret_key_does_not_hide_a_following_secret_pair(sanitizer):
     assert report.mask_counts == {"SECRET_KV": 2}
 
 
+# FU-005: a Git Bash user path (/c/Users/<name>) starts at any non-alphanumeric
+# character, like the drive-letter form. The punctuation that used to be excluded
+# ('-', '.', '/', '_') begins a user path in practice: diff removed lines, relative
+# "./" and "../", Docker "-v //c/Users/..." and "file:///c/Users/...".
+@pytest.mark.parametrize(
+    "prefix",
+    ["-", ".", "..", "/", "_", "--- ", "@@ -1 +1 @@\n-", "x-", "x.", "x_", '"-', "'.", "(-"],
+)
+@pytest.mark.parametrize("name", ["fx16", "Fx Sixteen", "FX16"])
+@pytest.mark.parametrize("users", ["/c/Users/", "/C/USERS/", "/d/users/"])
+def test_gitbash_user_path_after_punctuation_is_masked(sanitizer, prefix, name, users):
+    masked, report = sanitizer.sanitize_text(f"{prefix}{users}{name}/proj/a.py")
+    assert masked == f"{prefix}{users}{marker('WINDOWS_USER_PATH')}/proj/a.py"
+    assert report.mask_counts == {"WINDOWS_USER_PATH": 1}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Over-masking accepted under DEC-021 (ambiguous -> mask more): a "c" directory
+        # reached through "./" or "//" inside a longer path is treated as a user path.
+        "/srv/app/./c/Users/fx17/a.py",
+        "https://api.fixture.example//c/users/fx17",
+        "build-/c/users/fx17",
+    ],
+)
+def test_users_segment_after_punctuation_inside_longer_paths_is_masked(sanitizer, text):
+    masked, _ = sanitizer.sanitize_text(text)
+    assert "fx17" not in masked
+    assert marker("WINDOWS_USER_PATH") in masked
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Unchanged by FU-005: a letter or digit right before "/c/Users" means the
+        # segment is part of a deeper path, not a Git Bash drive root.
+        "/srv/app/c/Users/fx18/a.py",
+        "web/src/c/users/view.ts",
+        "https://cdn.fixture.example/c/users/list?page=2",
+        "--- a/c/users/model.py",
+        "v2/c/Users/fx18",
+    ],
+)
+def test_users_segment_after_alphanumeric_is_not_a_user_path(sanitizer, text):
+    masked, report = sanitizer.sanitize_text(text)
+    assert masked == text
+    assert report.mask_count == 0
+
+
 ADVERSARIAL = {
     "repeated-keyword-token": "x_token_" * 1500,
     "underscore-run": "a_" * 6000,
@@ -176,6 +226,10 @@ ADVERSARIAL = {
     "authorization-tuple-comma-run": "'authorization', " * 700,
     "authorization-tuple-comma-newlines": "('authorization'," + "\n" * 12000,
     "phone-dot-prefix-run": "Tel." * 3000,
+    "gitbash-dash-path-repeated": "-/c/Users/" * 1200,
+    "gitbash-dot-path-spaced-names": "./c/Users/a b " * 850,
+    "gitbash-slash-run": "/" * 6000 + "c/Users/" + "word " * 1200,
+    "gitbash-dash-path-no-delimiter": "-/c/Users/" + "word " * 2400,
 }
 
 

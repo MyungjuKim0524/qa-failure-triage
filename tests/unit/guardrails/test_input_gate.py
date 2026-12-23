@@ -212,6 +212,33 @@ def test_residual_check_sees_strings_decoded_from_the_sent_payload(pack01, tmp_p
     assert "fixture pass" not in wire and "phrase" not in wire and "token x1" not in wire
 
 
+def _with_gitbash_paths(pack: EvidencePack) -> EvidencePack:
+    # FU-005: diff removed line and "./" relative Git Bash user paths.
+    data = pack.model_dump(mode="json")
+    data["evidence"][0]["text"] += (
+        "\n@@ -1,2 +1,2 @@\n-/c/Users/fixture-gb16/proj/a.py\n+./c/Users/fixture-gb17/proj/a.py"
+    )
+    return EvidencePack.model_validate(data)
+
+
+def test_gitbash_user_paths_after_dash_or_dot_are_residual_findings(pack01, tmp_path):
+    result, transport, _ = _run(
+        _with_gitbash_paths(pack01), NoopSanitizer.from_secret_values(), tmp_path
+    )
+    assert transport.requests == []
+    assert result.outcome is AnalysisOutcome.BLOCKED_BY_GUARDRAIL
+    assert result.audit.residual_kinds == {"WINDOWS_USER_PATH": 2}
+
+
+def test_gitbash_user_paths_after_dash_or_dot_are_masked_before_sending(pack01, tmp_path):
+    sanitizer = Sanitizer.from_config(CONFIG_PATH, ENVIRON)
+    result, transport, _ = _run(_with_gitbash_paths(pack01), sanitizer, tmp_path)
+    assert len(transport.requests) == 1 and result.audit.residual_count == 0
+    assert result.audit.mask_counts == {"WINDOWS_USER_PATH": 2}
+    wire = transport.requests[0].content.decode("utf-8")
+    assert "fixture-gb16" not in wire and "fixture-gb17" not in wire
+
+
 # ------------------------------------------------------------------ AC-037
 def test_audit_record_has_hash_size_masks_release_and_no_body(pack01, tmp_path):
     dirty = _dirty(pack01)
