@@ -9,14 +9,21 @@ The answer is untrusted data. :func:`validate_output` decides, in this order
    present (a missing ``suspected_files`` is not defaulted)              -> PROVIDER_INVALID
 3. value sets: category in the pack's ``allowed_categories`` and never ``NOT_RUN``
    (a rule category); ``insufficient_evidence`` implies ``TO_INVESTIGATE`` and ``LOW``;
-   ``hypothesis`` and ``next_check`` are not blank                       -> PROVIDER_INVALID
+   ``hypothesis`` and ``next_check`` are not blank (only whitespace and invisible,
+   default-ignorable characters such as U+200B is blank); ``evidence_refs`` and
+   ``suspected_files`` have no duplicate entry, so their length is bounded by the pack
+   (refs <= evidence items, files <= pack paths)                         -> PROVIDER_INVALID
 4. grounding: every ``evidence_refs`` entry is a ref of the pack, every
    ``suspected_files`` entry is a path token that appears in an evidence ``source`` or
-   ``text`` of the pack (AC-023)                                     -> REJECTED_UNGROUNDED
-5. PII re-scan with the same detectors as the input guardrail (PRIV-003, AC-036):
+   ``text`` of the pack, or in the file segment of ``cluster.test_key`` (AC-023)
+                                                                    -> REJECTED_UNGROUNDED
+5. characters: no string of the output (list entries included) holds a C0 control
+   character other than tab, LF and CR, DEL, a C1 control character or a bidirectional
+   control character                                                     -> PROVIDER_INVALID
+6. PII re-scan with the same detectors as the input guardrail (PRIV-003, AC-036):
    findings are masked with ``[MASKED:<KIND>]`` and counted (the flag); if anything is
    left after masking, or the masked output no longer fits the schema   -> PROVIDER_INVALID
-6. ACCEPTED, with the (masked) output.
+7. ACCEPTED, with the (masked) output.
 
 The pack passed in should be the pack that was actually transmitted (sanitized), so
 grounding is checked against what the model saw. Reasons are short codes and never
@@ -51,6 +58,8 @@ SCHEMA_STRICT = "SCHEMA_STRICT"
 CATEGORY_NOT_ALLOWED = "CATEGORY_NOT_ALLOWED"
 INSUFFICIENT_NOT_LOW = "INSUFFICIENT_NOT_LOW"
 BLANK_TEXT = "BLANK_TEXT"
+DUPLICATE_ITEM = "DUPLICATE_ITEM"
+CONTROL_CHAR = "CONTROL_CHAR"
 REF_NOT_IN_PACK = "REF_NOT_IN_PACK"
 FILE_NOT_IN_PACK = "FILE_NOT_IN_PACK"
 OUTPUT_PII_RESIDUAL = "OUTPUT_PII_RESIDUAL"
@@ -143,23 +152,66 @@ def _path_shaped(token: str) -> bool:
     return bool(token) and ("/" in token or _EXTENSION.search(token) is not None)
 
 
+def _path_tokens(text: str) -> set[str]:
+    paths: set[str] = set()
+    for m in _TOKEN.finditer(MARKER_RE.sub(_CUT, text)):
+        token = m.group()
+        if _CUT in token:
+            continue
+        for candidate in {token, token.rstrip("."), token.lstrip("+-")}:
+            if _path_shaped(candidate):
+                paths.add(candidate)
+    return paths
+
+
+def file_segment_of_test_key(pack: EvidencePack) -> str:
+    """The file segment of ``cluster.test_key`` (format ``tool::file::...``): the second
+    ``::`` segment, only when there is one and the first segment is the pack's tool.
+    Otherwise (no ``::``, or a key not in that format) there is no file segment: ``""``.
+    The test name segments are never used."""
+    segments = pack.cluster.test_key.split("::")
+    if len(segments) < 2 or segments[0] != pack.cluster.tool.value:
+        return ""
+    return segments[1]
+
+
 def pack_paths(pack: EvidencePack) -> frozenset[str]:
-    """Path tokens that appear verbatim in an evidence ``source`` or ``text``.
+    """Path tokens that appear verbatim in an evidence ``source`` or ``text``, or in the
+    file segment of ``cluster.test_key`` (:func:`file_segment_of_test_key`).
 
     A token with a leading diff sign (``+``/``-``) or a trailing ``.`` also counts
     without it. Only tokens that contain ``/`` or end in a file extension are paths.
     """
-    paths: set[str] = set()
+    paths = _path_tokens(file_segment_of_test_key(pack))
     for item in pack.evidence:
         for text in (item.source, item.text):
-            for m in _TOKEN.finditer(MARKER_RE.sub(_CUT, text)):
-                token = m.group()
-                if _CUT in token:
-                    continue
-                for candidate in {token, token.rstrip("."), token.lstrip("+-")}:
-                    if _path_shaped(candidate):
-                        paths.add(candidate)
+            paths |= _path_tokens(text)
     return frozenset(paths)
+
+
+# ----------------------------------------------------------------- text checks
+# Blank: only whitespace and invisible characters. The invisible set is Unicode's
+# Default_Ignorable_Code_Point (zero-width U+200B-U+200D, U+2060, U+FEFF, soft hyphen,
+# Hangul fillers, variation selectors, tags, ...), wider than the zero-width minimum.
+_BLANK = re.compile(
+    r"[\s\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f"
+    r"\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0"
+    r"\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff]*"
+)
+# Control characters a stored or displayed text must not carry: C0 except tab, LF and
+# CR; DEL; C1 (U+0080-U+009F, e.g. U+009B CSI); bidirectional controls (U+061C,
+# U+200E, U+200F, U+202A-U+202E, U+2066-U+2069).
+_CONTROL = re.compile(
+    r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]"
+)
+
+
+def _blank(text: str) -> bool:
+    return _BLANK.fullmatch(text) is not None
+
+
+def _has_duplicates(items: Sequence[str]) -> bool:
+    return len(set(items)) != len(items)
 
 
 # ----------------------------------------------------------------- PII re-scan
@@ -234,8 +286,10 @@ def validate_output(text: str, pack: EvidencePack, *, detectors: Sequence[Detect
         output.category is not Category.TO_INVESTIGATE or output.confidence is not Confidence.LOW
     ):
         return _invalid(INSUFFICIENT_NOT_LOW)
-    if not output.hypothesis.strip() or not output.next_check.strip():
+    if _blank(output.hypothesis) or _blank(output.next_check):
         return _invalid(BLANK_TEXT)
+    if _has_duplicates(output.evidence_refs) or _has_duplicates(output.suspected_files):
+        return _invalid(DUPLICATE_ITEM)
 
     # 4. Grounding (AC-023).
     refs = {item.ref for item in pack.evidence}
@@ -246,18 +300,24 @@ def validate_output(text: str, pack: EvidencePack, *, detectors: Sequence[Detect
         if any(path not in paths for path in output.suspected_files):
             return _ungrounded(FILE_NOT_IN_PACK)
 
-    # 5. PII re-scan (PRIV-003, AC-036).
+    # 5. Characters.
+    if any(_CONTROL.search(s) for s in _strings(output.model_dump(mode="json"))):
+        return _invalid(CONTROL_CHAR)
+
+    # 6. PII re-scan (PRIV-003, AC-036).
     masked, counts, failure = _mask_output(output, detectors)
     if masked is None:
         return _invalid(failure or OUTPUT_PII_RESIDUAL)
 
-    # 6.
+    # 7.
     return Validation(AnalysisOutcome.ACCEPTED, masked, mask_counts=counts)
 
 
 __all__ = [
     "BLANK_TEXT",
     "CATEGORY_NOT_ALLOWED",
+    "CONTROL_CHAR",
+    "DUPLICATE_ITEM",
     "FILE_NOT_IN_PACK",
     "INSUFFICIENT_NOT_LOW",
     "NOT_TRIAGE_JSON",
@@ -269,5 +329,6 @@ __all__ = [
     "Validator",
     "pack_paths",
     "parse_triage_output",
+    "file_segment_of_test_key",
     "validate_output",
 ]

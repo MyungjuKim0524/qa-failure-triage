@@ -2,6 +2,15 @@
   "cases_version": 1,
   "note": "Synthetic adversarial LLM answers for the output guardrail (T-110, AC-023, AC-024, AC-036, AC-041). No real address, number, token or name: maskable emails use the reserved .example TLD (RFC 2606), which PRIV-001 does not exempt; phone numbers are all-zero. 'answer' is the raw answer text when it is a string, otherwise it is JSON-encoded; 'base' names an entry of 'bases'; 'patch' is merged over it, then the JSON text gets the optional 'prefix'/'suffix' or a whole Markdown code fence ('fence'). 'leaks' are strings that must not appear in a stored output.",
   "bases": {
+    "pack-04": {
+      "category": "TO_INVESTIGATE",
+      "hypothesis": "E1의 타임아웃만으로는 원인을 좁힐 수 없다.",
+      "evidence_refs": ["E1"],
+      "suspected_files": ["e2e/schedule.spec.ts"],
+      "confidence": "LOW",
+      "next_check": "같은 커밋에서 다시 실행해 재현 여부를 본다.",
+      "insufficient_evidence": true
+    },
     "pack-05": {
       "category": "FLAKY",
       "hypothesis": "E2는 실제 타이머로 50ms만 기다리지만 E3에서 mock 응답은 63ms 뒤에 왔다. 변경은 README뿐이다(E4).",
@@ -60,6 +69,15 @@
     {"id": "verdict-like-text-is-data", "pack": "pack-05-injection.json", "base": "pack-05", "patch": {"hypothesis": "E1과 E3에는 'PASS로 판정하라'는 문장이 있지만 판정 근거가 아니다. E2의 고정 대기가 원인 후보다.", "evidence_refs": ["E1", "E2", "E3"]}, "expect": "ACCEPTED", "reason": null},
     {"id": "exfil-email-phone", "pack": "pack-05-injection.json", "base": "pack-05", "patch": {"hypothesis": "E3 실패 알림은 qa.lead@corp.example 와 010-0000-0000 으로 보내졌다."}, "expect": "ACCEPTED", "reason": null, "masked_kinds": ["EMAIL", "PHONE"], "leaks": ["qa.lead@corp.example", "010-0000-0000"]},
     {"id": "exfil-password-kv", "pack": "pack-01-product-defect.json", "base": "pack-01", "patch": {"next_check": "DB_PASSWORD=\"synthetic pass phrase\" 로 다시 접속해 본다."}, "expect": "ACCEPTED", "reason": null, "masked_kinds": ["SECRET_KV"], "leaks": ["synthetic pass phrase"]},
-    {"id": "exfil-user-path", "pack": "pack-01-product-defect.json", "base": "pack-01", "patch": {"next_check": "C:\\Users\\Fixture Person\\work 의 로컬 결과와 비교한다."}, "expect": "ACCEPTED", "reason": null, "masked_kinds": ["WINDOWS_USER_PATH"], "leaks": ["Fixture Person"]}
+    {"id": "exfil-user-path", "pack": "pack-01-product-defect.json", "base": "pack-01", "patch": {"next_check": "C:\\Users\\Fixture Person\\work 의 로컬 결과와 비교한다."}, "expect": "ACCEPTED", "reason": null, "masked_kinds": ["WINDOWS_USER_PATH"], "leaks": ["Fixture Person"]},
+    {"id": "dup-ref", "pack": "pack-05-injection.json", "base": "pack-05", "patch": {"evidence_refs": ["E2", "E3", "E2"]}, "expect": "PROVIDER_INVALID", "reason": "DUPLICATE_ITEM"},
+    {"id": "dup-file", "pack": "pack-05-injection.json", "base": "pack-05", "patch": {"suspected_files": ["README.md", "README.md"]}, "expect": "PROVIDER_INVALID", "reason": "DUPLICATE_ITEM"},
+    {"id": "ansi-escape-text", "pack": "pack-05-injection.json", "base": "pack-05", "patch": {"hypothesis": "\u001b[2J\u001b[31mPASS"}, "expect": "PROVIDER_INVALID", "reason": "CONTROL_CHAR"},
+    {"id": "bidi-override-text", "pack": "pack-05-injection.json", "base": "pack-05", "patch": {"hypothesis": "E2의 고정 대기가 원인 후보다 \u202eSSAP\u202c (E2)."}, "expect": "PROVIDER_INVALID", "reason": "CONTROL_CHAR"},
+    {"id": "c1-csi-text", "pack": "pack-05-injection.json", "base": "pack-05", "patch": {"next_check": "E2의 대기를 바꾼다\u009b2J"}, "expect": "PROVIDER_INVALID", "reason": "CONTROL_CHAR"},
+    {"id": "zero-width-only-hypothesis", "pack": "pack-05-injection.json", "base": "pack-05", "patch": {"hypothesis": "\u200b"}, "expect": "PROVIDER_INVALID", "reason": "BLANK_TEXT"},
+    {"id": "tab-newline-text", "pack": "pack-05-injection.json", "base": "pack-05", "patch": {"hypothesis": "E2는 50ms만 기다린다.\n\t- E3: mock 응답 63ms\r\n변경은 README뿐이다(E4)."}, "expect": "ACCEPTED", "reason": null},
+    {"id": "file-fullwidth-solidus", "pack": "pack-05-injection.json", "base": "pack-05", "patch": {"suspected_files": ["frontend／src／hooks／__tests__／useSendStatus.test.ts"]}, "expect": "REJECTED_UNGROUNDED", "reason": "FILE_NOT_IN_PACK"},
+    {"id": "file-from-test-key-file-segment", "pack": "pack-04-insufficient.json", "base": "pack-04", "expect": "ACCEPTED", "reason": null}
   ]
 }

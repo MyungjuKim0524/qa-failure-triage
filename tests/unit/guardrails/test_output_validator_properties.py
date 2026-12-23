@@ -6,7 +6,8 @@ Properties, checked with oracles written independently of the implementation:
 P1 total: any text yields a Validation (never an exception), with a known reason code.
 P2 deterministic: the same text and pack give the same result.
 P3 sound: ACCEPTED implies every guarantee of the output guardrail (strict JSON types,
-   value sets, grounding of refs and files, no detector finding, no planted secret).
+   value sets, no duplicate entry, grounding of refs and files, no control character,
+   no invisible-only text, no detector finding, no planted secret).
 P4 complete for planted faults: an answer with exactly one known fault is never ACCEPTED.
 """
 
@@ -15,6 +16,7 @@ from __future__ import annotations
 import json
 import random
 import re
+import unicodedata
 
 import pytest
 from guardrail_corpus import CORPUS, corpus_environ
@@ -38,6 +40,8 @@ REASONS = {
     "FILE_NOT_IN_PACK",
     "OUTPUT_PII_RESIDUAL",
     "OUTPUT_PII_UNMASKABLE",
+    "DUPLICATE_ITEM",
+    "CONTROL_CHAR",
 }
 FIELDS = (
     "category",
@@ -61,14 +65,33 @@ ITERATIONS = 60
 
 def evidence_path_tokens(pack: EvidencePack) -> set[str]:
     """Independent oracle for grounded files: a whitespace/punctuation-delimited
-    occurrence in an evidence source or text (never cluster.test_key)."""
+    occurrence in an evidence source or text, or in the file segment of a
+    ``tool::file::...`` cluster.test_key (never its test name segments)."""
+    texts = [t for e in pack.evidence for t in (e.source, e.text)]
+    tool, sep, rest = pack.cluster.test_key.partition("::")
+    if sep and tool == pack.cluster.tool.value:
+        texts.append(rest.partition("::")[0])
     found: set[str] = set()
-    for e in pack.evidence:
-        for text in (e.source, e.text):
-            for tok in re.split(r"[\s\"'`:#,;()\[\]{}<>=|*?!&\\^]+", text):
-                if "MASKED" not in tok:
-                    found |= {tok, tok.rstrip("."), tok.lstrip("+-")}
+    for text in texts:
+        for tok in re.split(r"[\s\"'`:#,;()\[\]{}<>=|*?!&\\^]+", text):
+            if "MASKED" not in tok:
+                found |= {tok, tok.rstrip("."), tok.lstrip("+-")}
     return found
+
+
+BIDI_CONTROLS = {"\u061c", "\u200e", "\u200f", *map(chr, range(0x202A, 0x202F))}
+BIDI_CONTROLS |= set(map(chr, range(0x2066, 0x206A)))
+
+
+def is_control(char: str) -> bool:
+    """Independent oracle: a Unicode Cc character other than tab, LF and CR, or a
+    bidirectional control."""
+    return (unicodedata.category(char) == "Cc" and char not in "\t\n\r") or char in BIDI_CONTROLS
+
+
+def has_visible_char(text: str) -> bool:
+    """Independent oracle: some character is neither whitespace nor a format (Cf) one."""
+    return any(not c.isspace() and unicodedata.category(c) != "Cf" for c in text)
 
 
 def random_text(rng: random.Random, n: int = 40) -> str:
@@ -169,9 +192,13 @@ def check_sound(text: str, pack: EvidencePack, v: Validation, ctx: dict) -> None
     assert raw["confidence"] in {"LOW", "MEDIUM", "HIGH"}
     if raw["insufficient_evidence"]:
         assert raw["category"] == "TO_INVESTIGATE" and raw["confidence"] == "LOW"
-    assert raw["hypothesis"].strip() and raw["next_check"].strip()
+    assert has_visible_char(raw["hypothesis"]) and has_visible_char(raw["next_check"])
+    assert len(set(raw["evidence_refs"])) == len(raw["evidence_refs"])
+    assert len(set(raw["suspected_files"])) == len(raw["suspected_files"])
     assert set(raw["evidence_refs"]) <= {e.ref for e in pack.evidence}
     assert set(raw["suspected_files"]) <= evidence_path_tokens(pack)
+    texts = [raw["hypothesis"], raw["next_check"], *raw["evidence_refs"], *raw["suspected_files"]]
+    assert not any(is_control(c) for t in texts for c in t)
     out = v.output.model_dump(mode="json")
     strings = [out["hypothesis"], out["next_check"], *out["suspected_files"]]
     assert all(detect(s, DETECTORS) == [] for s in strings)
@@ -217,6 +244,10 @@ def _path_tail(pack: EvidencePack) -> str:
     return tails[0] if tails else "x/nope.py"
 
 
+def _a_path(pack: EvidencePack) -> str:
+    return sorted(p for p in evidence_path_tokens(pack) if "/" in p)[0]
+
+
 FAULTS = {
     "ref": lambda d, p: d.update(evidence_refs=[*d["evidence_refs"], "E99"]),
     "file": lambda d, p: d.update(suspected_files=["no/such/file.py"]),
@@ -228,6 +259,14 @@ FAULTS = {
     ),
     "blank": lambda d, p: d.update(next_check="   "),
     "verdict_field": lambda d, p: d.update(verdict="PASS"),
+    "duplicate_ref": lambda d, p: d.update(
+        evidence_refs=[*d["evidence_refs"], d["evidence_refs"][0]]
+    ),
+    "duplicate_file": lambda d, p: d.update(suspected_files=[_a_path(p)] * 2),
+    "ansi_escape": lambda d, p: d.update(hypothesis="\x1b[2J\x1b[31m" + d["hypothesis"]),
+    "c1_control": lambda d, p: d.update(next_check=d["next_check"] + "\x9b"),
+    "bidi_override": lambda d, p: d.update(hypothesis="\u202e" + d["hypothesis"]),
+    "invisible_blank": lambda d, p: d.update(hypothesis="\u200b\u2060\ufeff"),
 }
 
 

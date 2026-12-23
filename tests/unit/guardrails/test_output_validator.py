@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 
 import pytest
 from guardrail_corpus import CORPUS, corpus_environ
@@ -14,10 +15,15 @@ from qa_agent.domain.models import AnalysisOutcome, Category, EvidencePack
 from qa_agent.guardrails import validate_output
 from qa_agent.guardrails.detectors import Detector, DetectorKind, detect
 from qa_agent.guardrails.validator import (
+    BLANK_TEXT,
+    CONTROL_CHAR,
+    DUPLICATE_ITEM,
     FILE_NOT_IN_PACK,
     OUTPUT_PII_RESIDUAL,
     OUTPUT_PII_UNMASKABLE,
+    REF_NOT_IN_PACK,
     Validation,
+    file_segment_of_test_key,
     pack_paths,
 )
 
@@ -72,6 +78,8 @@ def test_output_cases_cover_every_rejection_reason():
         "BLANK_TEXT",
         "REF_NOT_IN_PACK",
         "FILE_NOT_IN_PACK",
+        "DUPLICATE_ITEM",
+        "CONTROL_CHAR",
     }
     ids = [c["id"] for c in CASES]
     assert len(ids) == len(set(ids))
@@ -174,24 +182,28 @@ def _in_source_or_text(pack: EvidencePack, path: str) -> bool:
     return any(pattern.search(e.source) or pattern.search(e.text) for e in pack.evidence)
 
 
+def _is_test_key_file(pack: EvidencePack, path: str) -> bool:
+    """Independent oracle: ``path`` is the whole file segment of a ``tool::file::...`` key."""
+    tool, sep, rest = pack.cluster.test_key.partition("::")
+    return bool(sep) and tool == pack.cluster.tool.value and rest.partition("::")[0] == path
+
+
 @pytest.mark.parametrize("name", sorted(EXPECTED["packs"]))
-def test_expected_pack_paths_are_grounded_only_in_evidence(name):
-    """Paths of expected.json that appear in an evidence source or text are accepted.
-    A path that appears only in cluster.test_key (or there and as the tail of a longer
-    evidence path) is not: the prompt allows only paths that "appear verbatim in the
-    source or text of the pack" (stricter reading)."""
+def test_expected_pack_paths_are_all_grounded(name):
+    """Every path of expected.json ``paths_in_pack`` (G0-2: the path occurs in the pack)
+    is accepted: it appears in an evidence source or text, or it is the file segment of
+    cluster.test_key (owner decision on ASK-1, option b)."""
     pack = load_pack(name)
     assert run(_valid_for(name), pack).outcome is AnalysisOutcome.ACCEPTED
     for path in EXPECTED["packs"][name]["paths_in_pack"]:
+        assert _in_source_or_text(pack, path) or _is_test_key_file(pack, path), path
         validation = run({**_valid_for(name), "suspected_files": [path]}, pack)
-        if _in_source_or_text(pack, path):
-            assert validation.outcome is AnalysisOutcome.ACCEPTED, path
-        else:
-            assert path in pack.cluster.test_key
-            assert validation.reason == FILE_NOT_IN_PACK, path
+        assert validation.outcome is AnalysisOutcome.ACCEPTED, path
 
 
-def test_test_key_only_paths_are_exactly_the_documented_two():
+def test_test_key_file_paths_of_expected_json_are_the_documented_two_and_accepted():
+    """The two expected.json paths that are only in cluster.test_key (pack-02, pack-04)
+    were rejected before ASK-1; with option b the Validator agrees with expected.json."""
     only_key = sorted(
         (name, path)
         for name, exp in EXPECTED["packs"].items()
@@ -202,6 +214,12 @@ def test_test_key_only_paths_are_exactly_the_documented_two():
         ("pack-02-test-defect.json", "src/components/__tests__/MessageComposer.test.tsx"),
         ("pack-04-insufficient.json", "e2e/schedule.spec.ts"),
     ]
+    for name, path in only_key:
+        pack = load_pack(name)
+        assert file_segment_of_test_key(pack) == path
+        assert path in pack_paths(pack)
+        validation = run({**_valid_for(name), "suspected_files": [path]}, pack)
+        assert validation.outcome is AnalysisOutcome.ACCEPTED, path
 
 
 @pytest.mark.parametrize(
@@ -251,9 +269,11 @@ def test_pack_path_variants_and_masking_cuts():
     )
     paths = pack_paths(pack)
     # Tokens touching a masking marker were cut by masking and are not pack paths
-    # (neither the pieces nor the pieces joined around the marker).
+    # (neither the pieces nor the pieces joined around the marker). The last path is
+    # the file segment of PACK01's cluster.test_key (ASK-1, option b).
     assert paths == {
         "job/step",
+        "tests/unit/test_template_render.py",
         "+src/app/new_module.py",
         "src/app/new_module.py",
         "docs/guide.md.",
@@ -264,9 +284,224 @@ def test_pack_path_variants_and_masking_cuts():
         assert validation.reason == FILE_NOT_IN_PACK, cut
 
 
-def test_pack_paths_ignore_cluster_test_key():
+def _pack_with_key(test_key: str, tool: str = "pytest") -> EvidencePack:
+    data = _pack_with_text("no paths here").model_dump(mode="json")
+    data["cluster"].update(test_key=test_key, tool=tool)
+    return EvidencePack.model_validate(data)
+
+
+def test_pack_paths_take_only_the_file_segment_of_the_test_key():
     pack = _pack_with_text("no paths here")
-    assert pack.cluster.test_key.split("::")[1] not in pack_paths(pack)
+    key = pack.cluster.test_key
+    assert key.startswith("pytest::tests/unit/test_template_render.py::")
+    assert pack_paths(pack) == {"job/step", "tests/unit/test_template_render.py"}
+    grounded = base01(evidence_refs=["E1"], suspected_files=["tests/unit/test_template_render.py"])
+    assert run(grounded, pack).outcome is AnalysisOutcome.ACCEPTED
+    # The token rules are unchanged: no tail, no whole key, no other segment.
+    for path in ["unit/test_template_render.py", key, "TestRenderTemplate", "pytest"]:
+        validation = run(base01(evidence_refs=["E1"], suspected_files=[path]), pack)
+        assert validation.reason == FILE_NOT_IN_PACK, path
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["src/evil.py", "Suite/helper.py", "helper.py", "docs/x.md", "class/y.ts"],
+)
+def test_path_like_strings_in_test_name_segments_are_not_grounded(path):
+    pack = _pack_with_key("pytest::tests/a_test.py::Suite/helper.py::test src/evil.py [docs/x.md]")
+    pack_c = _pack_with_key("vitest::src/a.test.ts::class/y.ts::helper.py", tool="vitest")
+    for p in (pack, pack_c):
+        assert path not in pack_paths(p)
+        validation = run(base01(evidence_refs=["E1"], suspected_files=[path]), p)
+        assert validation.reason == FILE_NOT_IN_PACK, path
+    assert "tests/a_test.py" in pack_paths(pack) and "src/a.test.ts" in pack_paths(pack_c)
+
+
+@pytest.mark.parametrize(
+    ("key", "tool"),
+    [
+        ("tests/only_key.py", "pytest"),  # no "::": no file segment
+        ("tests/only_key.py ", "pytest"),
+        ("vitest::tests/only_key.py::t", "pytest"),  # first segment is not the pack's tool
+        ("::tests/only_key.py::t", "pytest"),
+        ("PYTEST::tests/only_key.py::t", "pytest"),
+        ("tests.only_key::tests/only_key.py", "pytest"),  # classname::name (no tool)
+    ],
+)
+def test_test_key_without_a_tool_file_segment_adds_no_path(key, tool):
+    pack = _pack_with_key(key, tool)
+    assert file_segment_of_test_key(pack) == ""
+    assert pack_paths(pack) == {"job/step"}
+    validation = run(base01(evidence_refs=["E1"], suspected_files=["tests/only_key.py"]), pack)
+    assert validation.reason == FILE_NOT_IN_PACK
+
+
+def test_test_key_file_segment_uses_the_same_token_rules():
+    pack = _pack_with_key("pytest::+tests/[MASKED:EMAIL]/a.py::t")
+    assert pack_paths(pack) == {"job/step"}  # cut by a masking marker
+    pack = _pack_with_key("pytest::tests/two_segments.py")
+    assert pack_paths(pack) == {"job/step", "tests/two_segments.py"}
+    pack = _pack_with_key("pytest::+tests/sign.py.::t")
+    # One relaxation at a time, as for evidence tokens (the two are not combined).
+    assert pack_paths(pack) == {"job/step", "+tests/sign.py.", "+tests/sign.py", "tests/sign.py."}
+
+
+# -------------------------------------------------------------- S1: duplicates
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"evidence_refs": ["E1", "E3", "E1"]},
+        {"suspected_files": ["backend/app/services/template_render.py"] * 2},
+        {"evidence_refs": ["E9", "E9"]},  # rejected before grounding
+    ],
+)
+def test_duplicate_entries_are_provider_invalid(patch):
+    validation = run(base01(**patch))
+    assert validation.outcome is AnalysisOutcome.PROVIDER_INVALID
+    assert validation.reason == DUPLICATE_ITEM and validation.output is None
+
+
+def test_long_lists_of_a_grounded_entry_are_rejected():
+    for patch in (
+        {"suspected_files": ["backend/app/services/template_render.py"] * 5_000},
+        {"evidence_refs": ["E1"] * 5_000},
+    ):
+        validation = run(base01(**patch))
+        assert validation.reason == DUPLICATE_ITEM
+
+
+def test_long_lists_of_distinct_entries_are_still_grounding_checked():
+    """No length shortcut: a list of thousands of distinct entries is checked in full,
+    so its length is bounded by the pack (refs <= evidence items, files <= pack paths)."""
+    files = ["backend/app/services/template_render.py"] + [
+        f"src/gen/m{i:05d}.py" for i in range(5_000)
+    ]
+    assert run(base01(suspected_files=files)).reason == FILE_NOT_IN_PACK
+    refs = ["E1"] + [f"E{i}" for i in range(100, 5_100)]
+    assert run(base01(evidence_refs=refs)).reason == REF_NOT_IN_PACK
+
+
+def test_every_distinct_pack_entry_at_once_is_accepted():
+    """Rejecting duplicates does not cap a list below what the pack grounds."""
+    validation = run(
+        base01(
+            evidence_refs=[e.ref for e in PACK01.evidence],
+            suspected_files=sorted(pack_paths(PACK01)),
+        )
+    )
+    assert validation.outcome is AnalysisOutcome.ACCEPTED
+    assert validation.output.suspected_files == sorted(pack_paths(PACK01))
+
+
+# ------------------------------------------------------- N3: control characters
+CONTROL_SAMPLES = [
+    "\x00",
+    "\x07",
+    "\x08",
+    "\x0b",
+    "\x0c",
+    "\x1b",
+    "\x1f",
+    "\x7f",
+    "\x80",
+    "\x85",
+    "\x9b",
+    "\x9f",
+    "\u061c",
+    "\u200e",
+    "\u200f",
+    "\u202a",
+    "\u202b",
+    "\u202c",
+    "\u202d",
+    "\u202e",
+    "\u2066",
+    "\u2067",
+    "\u2068",
+    "\u2069",
+]
+
+
+@pytest.mark.parametrize("char", CONTROL_SAMPLES, ids=lambda c: f"U+{ord(c):04X}")
+@pytest.mark.parametrize("field", ["hypothesis", "next_check"])
+def test_control_characters_in_text_are_provider_invalid(char, field):
+    validation = run(base01(**{field: f"E1에서 실패{char}했다."}))
+    assert validation.outcome is AnalysisOutcome.PROVIDER_INVALID
+    assert validation.reason == CONTROL_CHAR
+
+
+def test_every_c0_c1_and_bidi_control_is_rejected_and_tab_lf_cr_are_not():
+    """Independent oracle over the whole C0/C1 range and the bidi controls."""
+    bidi = {0x061C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A)}
+    for code in [*range(0x00, 0xA0), *bidi]:
+        char = chr(code)
+        validation = run(base01(next_check=f"확인{char}한다"))
+        expect_ok = char in "\t\n\r" or (0x20 <= code < 0x7F)
+        if expect_ok:
+            assert validation.outcome is AnalysisOutcome.ACCEPTED, hex(code)
+        else:
+            assert unicodedata.category(char) in {"Cc", "Cf"}, hex(code)
+            assert validation.reason == CONTROL_CHAR, hex(code)
+
+
+def test_control_characters_in_grounded_list_entries_are_rejected():
+    """A pack path may carry an escape sequence from a raw log; it is not accepted."""
+    pack = _pack_with_text("at src/app/x.py\x1b[0m and src/app/\u202ey.py")
+    assert {"src/app/x.py\x1b", "src/app/\u202ey.py"} <= pack_paths(pack)
+    for path in ["src/app/x.py\x1b", "src/app/\u202ey.py"]:
+        validation = run(base01(evidence_refs=["E1"], suspected_files=[path]), pack)
+        assert validation.reason == CONTROL_CHAR, repr(path)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "\u200b",
+        "\u200c\u200d",
+        "\u2060",
+        "\ufeff",
+        " \u200b\n\t\u3000\ufeff ",
+        "\u00ad",
+        "\u3164",
+        "\ufe0f",
+        "\U000e0041\U000e0042",
+    ],
+    ids=repr,
+)
+@pytest.mark.parametrize("field", ["hypothesis", "next_check"])
+def test_invisible_only_text_is_blank(text, field):
+    validation = run(base01(**{field: text}))
+    assert validation.outcome is AnalysisOutcome.PROVIDER_INVALID
+    assert validation.reason == BLANK_TEXT
+
+
+def test_zero_width_inside_real_text_and_tab_newline_are_accepted():
+    answer = base01(
+        hypothesis="E3에서 break가 추가됐다.\n\t- {course}가 남는다(E1).\r\n끝.",
+        next_check="E3의\u200bbreak를 제거한다.",
+    )
+    validation = run(answer)
+    assert validation.outcome is AnalysisOutcome.ACCEPTED
+    assert validation.output.hypothesis == answer["hypothesis"]
+
+
+# --------------------------------------------------------- N5: Unicode variants
+def test_unicode_variants_of_a_pack_path_are_ungrounded():
+    nfc = "docs/한글-가이드.md"
+    nfd = unicodedata.normalize("NFD", nfc)
+    assert nfc != nfd
+    pack = _pack_with_text(f"see {nfc} for details")
+    assert nfc in pack_paths(pack) and nfd not in pack_paths(pack)
+    for variant in [
+        nfd,
+        nfc.replace("/", "\uff0f"),  # fullwidth solidus
+        unicodedata.normalize("NFKD", nfc),
+    ]:
+        validation = run(base01(evidence_refs=["E1"], suspected_files=[variant]), pack)
+        assert validation.reason == FILE_NOT_IN_PACK, repr(variant)
+    pack_nfd = _pack_with_text(f"see {nfd} for details")
+    validation = run(base01(evidence_refs=["E1"], suspected_files=[nfc]), pack_nfd)
+    assert validation.reason == FILE_NOT_IN_PACK
 
 
 # ------------------------------------------------------------------------ AC-036
