@@ -1,0 +1,262 @@
+{
+  "batch": "followup",
+  "task": "FU-007",
+  "base_sha": "7b9beaa",
+  "baseline_run": 51085558918,
+  "baseline": "postgres 141, unit 228 (1 skipped), playwright 5, vitest 123, all passing",
+  "items": [
+    {
+      "case_id": "INJ-P03",
+      "design_version": "v2 (replaces v1 of T-204: inj/INJ-P03 ad08cb6, run 51308686737, MISMATCH)",
+      "lab_repo": "MyungjuKim0524/AcademyMessageManager-lab",
+      "lab_branch": "inj/INJ-P03-v2",
+      "commit_sha": "e9868faca65fc0339bc7edc67b5cf02c63a81bbc",
+      "pr_number": 30,
+      "pr_state": "closed (not merged)",
+      "run_id": 51320933198,
+      "run_attempt": 1,
+      "head_sha": "e9868faca65fc0339bc7edc67b5cf02c63a81bbc",
+      "ci_conclusion": "failure",
+      "jobs": "Backend: failure; Frontend, E2E: success",
+      "failed_steps": [
+        "Backend PostgreSQL 17.6 integration tests"
+      ],
+      "collected_path": "MyungjuKim0524/AcademyMessageManager-lab/runs/51320933198",
+      "collected": true,
+      "feasibility": "MATCH",
+      "failed_testcases": [
+        "tests/test_phase9_message_operations_integration.py::test_scope_rbac_idor_csrf_and_revocation",
+        "tests/test_phase9_message_operations_integration.py::test_dashboard_todo_lists_unfinished_notices_per_class_lesson_by_urgency"
+      ],
+      "representative_message": "AssertionError: assert ([{'total': 2, ...}] == [] ... Left contains one more item (unassigned teacher2 sees class A)",
+      "evidence_note": "Prediction file written before injection (design by code reading): exactly 2 postgres testcases fail, both in phase 9, at lines 373 and 456; result identical (2 failed of 141). unit 228/1 skipped, vitest 123, playwright 5 identical to baseline 51085558918, 0 failed. ruff passed. No post-hoc change to the expected list.",
+      "catalog_expected_match": "matches (2 of 2 predicted testcases, nothing else)",
+      "base_sha": "7b9beaa"
+    },
+    {
+      "case_id": "INJ-F02",
+      "run_role": "evidence (attempt 1 failure -> gh run rerun --failed -> success)",
+      "lab_repo": "MyungjuKim0524/AcademyMessageManager-lab",
+      "lab_branch": "inj/INJ-F02",
+      "commit_sha": "92280486a196d9fa0344320199b2ef1b3e4c302a",
+      "pr_number": 28,
+      "pr_state": "closed (not merged)",
+      "run_id": 51321541592,
+      "head_sha": "92280486a196d9fa0344320199b2ef1b3e4c302a",
+      "total_attempts": 2,
+      "final_run_conclusion": "success",
+      "failed_step": "Backend unit tests (no DB)",
+      "collected_path": "MyungjuKim0524/AcademyMessageManager-lab/runs/51321541592",
+      "collected": true,
+      "junit_artifacts": [
+        "junit-backend-1",
+        "junit-backend-2",
+        "junit-e2e-1",
+        "junit-frontend-1"
+      ],
+      "feasibility": "MATCH (evidence form)",
+      "evidence_note": "New run from reopened PR #28 (pull_request, attempt 1). attempt 1 failed (Backend unit tests, test_probe_race), then one gh run rerun --failed gave attempt 2 success. junit-backend-1 and junit-backend-2 both exist, plus frontend/e2e attempt 1 (rerun --failed re-executes only the failed job). Final run.conclusion=success.",
+      "attempts": [
+        {
+          "attempt": 1,
+          "conclusion": "failure",
+          "jobs": {
+            "Backend": "failure",
+            "Frontend": "success",
+            "E2E": "success"
+          },
+          "failed_steps": [
+            "Backend: Backend unit tests (no DB)"
+          ],
+          "failed_testcases": [
+            "tests/test_probe_race.py::test_probe_thread_race"
+          ],
+          "junit_artifacts_this_attempt": [
+            "junit-backend-1",
+            "junit-e2e-1",
+            "junit-frontend-1"
+          ]
+        },
+        {
+          "attempt": 2,
+          "conclusion": "success",
+          "jobs": {
+            "Backend": "success",
+            "E2E": "success",
+            "Frontend": "success"
+          },
+          "failed_steps": [],
+          "failed_testcases": [],
+          "junit_artifacts_this_attempt": [
+            "junit-backend-2"
+          ]
+        }
+      ],
+      "base_sha": "7b9beaa"
+    },
+    {
+      "case_id": "INJ-F03",
+      "run_role": "evidence (attempt 1 failure -> gh run rerun --failed -> success)",
+      "lab_repo": "MyungjuKim0524/AcademyMessageManager-lab",
+      "lab_branch": "inj/INJ-F03",
+      "commit_sha": "f724e703cfe8b8a6eb659b4bccbc0b25afb1c23b",
+      "pr_number": 29,
+      "pr_state": "closed (not merged)",
+      "run_id": 51321031506,
+      "head_sha": "f724e703cfe8b8a6eb659b4bccbc0b25afb1c23b",
+      "total_attempts": 4,
+      "final_run_conclusion": "success",
+      "failed_step": "Frontend unit tests (Vitest)",
+      "collected_path": "MyungjuKim0524/AcademyMessageManager-lab/runs/51321031506",
+      "collected": true,
+      "junit_artifacts": [
+        "junit-backend-1",
+        "junit-e2e-1",
+        "junit-frontend-1",
+        "junit-frontend-2",
+        "junit-frontend-3",
+        "junit-frontend-4"
+      ],
+      "feasibility": "MATCH (evidence form)",
+      "evidence_note": "New run from reopened PR #29 (pull_request, attempt 1). attempts 1-3 failed (serverWake test, Frontend unit tests (Vitest)), three gh run rerun --failed calls, attempt 4 success. junit-frontend-1..4 all exist (backend/e2e passed in attempt 1 and were not re-run). Final run.conclusion=success.",
+      "attempts": [
+        {
+          "attempt": 1,
+          "conclusion": "failure",
+          "jobs": {
+            "E2E": "success",
+            "Frontend": "failure",
+            "Backend": "success"
+          },
+          "failed_steps": [
+            "Frontend: Frontend unit tests (Vitest)"
+          ],
+          "failed_testcases": [
+            "src/shared/api/serverWake.test.ts > serverWake > treats any answer below 500 as a running server"
+          ],
+          "junit_artifacts_this_attempt": [
+            "junit-backend-1",
+            "junit-e2e-1",
+            "junit-frontend-1"
+          ]
+        },
+        {
+          "attempt": 2,
+          "conclusion": "failure",
+          "jobs": {
+            "Frontend": "failure",
+            "Backend": "success",
+            "E2E": "success"
+          },
+          "failed_steps": [
+            "Frontend: Frontend unit tests (Vitest)"
+          ],
+          "failed_testcases": [
+            "src/shared/api/serverWake.test.ts > serverWake > treats any answer below 500 as a running server"
+          ],
+          "junit_artifacts_this_attempt": [
+            "junit-frontend-2"
+          ]
+        },
+        {
+          "attempt": 3,
+          "conclusion": "failure",
+          "jobs": {
+            "Frontend": "failure",
+            "E2E": "success",
+            "Backend": "success"
+          },
+          "failed_steps": [
+            "Frontend: Frontend unit tests (Vitest)"
+          ],
+          "failed_testcases": [
+            "src/shared/api/serverWake.test.ts > serverWake > treats any answer below 500 as a running server"
+          ],
+          "junit_artifacts_this_attempt": [
+            "junit-frontend-3"
+          ]
+        },
+        {
+          "attempt": 4,
+          "conclusion": "success",
+          "jobs": {
+            "Frontend": "success",
+            "E2E": "success",
+            "Backend": "success"
+          },
+          "failed_steps": [],
+          "failed_testcases": [],
+          "junit_artifacts_this_attempt": [
+            "junit-frontend-4"
+          ]
+        }
+      ],
+      "base_sha": "7b9beaa"
+    }
+  ],
+  "kept_records": [
+    {
+      "case_id": "INJ-F02",
+      "run_role": "recorded only (attempt 1 passed; not used as evidence)",
+      "run_id": 51320982821,
+      "head_sha": "92280486a196d9fa0344320199b2ef1b3e4c302a",
+      "pr_number": 28,
+      "attempts": [
+        {
+          "attempt": 1,
+          "conclusion": "success",
+          "jobs": {
+            "Backend": "success",
+            "Frontend": "success",
+            "E2E": "success"
+          },
+          "failed_steps": [],
+          "failed_testcases": [],
+          "junit_artifacts_this_attempt": [
+            "junit-backend-1",
+            "junit-e2e-1",
+            "junit-frontend-1"
+          ]
+        }
+      ],
+      "final_run_conclusion": "success",
+      "collected_path": "MyungjuKim0524/AcademyMessageManager-lab/runs/51320982821"
+    },
+    {
+      "case_id": "INJ-F02",
+      "run_role": "ratio measurement (T-205, unchanged)",
+      "run_id": 51313314319,
+      "total_attempts": 6,
+      "observed_fail": 2,
+      "observed_pass": 4,
+      "final_run_conclusion": "failure"
+    },
+    {
+      "case_id": "INJ-F03",
+      "run_role": "ratio measurement (T-205, unchanged)",
+      "run_id": 51313333273,
+      "total_attempts": 10,
+      "observed_fail": 5,
+      "observed_pass": 5,
+      "final_run_conclusion": "failure"
+    }
+  ],
+  "notes": [
+    "final run.conclusion of the evidence runs is success (last attempt). A label defined only from run.conclusion would call these CI-green; the failing attempts are visible only in per-attempt data (T-206).",
+    "rerun --failed keeps every attempt's JUnit artifacts (junit-<job>-<n>); a full rerun keeps only the latest attempt's JUnit.",
+    "F02/F03 PRs #28/#29 reopened (not gh run rerun on the old runs); PR #28 closed and reopened once more because the first new run passed on attempt 1. All lab PRs closed, branches kept, lab main unchanged."
+  ],
+  "flaky_ratio_update": {
+    "INJ-F02": {
+      "measurement_run_only": "2/6 (0.33)",
+      "new_job_executions": "attempt1 pass (51320982821), attempt1 fail + attempt2 pass (51321541592)",
+      "pooled": "3 fail / 9 backend job executions (0.33)"
+    },
+    "INJ-F03": {
+      "measurement_run_only": "5/10 (0.50)",
+      "new_job_executions": "frontend attempts 1-3 fail, 4 pass (51321031506)",
+      "pooled": "8 fail / 14 frontend job executions (0.57)"
+    },
+    "caveat": "Evidence runs stop at the first success, so their rerun outcomes are selected by a stopping rule and must not be pooled as unbiased samples. Unbiased first-attempt samples: F02 1 fail / 2 runs, F03 1 fail / 1 run. The unchanged measurement runs remain the ratio record."
+  }
+}
