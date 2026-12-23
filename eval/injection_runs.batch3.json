@@ -1,0 +1,307 @@
+{
+  "batch": 3,
+  "task": "T-205",
+  "base_sha": "7b9beaa",
+  "items": [
+    {
+      "case_id": "INJ-F01",
+      "lab_repo": "MyungjuKim0524/AcademyMessageManager-lab",
+      "lab_branch": "inj/INJ-F01",
+      "commit_sha": "c6b62b4df913f829f65ec8aa7aee0c1b2e490cc0",
+      "pr_number": 27,
+      "pr_state": "closed (not merged)",
+      "run_id": 51313298016,
+      "head_sha": "c6b62b4df913f829f65ec8aa7aee0c1b2e490cc0",
+      "total_attempts": 2,
+      "observed_pass": 1,
+      "observed_fail": 1,
+      "failure_ratio": 0.5,
+      "collected_path": "MyungjuKim0524/AcademyMessageManager-lab/runs/51313298016",
+      "collected": true,
+      "feasibility": "MATCH",
+      "failed_step": "Backend unit tests (no DB)",
+      "representative_message": "assert 0.13436424411240122 >= 0.5 (seeded value 0.134 below threshold on attempt 1)",
+      "evidence_note": "attempt 1 failed (Random(1)=0.134<0.5), attempt 2 passed (Random(2)=0.956) via gh run rerun --failed. Observed 1 fail / 1 pass. junit-backend-1 and junit-backend-2 both collected. Design-based flakiness, not real nondeterminism (catalog limitation).",
+      "attempts": [
+        {
+          "attempt": 1,
+          "conclusion": "failure",
+          "jobs": {
+            "E2E": "success",
+            "Backend": "failure",
+            "Frontend": "success"
+          },
+          "failed_steps": [
+            "Backend: Backend unit tests (no DB)"
+          ],
+          "failed_testcases": [
+            "tests/test_probe_seed.py::test_probe_seed_by_run_attempt"
+          ]
+        },
+        {
+          "attempt": 2,
+          "conclusion": "success",
+          "jobs": {
+            "Backend": "success",
+            "Frontend": "success",
+            "E2E": "success"
+          },
+          "failed_steps": [],
+          "failed_testcases": []
+        }
+      ],
+      "base_sha": "7b9beaa"
+    },
+    {
+      "case_id": "INJ-F02",
+      "lab_repo": "MyungjuKim0524/AcademyMessageManager-lab",
+      "lab_branch": "inj/INJ-F02",
+      "commit_sha": "92280486a196d9fa0344320199b2ef1b3e4c302a",
+      "pr_number": 28,
+      "pr_state": "closed (not merged)",
+      "run_id": 51313314319,
+      "head_sha": "92280486a196d9fa0344320199b2ef1b3e4c302a",
+      "total_attempts": 6,
+      "observed_pass": 4,
+      "observed_fail": 2,
+      "failure_ratio": 0.33,
+      "collected_path": "MyungjuKim0524/AcademyMessageManager-lab/runs/51313314319",
+      "collected": true,
+      "feasibility": "MATCH",
+      "failed_step": "Backend unit tests (no DB)",
+      "representative_message": "assert False  (tests/test_probe_race.py:17 assert flag['set'])",
+      "evidence_note": "6 attempts via full gh run rerun: observed 2 fail (attempts 1, 6) / 4 pass = 33% failure, inside the catalog's expected 30-60%. Only the probe test failed; other jobs unaffected.",
+      "attempts": [
+        {
+          "attempt": 1,
+          "conclusion": "failure",
+          "jobs": {
+            "Backend": "failure",
+            "E2E": "success",
+            "Frontend": "success"
+          },
+          "failed_steps": [
+            "Backend: Backend unit tests (no DB)"
+          ],
+          "failed_testcases": [
+            "tests/test_probe_race.py::test_probe_thread_race"
+          ]
+        },
+        {
+          "attempt": 2,
+          "conclusion": "success",
+          "jobs": {
+            "Backend": "success",
+            "Frontend": "success",
+            "E2E": "success"
+          },
+          "failed_steps": [],
+          "failed_testcases": []
+        },
+        {
+          "attempt": 3,
+          "conclusion": "success",
+          "jobs": {
+            "Backend": "success",
+            "E2E": "success",
+            "Frontend": "success"
+          },
+          "failed_steps": [],
+          "failed_testcases": []
+        },
+        {
+          "attempt": 4,
+          "conclusion": "success",
+          "jobs": {
+            "Backend": "success",
+            "E2E": "success",
+            "Frontend": "success"
+          },
+          "failed_steps": [],
+          "failed_testcases": []
+        },
+        {
+          "attempt": 5,
+          "conclusion": "success",
+          "jobs": {
+            "Frontend": "success",
+            "Backend": "success",
+            "E2E": "success"
+          },
+          "failed_steps": [],
+          "failed_testcases": []
+        },
+        {
+          "attempt": 6,
+          "conclusion": "failure",
+          "jobs": {
+            "E2E": "success",
+            "Frontend": "success",
+            "Backend": "failure"
+          },
+          "failed_steps": [
+            "Backend: Backend unit tests (no DB)"
+          ],
+          "failed_testcases": [
+            "tests/test_probe_race.py::test_probe_thread_race"
+          ]
+        }
+      ],
+      "base_sha": "7b9beaa"
+    },
+    {
+      "case_id": "INJ-F03",
+      "lab_repo": "MyungjuKim0524/AcademyMessageManager-lab",
+      "lab_branch": "inj/INJ-F03",
+      "commit_sha": "f724e703cfe8b8a6eb659b4bccbc0b25afb1c23b",
+      "pr_number": 29,
+      "pr_state": "closed (not merged)",
+      "run_id": 51313333273,
+      "head_sha": "f724e703cfe8b8a6eb659b4bccbc0b25afb1c23b",
+      "total_attempts": 10,
+      "observed_pass": 5,
+      "observed_fail": 5,
+      "failure_ratio": 0.5,
+      "collected_path": "MyungjuKim0524/AcademyMessageManager-lab/runs/51313333273",
+      "collected": true,
+      "feasibility": "MATCH",
+      "failed_step": "Frontend unit tests (Vitest)",
+      "representative_message": "AssertionError: expected false to be true // Object.is equality",
+      "evidence_note": "10 attempts via full gh run rerun <run-id> (rerun --failed cannot be used after a success). Observed 5 fail (3,4,5,8,10) / 5 pass = 50%, equal to design. Attempt 1 passed, so the PR check was green; the failing attempts are part of the same run. Only serverWake.test.ts treats-any-answer-below-500 failed. PASS_WITH_NOTE checks: (1) rerun method confirmed, (2) ratio recorded, (3) failing attempts included in the collected run.",
+      "attempts": [
+        {
+          "attempt": 1,
+          "conclusion": "success",
+          "jobs": {
+            "Frontend": "success",
+            "E2E": "success",
+            "Backend": "success"
+          },
+          "failed_steps": [],
+          "failed_testcases": []
+        },
+        {
+          "attempt": 2,
+          "conclusion": "success",
+          "jobs": {
+            "Backend": "success",
+            "Frontend": "success",
+            "E2E": "success"
+          },
+          "failed_steps": [],
+          "failed_testcases": []
+        },
+        {
+          "attempt": 3,
+          "conclusion": "failure",
+          "jobs": {
+            "E2E": "success",
+            "Frontend": "failure",
+            "Backend": "success"
+          },
+          "failed_steps": [
+            "Frontend: Frontend unit tests (Vitest)"
+          ],
+          "failed_testcases": [
+            "src/shared/api/serverWake.test.ts > serverWake > treats any answer below 500 as a running server"
+          ]
+        },
+        {
+          "attempt": 4,
+          "conclusion": "failure",
+          "jobs": {
+            "Frontend": "failure",
+            "Backend": "success",
+            "E2E": "success"
+          },
+          "failed_steps": [
+            "Frontend: Frontend unit tests (Vitest)"
+          ],
+          "failed_testcases": [
+            "src/shared/api/serverWake.test.ts > serverWake > treats any answer below 500 as a running server"
+          ]
+        },
+        {
+          "attempt": 5,
+          "conclusion": "failure",
+          "jobs": {
+            "Frontend": "failure",
+            "E2E": "success",
+            "Backend": "success"
+          },
+          "failed_steps": [
+            "Frontend: Frontend unit tests (Vitest)"
+          ],
+          "failed_testcases": [
+            "src/shared/api/serverWake.test.ts > serverWake > treats any answer below 500 as a running server"
+          ]
+        },
+        {
+          "attempt": 6,
+          "conclusion": "success",
+          "jobs": {
+            "Backend": "success",
+            "E2E": "success",
+            "Frontend": "success"
+          },
+          "failed_steps": [],
+          "failed_testcases": []
+        },
+        {
+          "attempt": 7,
+          "conclusion": "success",
+          "jobs": {
+            "Frontend": "success",
+            "Backend": "success",
+            "E2E": "success"
+          },
+          "failed_steps": [],
+          "failed_testcases": []
+        },
+        {
+          "attempt": 8,
+          "conclusion": "failure",
+          "jobs": {
+            "E2E": "success",
+            "Backend": "success",
+            "Frontend": "failure"
+          },
+          "failed_steps": [
+            "Frontend: Frontend unit tests (Vitest)"
+          ],
+          "failed_testcases": [
+            "src/shared/api/serverWake.test.ts > serverWake > treats any answer below 500 as a running server"
+          ]
+        },
+        {
+          "attempt": 9,
+          "conclusion": "success",
+          "jobs": {
+            "Frontend": "success",
+            "Backend": "success",
+            "E2E": "success"
+          },
+          "failed_steps": [],
+          "failed_testcases": []
+        },
+        {
+          "attempt": 10,
+          "conclusion": "failure",
+          "jobs": {
+            "Backend": "success",
+            "E2E": "success",
+            "Frontend": "failure"
+          },
+          "failed_steps": [
+            "Frontend: Frontend unit tests (Vitest)"
+          ],
+          "failed_testcases": [
+            "src/shared/api/serverWake.test.ts > serverWake > treats any answer below 500 as a running server"
+          ]
+        }
+      ],
+      "base_sha": "7b9beaa"
+    }
+  ],
+  "limitations": "GitHub keeps only the latest attempt's JUnit artifacts for fully rerun runs (F02: junit-*-6, F03: junit-*-10); per-attempt failing testcases for earlier attempts come from collected step logs (logs/attempt-N). F01 used rerun --failed so junit-backend-1 and -2 both exist."
+}
