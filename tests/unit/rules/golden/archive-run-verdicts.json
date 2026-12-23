@@ -1,6 +1,6 @@
 {
-  "policy_version": "academy-1",
-  "rule_version": "judge-1",
+  "policy_version": "academy-2",
+  "rule_version": "judge-2",
   "runs": {
     "46344944384": {
       "checks": [
@@ -162,9 +162,10 @@
       "reasons": [
         "check:pytest-unit:evidence_from_attempt:1",
         "check:pytest-postgres:evidence_from_attempt:1",
+        "check:vitest:flaky_candidate:src/features/message-operations/MessageOperationsPage.test.tsx::MessageOperationsPage > opens the class being worked on in another screen",
         "check:playwright:evidence_from_attempt:1"
       ],
-      "verdict": "PASS"
+      "verdict": "UNSTABLE"
     },
     "50028571454": {
       "checks": [

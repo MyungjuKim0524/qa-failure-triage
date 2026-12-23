@@ -1,0 +1,97 @@
+{
+  "policy_version": "academy-2",
+  "runs": {
+    "46344944384": [],
+    "50027604484": [],
+    "50027729111": [
+      {
+        "category": "FLAKY",
+        "check_id": "vitest",
+        "decided_by": "RULE",
+        "kind": "test",
+        "message_hash": "9319a4044eb3847f7ec7c2f280d9ce3d7bb5850fea80536bd279b09661b2f364",
+        "occurrences": 1,
+        "rule": "flaky_attempt_history",
+        "test_key": "src/features/message-operations/MessageOperationsPage.test.tsx::MessageOperationsPage > opens the class being worked on in another screen",
+        "tool": "vitest"
+      }
+    ],
+    "50028571454": [
+      {
+        "category": null,
+        "check_id": "vitest",
+        "decided_by": "NONE",
+        "kind": "test",
+        "message_hash": "9319a4044eb3847f7ec7c2f280d9ce3d7bb5850fea80536bd279b09661b2f364",
+        "occurrences": 1,
+        "rule": null,
+        "test_key": "src/features/message-operations/MessageOperationsPage.test.tsx::MessageOperationsPage > opens the class being worked on in another screen",
+        "tool": "vitest"
+      }
+    ],
+    "50031777402": [],
+    "50032187455": [],
+    "50078300101": [],
+    "50083115790": [
+      {
+        "category": null,
+        "check_id": "pytest-postgres",
+        "decided_by": "NONE",
+        "kind": "test",
+        "message_hash": "88d374b8929dae703d9206dbaf18b05d2a652a75c7240e7d086942b505cd93a9",
+        "occurrences": 1,
+        "rule": null,
+        "test_key": "tests.test_phase71_stabilization_integration::test_status_changes_outside_the_api_leave_dated_pauses",
+        "tool": "pytest"
+      }
+    ],
+    "50087821169": [
+      {
+        "category": null,
+        "check_id": "pytest-postgres",
+        "decided_by": "NONE",
+        "kind": "test",
+        "message_hash": "88d374b8929dae703d9206dbaf18b05d2a652a75c7240e7d086942b505cd93a9",
+        "occurrences": 1,
+        "rule": null,
+        "test_key": "tests.test_phase71_stabilization_integration::test_status_changes_outside_the_api_leave_dated_pauses",
+        "tool": "pytest"
+      }
+    ],
+    "50129803991": [],
+    "50130672035": [
+      {
+        "category": null,
+        "check_id": "playwright",
+        "decided_by": "NONE",
+        "kind": "test",
+        "message_hash": "4b900af0aeb7da9e62f1e31b678ceaef6634537caaaea0a77437cc3447f92732",
+        "occurrences": 1,
+        "rule": null,
+        "test_key": "workflows.spec.ts::Task 14-A2: 핵심 교육 업무 E2E (R20, R14) › 분석 화면에서 출결·성적 원본 기록으로 이동할 수 있다",
+        "tool": "playwright"
+      }
+    ],
+    "50131137038": [],
+    "50131398334": [],
+    "50134157536": [],
+    "50134915523": [],
+    "50690503493": [],
+    "50690726798": [
+      {
+        "category": null,
+        "check_id": "vitest",
+        "decided_by": "NONE",
+        "kind": "test",
+        "message_hash": "58ad4dfb038d9bf11c633f7c337900b25fbe147a356ffbe7eee40d8ec3e36a52",
+        "occurrences": 1,
+        "rule": null,
+        "test_key": "src/features/analytics/AnalyticsPage.test.tsx::AnalyticsPage > lists students who need attention with every reason, and opens their report",
+        "tool": "vitest"
+      }
+    ],
+    "50697575519": [],
+    "50698024867": [],
+    "50702947696": []
+  }
+}

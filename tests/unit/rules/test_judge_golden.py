@@ -218,11 +218,11 @@ real_only = pytest.mark.skipif(
 )
 
 # Independent of the golden file: what the failure index in evidence-archive/README.md says.
-# 50027729111 is PASS here on purpose: its attempt-1 failure makes it UNSTABLE only once T-105
-# (attempt-based classification, AC-013) exists.
+# 50027729111 is UNSTABLE since T-105 (AC-013): attempt 1 failed a Vitest case that passed in
+# attempt 2 (the same SHA). It was PASS before, and was the only run whose verdict changed.
 EXPECTED_VERDICT = {
     "46344944384": "BLOCKED",  # artifacts gone (AC-003)
-    "50027729111": "PASS",
+    "50027729111": "UNSTABLE",
     "50028571454": "FAIL",
     "50083115790": "FAIL",
     "50087821169": "FAIL",

@@ -19,9 +19,16 @@ Rules
   kept in the run reasons (AC-011).
 - Zero executed cases (all skipped counts as zero) -> NOT_RUN ``no_tests_executed`` (AC-010);
   a required module without an executed case -> NOT_RUN ``required_module_not_run`` (AC-009).
-- Run verdict: FAIL > BLOCKED > PASS. A required NOT_RUN blocks. A red job or run that no failing
-  case explains also blocks, so a red CI cannot turn into PASS. UNSTABLE needs the earlier
-  attempts' results and is added with the attempt-based classification (T-105).
+- Run verdict: FAIL > BLOCKED > UNSTABLE > PASS. A required NOT_RUN blocks. A red job or run
+  that no failing case explains also blocks, so a red CI cannot turn into PASS.
+- UNSTABLE (AC-013, T-105): a case that passes in the artifact the check used but failed or
+  errored in an artifact of an earlier attempt (``<artifact>-<k>``, ``k`` below the used one) is
+  a flaky candidate (``check:<id>:flaky_candidate:<test_key>``). It changes neither the check
+  status nor a FAIL or BLOCKED verdict; it only turns an otherwise PASS run into UNSTABLE
+  (PRD: a retry that passes is not PASS). An earlier artifact that is expired, missing or
+  unreadable cannot be compared; that is kept as ``check:<id>:attempt_history_unavailable:<k>``
+  so the gap stays visible. The history comes from the artifacts already listed in
+  ``RunEvidence``; no LLM result is read.
 """
 
 from __future__ import annotations
@@ -32,6 +39,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from qa_agent.domain.models import (
+    AttemptFact,
     CheckResult,
     CheckStatus,
     Counts,
@@ -43,9 +51,10 @@ from qa_agent.domain.models import (
 from qa_agent.parsers import junit_playwright, junit_pytest, junit_vitest
 from qa_agent.parsers.junit_common import JUnitResult, ParsedCase, junit_unreadable_check
 from qa_agent.parsers.safe_xml import EVIDENCE_UNREADABLE
+from qa_agent.rules.normalize import failure_text, message_hash
 from qa_agent.rules.policy import CheckPolicy, Policy
 
-RULE_VERSION = "judge-1"
+RULE_VERSION = "judge-2"
 
 # check reason codes
 JOB_MISSING = "job_missing"
@@ -66,6 +75,10 @@ RUN_CONCLUSION_UNEXPLAINED = "run_conclusion_unexplained"
 ARTIFACT_ABSENCE_CAUSE_UNKNOWN = "artifact_absence_cause_unknown"
 # The artifact used was uploaded by an earlier attempt than the job's final one.
 EVIDENCE_FROM_ATTEMPT = "evidence_from_attempt"
+# A case passed in the used artifact but failed in an artifact of an earlier attempt (AC-013).
+FLAKY_CANDIDATE = "flaky_candidate"
+# An earlier attempt's artifact could not be compared (expired, missing file, unreadable).
+ATTEMPT_HISTORY_UNAVAILABLE = "attempt_history_unavailable"
 
 _NA_ELIGIBLE = frozenset({JOB_MISSING, JOB_CANCELLED, JOB_SKIPPED})
 _ARTIFACT_SUFFIX = re.compile(r"-(\d+)$")
@@ -78,12 +91,22 @@ _PARSERS: dict[Tool, Callable[[bytes], JUnitResult]] = {
 
 
 @dataclass(frozen=True)
+class StepFact:
+    """One step of a job as the index lists it (used by the Classifier, not by the verdict)."""
+
+    number: int
+    name: str
+    conclusion: str | None
+
+
+@dataclass(frozen=True)
 class JobFact:
     """The final state of one job: the latest attempt in which the job appears."""
 
     name: str
     attempt: int
     conclusion: str | None
+    steps: tuple[StepFact, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -101,9 +124,36 @@ class RunEvidence:
 
 
 @dataclass(frozen=True)
+class FlakyCandidate:
+    """A case that failed in an earlier attempt and passed in the one the check used (AC-013).
+
+    ``attempts`` lists the artifact attempts in which the case appears, ascending. The raw
+    failure text is not kept; ``message_hash`` is the normalized hash of the earliest failure.
+    """
+
+    check_id: str
+    test_key: str
+    tool: Tool
+    attempts: tuple[AttemptFact, ...]
+    message_hash: str | None
+
+
+@dataclass(frozen=True)
+class FailedCase:
+    """A failed or errored case of a check. Raw details stay in-process (not in ``repr``)."""
+
+    check_id: str
+    case: ParsedCase = field(repr=False)
+
+
+@dataclass(frozen=True)
 class JudgeResult:
+    """Checks and the final verdict, plus the facts the Classifier reads (read-only)."""
+
     checks: tuple[CheckResult, ...]
     verdict: RunVerdict
+    flaky: tuple[FlakyCandidate, ...] = ()
+    failed_cases: tuple[FailedCase, ...] = ()
 
 
 @dataclass
@@ -111,6 +161,8 @@ class _Outcome:
     result: CheckResult
     findings: list[str]
     notes: list[str] = field(default_factory=list)  # run reasons that do not change the status
+    flaky: list[FlakyCandidate] = field(default_factory=list)
+    failed_cases: list[FailedCase] = field(default_factory=list)
 
 
 def _result(
@@ -201,14 +253,83 @@ def _evaluate(check: CheckPolicy, evidence: RunEvidence) -> _Outcome:
     if data is None:
         return _not_run(check, EVIDENCE_MISSING)
 
-    outcome = _evaluate_file(check, data)
+    parsed = _PARSERS[check.tool](data)
+    outcome = _evaluate_file(check, parsed)
     if used_attempt < job.attempt:
         outcome.notes.append(f"{EVIDENCE_FROM_ATTEMPT}:{used_attempt}")
+    if parsed.ok:
+        _add_attempt_history(check, evidence, used_attempt, parsed, outcome)
     return outcome
 
 
-def _evaluate_file(check: CheckPolicy, data: bytes) -> _Outcome:
-    parsed = _PARSERS[check.tool](data)
+def _worst_by_key(cases: tuple[ParsedCase, ...]) -> dict[str, ParsedCase]:
+    """One case per test key; a key that repeats in a file keeps its worst one (ERROR > FAILED)."""
+    rank = {TestStatus.ERROR: 3, TestStatus.FAILED: 2, TestStatus.PASSED: 1, TestStatus.SKIPPED: 0}
+    worst: dict[str, ParsedCase] = {}
+    for c in cases:
+        known = worst.get(c.result.test_key)
+        if known is None or rank[c.result.status] > rank[known.result.status]:
+            worst[c.result.test_key] = c
+    return worst
+
+
+def _earlier_artifacts(check: CheckPolicy, evidence: RunEvidence, used_attempt: int) -> list[int]:
+    """Attempt numbers of this check's artifacts that are older than the one used, ascending."""
+    found: set[int] = set()
+    for name in evidence.artifact_status:
+        m = _ARTIFACT_SUFFIX.search(name)
+        if m is None or name != f"{check.artifact}-{m.group(1)}":
+            continue
+        if 0 < int(m.group(1)) < used_attempt:
+            found.add(int(m.group(1)))
+    return sorted(found)
+
+
+def _add_attempt_history(
+    check: CheckPolicy,
+    evidence: RunEvidence,
+    used_attempt: int,
+    used: JUnitResult,
+    outcome: _Outcome,
+) -> None:
+    """Compare the used artifact with the earlier attempts' artifacts (AC-013)."""
+    final = _worst_by_key(used.cases)
+    history: dict[str, list[AttemptFact]] = {}
+    first_failure: dict[str, ParsedCase] = {}
+    for k in _earlier_artifacts(check, evidence, used_attempt):
+        name = f"{check.artifact}-{k}"
+        data = (
+            evidence.read_file(name, check.file) if evidence.artifact_status[name] == "OK" else None
+        )
+        earlier = _PARSERS[check.tool](data) if data is not None else None
+        if earlier is None or not earlier.ok:
+            outcome.notes.append(f"{ATTEMPT_HISTORY_UNAVAILABLE}:{k}")
+            continue
+        for key, case in _worst_by_key(earlier.cases).items():
+            history.setdefault(key, []).append(AttemptFact(n=k, status=case.result.status))
+            if case.result.status in (TestStatus.FAILED, TestStatus.ERROR):
+                first_failure.setdefault(key, case)
+    for key, facts in history.items():
+        final_case = final.get(key)
+        if final_case is None or final_case.result.status is not TestStatus.PASSED:
+            continue
+        if key not in first_failure:
+            continue
+        first = first_failure[key]
+        text = failure_text(first.failure_type, first.failure_message, first.failure_text)
+        outcome.flaky.append(
+            FlakyCandidate(
+                check_id=check.id,
+                test_key=key,
+                tool=check.tool,
+                attempts=(*facts, AttemptFact(n=used_attempt, status=TestStatus.PASSED)),
+                message_hash=message_hash(text) if text else None,
+            )
+        )
+        outcome.notes.append(f"{FLAKY_CANDIDATE}:{key}")
+
+
+def _evaluate_file(check: CheckPolicy, parsed: JUnitResult) -> _Outcome:
     if not parsed.ok or parsed.counts is None:
         return _Outcome(
             junit_unreadable_check(check.id, required=check.required, result=parsed),
@@ -225,7 +346,14 @@ def _evaluate_file(check: CheckPolicy, data: bytes) -> _Outcome:
             findings.append(f"{REQUIRED_MODULE_NOT_RUN}:{module}")
 
     if FAILED_CASES in findings:
-        return _Outcome(_result(check, CheckStatus.FAIL, FAILED_CASES, counts), findings)
+        failed = [
+            FailedCase(check.id, c)
+            for c in parsed.cases
+            if c.result.status in (TestStatus.FAILED, TestStatus.ERROR)
+        ]
+        return _Outcome(
+            _result(check, CheckStatus.FAIL, FAILED_CASES, counts), findings, failed_cases=failed
+        )
     if findings:
         reason = findings[0].split(":")[0]
         return _Outcome(_result(check, CheckStatus.NOT_RUN, reason, counts), findings)
@@ -265,9 +393,20 @@ def judge(policy: Policy, evidence: RunEvidence) -> JudgeResult:
         reasons.append(f"run:{RUN_CONCLUSION_UNEXPLAINED}:{evidence.run_conclusion}")
         blocked = True
 
-    verdict = Verdict.FAIL if failed else Verdict.BLOCKED if blocked else Verdict.PASS
+    flaky = tuple(f for o in outcomes for f in o.flaky)
+    verdict = (
+        Verdict.FAIL
+        if failed
+        else Verdict.BLOCKED
+        if blocked
+        else Verdict.UNSTABLE
+        if flaky
+        else Verdict.PASS
+    )
     return JudgeResult(
         checks=tuple(o.result for o in outcomes),
+        flaky=flaky,
+        failed_cases=tuple(f for o in outcomes for f in o.failed_cases),
         verdict=RunVerdict(
             verdict=verdict,
             reasons=reasons,

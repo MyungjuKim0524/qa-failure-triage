@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from qa_agent.collect.collector import CollectionIndex, read_index, run_prefix
 from qa_agent.collect.raw_store import RawStore
-from qa_agent.rules.judge import JobFact, RunEvidence
+from qa_agent.rules.judge import JobFact, RunEvidence, StepFact
 
 # Within one attempt a job name may repeat (matrix jobs); the least favourable result is kept.
 _GOOD = "success"
@@ -26,16 +26,23 @@ def _worse(a: str | None, b: str | None) -> str | None:
 def jobs_of(index: CollectionIndex) -> dict[str, JobFact]:
     jobs: dict[str, JobFact] = {}
     for attempt in sorted(index.attempts, key=lambda a: a.attempt, reverse=True):
-        in_attempt: dict[str, str | None] = {}
+        in_attempt: dict[str, tuple[str | None, tuple[StepFact, ...]]] = {}
         for job in attempt.jobs:
+            steps = tuple(StepFact(s.number, s.name, s.conclusion) for s in job.steps)
+            if job.name not in in_attempt:
+                in_attempt[job.name] = (job.conclusion, steps)
+                continue
+            known, known_steps = in_attempt[job.name]
+            conclusion = _worse(known, job.conclusion)
+            # The steps shown are those of the job that decided the conclusion.
             in_attempt[job.name] = (
-                _worse(in_attempt[job.name], job.conclusion)
-                if job.name in in_attempt
-                else job.conclusion
+                conclusion,
+                steps if conclusion == job.conclusion and conclusion != known else known_steps,
             )
-        for name, conclusion in in_attempt.items():
+        for name, (conclusion, steps) in in_attempt.items():
             jobs.setdefault(
-                name, JobFact(name=name, attempt=attempt.attempt, conclusion=conclusion)
+                name,
+                JobFact(name=name, attempt=attempt.attempt, conclusion=conclusion, steps=steps),
             )
     return jobs
 

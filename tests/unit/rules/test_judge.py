@@ -43,8 +43,8 @@ def test_all_green_is_pass_with_counts_and_no_reasons() -> None:
     assert set(statuses(result).values()) == {CheckStatus.PASS}
     unit = result.checks[0]
     assert unit.counts is not None and (unit.counts.total, unit.counts.skipped) == (2, 1)
-    assert result.verdict.policy_version == "academy-1"
-    assert result.verdict.rule_version == "judge-1"
+    assert result.verdict.policy_version == "academy-2"
+    assert result.verdict.rule_version == "judge-2"
 
 
 def test_judging_is_deterministic() -> None:
@@ -381,7 +381,9 @@ def test_final_attempt_artifact_wins_over_an_earlier_failed_one() -> None:
     job_map = run_jobs() | {"Frontend": JobFact(name="Frontend", attempt=2, conclusion="success")}
     result = judge(POLICY, evidence(files, job_map=job_map, latest_attempt=2))
     assert statuses(result)["vitest"] is CheckStatus.PASS
-    assert result.verdict.verdict is Verdict.PASS  # UNSTABLE needs T-105 (attempt history)
+    # The two artifacts hold different cases, so no case failed and then passed (see
+    # test_attempt_history.py for the flaky case).
+    assert result.verdict.verdict is Verdict.PASS
 
 
 def test_evidence_from_an_earlier_attempt_is_recorded_in_the_run_reasons() -> None:

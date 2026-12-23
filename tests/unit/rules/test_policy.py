@@ -26,7 +26,7 @@ required = true
 
 def test_shipped_policy_describes_the_four_required_checks() -> None:
     policy = load_policy(POLICY_FILE)
-    assert policy.version == "academy-1"
+    assert policy.version == "academy-2"
     assert [c.id for c in policy.checks] == [
         "pytest-unit",
         "pytest-postgres",
@@ -46,6 +46,45 @@ def test_shipped_policy_describes_the_four_required_checks() -> None:
 def test_minimal_policy_parses() -> None:
     policy = parse_policy(BASE)
     assert policy.checks[0].required_modules == ()
+    assert policy.checks[0].test_step is None
+    assert policy.checks[0].non_environment_steps == ()
+
+
+def test_shipped_policy_declares_a_test_step_for_every_check() -> None:
+    """Classifier settings (T-105): without ``test_step`` the position rule cannot apply."""
+    policy = load_policy(POLICY_FILE)
+    assert {c.id: c.test_step for c in policy.checks} == {
+        "pytest-unit": "unit tests",
+        "pytest-postgres": "integration tests",
+        "vitest": "Vitest",
+        "playwright": "Playwright E2E",
+    }
+    assert all("lint" in c.non_environment_steps for c in policy.checks if c.id != "playwright")
+
+
+def test_classifier_settings_parse() -> None:
+    text = BASE.replace(
+        "required = true",
+        'required = true\ntest_step = "unit tests"\nnon_environment_steps = ["lint", "docs"]',
+    )
+    check = parse_policy(text).checks[0]
+    assert check.test_step == "unit tests"
+    assert check.non_environment_steps == ("lint", "docs")
+
+
+@pytest.mark.parametrize(
+    ("extra", "fragment"),
+    [
+        ('test_step = ""', "test_step"),
+        ("test_step = 3", "test_step"),
+        ('non_environment_steps = "lint"', "non_environment_steps"),
+        ('non_environment_steps = ["lint", "lint"]', "non_environment_steps"),
+        ('non_environment_steps = ["lint", ""]', "non_environment_steps"),
+    ],
+)
+def test_invalid_classifier_settings_are_rejected(extra: str, fragment: str) -> None:
+    with pytest.raises(PolicyError, match=fragment):
+        parse_policy(BASE.replace("required = true", f"required = true\n{extra}"))
 
 
 @pytest.mark.parametrize(
