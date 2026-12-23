@@ -6,7 +6,8 @@ The only path from an Evidence Pack to a provider (T-109a):
       -> per attempt, under CallLimiter (concurrency 1, per-minute cap)
          -> guarded_send(pack, Sanitizer from sanitizer.toml, JsonlAuditLog)   AC-035/037
             -> provider.transmit(masked payload)                               one request
-      -> validator(answer text)                                                 AC-021/022
+      -> output guardrail validate_output(answer, transmitted pack)            AC-021..023/036
+         (always; an injected ``validator`` can only reject further)
       -> one AnalysisRecord per attempt in analysis.jsonl                       AC-025
 
 Retries (ARCHITECTURE "failure handling", SEC-002, AC-022):
@@ -20,13 +21,13 @@ When the last attempt is not ACCEPTED the cluster stays ``TO_INVESTIGATE``. Noth
 reads or writes check statuses or run verdicts (AC-024); the result is analysis data only.
 
 Records never contain the payload, the raw response, headers or the API key; the
-validated output is kept only when ACCEPTED.
+validated output is kept only when ACCEPTED, and then only after the output guardrail's
+PII re-scan has masked it (PRIV-003; ``output_masked`` / ``output_mask_counts`` flag it).
 """
 
 from __future__ import annotations
 
 import json
-import re
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
@@ -34,10 +35,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
-from pydantic import ValidationError
-
 from qa_agent.domain.models import AnalysisOutcome, Category, EvidencePack, TriageOutput
 from qa_agent.guardrails import JsonlAuditLog, Sanitizer, guarded_send
+from qa_agent.guardrails.sanitizer import detectors_from_config
+from qa_agent.guardrails.validator import (
+    Validation,
+    Validator,
+    parse_triage_output,
+    validate_output,
+)
 from qa_agent.llm.limits import CallLimiter, backoff_delay
 from qa_agent.llm.provider import LLMProvider, ProviderReply, ReplyKind
 
@@ -50,59 +56,15 @@ MAX_TRANSIENT_RETRIES = 3
 MAX_TIMEOUT_RETRIES = 1
 MAX_INVALID_RETRIES = 1
 
-_VALIDATION_OUTCOMES = frozenset(
-    {
-        AnalysisOutcome.ACCEPTED,
-        AnalysisOutcome.PROVIDER_INVALID,
-        AnalysisOutcome.REJECTED_UNGROUNDED,
-    }
-)
+VALIDATOR_ERROR = "VALIDATOR_ERROR"
 
 
 # ----------------------------------------------------------------------- validation
-@dataclass(frozen=True)
-class Validation:
-    """Validator verdict on one answer: ACCEPTED (with output), PROVIDER_INVALID or
-    REJECTED_UNGROUNDED. ``reason`` is a short code, never answer content."""
-
-    outcome: AnalysisOutcome
-    output: TriageOutput | None = None
-    reason: str | None = None
-
-    def __post_init__(self) -> None:
-        if self.outcome not in _VALIDATION_OUTCOMES:
-            raise ValueError(f"not a validation outcome: {self.outcome}")
-        if (self.outcome is AnalysisOutcome.ACCEPTED) != (self.output is not None):
-            raise ValueError("output is set exactly when the outcome is ACCEPTED")
-
-
-Validator = Callable[[str, EvidencePack], Validation]
-
-# A whole answer wrapped in one Markdown code fence (the Playground showed the
-# Stringify output as a JSON code block; whether the API text has the fence is open,
-# DEPLOYMENT SP-1). Only a fence around the entire text is removed.
-_WHOLE_FENCE = re.compile(r"\A\s*```(?:json)?[ \t]*\r?\n(.*?)\r?\n[ \t]*```\s*\Z", re.DOTALL)
-
-
-def parse_triage_output(text: str) -> TriageOutput | None:
-    """The answer as a TriageOutput, or None if it is not one JSON object of that schema."""
-    m = _WHOLE_FENCE.match(text)
-    body = m.group(1) if m else text
-    try:
-        data = json.loads(body)
-    except (ValueError, RecursionError):  # RecursionError: deeply nested text
-        return None
-    if not isinstance(data, dict):
-        return None
-    try:
-        return TriageOutput.model_validate(data)
-    except ValidationError:
-        return None
-
-
+# Validation, Validator and parse_triage_output live in qa_agent.guardrails.validator
+# (output guardrail) and are re-exported here.
 def schema_validator(text: str, pack: EvidencePack) -> Validation:
-    """JSON + output schema only (AC-021, AC-022). The output guardrail (T-110) adds the
-    pack-dependent checks: allowed categories, grounding, paths, PII re-scan."""
+    """JSON + output schema only (AC-021, AC-022). Not a guardrail: the analyzer always
+    runs :func:`validate_output` first; this can only be an additional check."""
     output = parse_triage_output(text)
     if output is None:
         return Validation(AnalysisOutcome.PROVIDER_INVALID, reason="NOT_TRIAGE_JSON")
@@ -128,7 +90,9 @@ class AnalysisRecord:
     latency_ms: int | None
     outcome: AnalysisOutcome
     reason: str | None
-    output: Mapping[str, Any] | None
+    output: Mapping[str, Any] | None  # masked by the output guardrail (PRIV-003)
+    output_masked: bool  # PRIV-003 flag: PII was masked in ``output``
+    output_mask_counts: Mapping[str, int]  # per detector kind; no values
     created_at: str
 
     def to_json(self) -> str:
@@ -186,7 +150,7 @@ class TriageAnalyzer:
         self,
         provider: LLMProvider,
         *,
-        validator: Validator,
+        validator: Validator | None = None,
         sanitizer_config: Path,
         limiter: CallLimiter,
         log_dir: Path = DEFAULT_LOG_DIR,
@@ -198,6 +162,7 @@ class TriageAnalyzer:
         if type(max_clusters_per_run) is not int or max_clusters_per_run < 1:
             raise ValueError("max_clusters_per_run must be a positive int")
         self._provider = provider
+        # Optional extra check run after the output guardrail; it can only reject.
         self._validator = validator
         self._sanitizer_config = sanitizer_config
         self._environ = environ
@@ -211,6 +176,7 @@ class TriageAnalyzer:
         self._clusters = 0
         self._clock = clock
         self._new_id = new_id
+        self._sent_payload: str | None = None  # set by _transmit, read under the lock
 
     @property
     def transmission_audit_path(self) -> Path:
@@ -255,6 +221,7 @@ class TriageAnalyzer:
         self, pack: EvidencePack, run_id: str | None, cluster_ref: str | None, n: int
     ) -> tuple[AnalysisRecord, Validation | None, ProviderReply | None]:
         with self._limiter.exclusive():
+            self._sent_payload = None
             gate = guarded_send(
                 pack,
                 sanitizer=self._sanitizer,
@@ -265,6 +232,7 @@ class TriageAnalyzer:
                 audit=self._transmission_audit,
                 clock=self._clock,
             )
+            sent_payload, self._sent_payload = self._sent_payload, None
         audit = gate.audit
         reply: ProviderReply | None = gate.response
         validation: Validation | None = None
@@ -273,7 +241,7 @@ class TriageAnalyzer:
             outcome = AnalysisOutcome.BLOCKED_BY_GUARDRAIL
             reason = ",".join(sorted(audit.residual_kinds)) or "BLOCKED"
         elif reply.kind is ReplyKind.OK:
-            validation = self._validate(reply.text or "", pack)
+            validation = self._validate(reply.text or "", sent_payload)
             outcome, reason = validation.outcome, validation.reason
         elif reply.kind is ReplyKind.INVALID:
             outcome, reason = AnalysisOutcome.PROVIDER_INVALID, reply.reason
@@ -297,23 +265,46 @@ class TriageAnalyzer:
             outcome=outcome,
             reason=reason,
             output=output.model_dump(mode="json") if output is not None else None,
+            output_masked=validation.masked if validation is not None else False,
+            output_mask_counts=dict(validation.mask_counts) if validation is not None else {},
             created_at=self._clock(),
         )
         return record, validation, reply
 
     def _transmit(self, payload: str) -> ProviderReply:
-        """The ``send`` step of guarded_send: rate slot, then exactly one request."""
+        """The ``send`` step of guarded_send: rate slot, then exactly one request. Keeps
+        the transmitted payload so the answer is grounded against what was sent."""
+        self._sent_payload = payload
         self._limiter.wait_for_slot()
         try:
             return self._provider.transmit(payload)
         except Exception:  # a provider bug must not leak details or skip the record
             return ProviderReply(ReplyKind.FATAL, reason="PROVIDER_EXCEPTION")
 
-    def _validate(self, text: str, pack: EvidencePack) -> Validation:
+    def _validate(self, text: str, sent_payload: str | None) -> Validation:
+        """Output guardrail on the answer, always, against the transmitted (sanitized)
+        pack and with the input guardrail's detectors (built per call, like the gate's
+        residual check). An injected validator runs only after an ACCEPTED result and
+        can only turn it into a rejection; its output object is never used. Any error
+        fails closed (PROVIDER_INVALID / VALIDATOR_ERROR), never ACCEPTED."""
         try:
-            validation = self._validator(text, pack)
+            if sent_payload is None:
+                raise ValueError("no transmitted payload to validate against")
+            sent_pack = EvidencePack.model_validate_json(sent_payload)
+            detectors = detectors_from_config(self._sanitizer_config, self._environ)
+            validation = validate_output(text, sent_pack, detectors=detectors)
         except Exception:  # fail closed: never accept on a validator failure
-            return Validation(AnalysisOutcome.PROVIDER_INVALID, reason="VALIDATOR_ERROR")
+            return Validation(AnalysisOutcome.PROVIDER_INVALID, reason=VALIDATOR_ERROR)
         if not isinstance(validation, Validation):
-            return Validation(AnalysisOutcome.PROVIDER_INVALID, reason="VALIDATOR_ERROR")
+            return Validation(AnalysisOutcome.PROVIDER_INVALID, reason=VALIDATOR_ERROR)
+        if validation.outcome is not AnalysisOutcome.ACCEPTED or self._validator is None:
+            return validation
+        try:
+            extra = self._validator(text, sent_pack)
+        except Exception:  # fail closed
+            return Validation(AnalysisOutcome.PROVIDER_INVALID, reason=VALIDATOR_ERROR)
+        if not isinstance(extra, Validation):
+            return Validation(AnalysisOutcome.PROVIDER_INVALID, reason=VALIDATOR_ERROR)
+        if extra.outcome is not AnalysisOutcome.ACCEPTED:
+            return Validation(extra.outcome, reason=extra.reason)
         return validation

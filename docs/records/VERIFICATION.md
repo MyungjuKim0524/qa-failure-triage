@@ -322,6 +322,168 @@
   - 오너 승인을 받고 스파이크를 재개했다(23:06).
 - **재발 방지 지시**: T-109b에 "요청 본문에는 문서에 적힌 필드만 들어간다"는 테스트를 넣는다(TASKS T-109b).
 
+## REV-011 T-110 출력 가드레일 (AC-021~024, AC-036, AC-041, L3)
+
+> 전체 근거는 저장소 밖 검수 보고 2건(1차, 재검수)에 있다. 아래는 그 요약이다.
+
+- **대상**: 기준 `68536a4` → `deb2373`(1차) → `66a97fb`(origin/main `c12a2d3` merge) → `ec723d3`(수정).
+  - 1차 브랜치 CI run `51092711666`은 success(push)였다.
+  - 수정 후 브랜치 CI run `51300214247` success(headSha `ec723d3`, Main 확인).
+- **검수자**: 1차와 재검수 모두 구현 세션과 분리된 Orca 워커(Claude Opus 5.5, xhigh)다. 두 세션도 서로 다르다. 수정은 새 구현 워커(Opus, high)가 같은 브랜치에서 했다.
+  - 읽기 전용이었다. 코드 수정, GitHub 코멘트, 외부 전송은 하지 않았다.
+  - detached worktree에 전용 venv를 쓰고, `qa_agent.__file__`가 그 worktree를 가리키는 것을 확인했다(FOUNDATION B-2).
+  - 탐침과 변이는 저장소 밖에서 합성 데이터로만 했다. 끝난 뒤 `git status`는 깨끗했다.
+- **환경**: Windows 11, Python 3.12.10, ruff 0.17.8
+
+### 1차 판정 REVISE (`deb2373`, 블로커 없음)
+- 실행 결과
+  - `ruff check .` 통과, `ruff format --check`(guardrails·llm) 33 files
+  - `pytest -q -p no:cacheprovider tests` **1001 passed**
+  - llm→guardrails 순서 676, 역순 676
+- should-fix S1: `evidence_refs`·`suspected_files`에 길이 상한과 중복 검사가 없어서 거대 응답이 ACCEPTED로 저장된다.
+  - 근거 있는 경로 × 30,000이면 `analysis.jsonl` 1.6MB, 2.2초다.
+  - `"/"` × 250,000이면 4.2초다.
+  - 긴 목록 테스트가 없어서 변이 1종(R28)이 살아남았다.
+- ASK-1(오너 결정): `cluster.test_key`에만 있는 경로를 근거로 인정할지
+  - 구현은 인정하지 않았다. 이는 PRD·ARCHITECTURE "pack 안에 등장한 경로", expected.json `paths_in_pack`, G0-2 테스트 정의보다 좁다.
+  - 검수자는 file 구간 인정을 추천했다.
+- nit
+  - N1: 정적 검사는 문자열로 우회할 수 있다(R27 생존). 비공허성 테스트가 같은 술어를 쓰지 않았다.
+  - N2: `/`·`values.items` 같은 비경로 토큰도 인정된다.
+  - N3: 제어·양방향 문자가 텍스트에 그대로 저장되고, 폭 없는 문자만인 텍스트가 공백 검사를 통과한다.
+  - N4: AC-024 analyzer 속성 테스트에서 ACCEPTED가 250회 중 24회였다.
+  - N5: 전각·NFKC 경로 사례가 없다(R23 생존).
+  - N6: P3 파일 오라클이 구현과 같은 구분자 집합을 쓴다.
+  - N7: 실제 응답 10건이 회귀 사례에 없다.
+- 1차에서 확인된 사항
+  - 가드레일 순서
+    - `TriageAnalyzer._validate`는 항상 `validate_output`을 먼저 실행한다.
+    - 주입 validator는 ACCEPTED 뒤에만 실행되고 거부로만 바꿀 수 있으며, 그 output 객체는 버려진다.
+    - 근거 검사는 **전송한(마스킹된) pack** 기준이다.
+    - `_sent_payload`는 잠금 안에서 초기화하고, 읽은 뒤 비운다. 4스레드 × 100회에서 교차 오염 0이었다.
+  - AC-023 우회 탐침 37건에서 기대와 다른 수락은 0건이었다.
+  - AC-036 출력 개인정보 탐침 32종에서 남은 것은 기존 한계(BL-004, DEC-021)뿐이었다. 잔여·길이 초과는 PROVIDER_INVALID이고 원문을 저장하지 않는다.
+  - AC-041 26종에서 예외 0, 판정 불변이었다.
+  - AC-021: T-108 실제 응답 10건이 모두 ACCEPTED였다.
+  - 변이 28종 중 25종을 검출했다. 생존은 R23(N5), R27(N1), R28(S1)이다.
+  - 기준 완화 없음
+  - 추가된 1,756줄에서 비밀·개인정보 0건이었다.
+
+### 오너 결정 (2026-12-23, DEC-026)
+- ASK-1 = (b): test_key의 file 구간(두 번째 구간)을 인정하고 name 구간은 인정하지 않는다. 프롬프트 v1은 유지한다.
+- S1: 중복은 PROVIDER_INVALID다.
+- N3: C0(`\t\n\r` 제외)·C1·bidi 제어 문자는 거부한다. 폭 없는 문자·공백만인 텍스트는 BLANK_TEXT다.
+- N1·N4·N5는 테스트를 보강한다. N2·N6·N7, X1·X2는 범위 밖이다(FU-005·BL-005).
+
+### 수정 및 재검수 PASS (`ec723d3`)
+- **merge `66a97fb` 정합**
+  - `git merge-tree`로 다시 계산한 트리가 merge 커밋 트리와 같다.
+  - patch-id가 양방향으로 일치한다(브랜치 쪽 변경 = `deb2373`, main 쪽 변경 = `c12a2d3`). 충돌 해결로 생긴 추가 변경은 없다.
+- **수정 내용**(5개 파일, +524/−89, 모두 줄기 B 허용 경로)
+  - `validate_output`은 7단계다: JSON → strict 스키마 → 값 집합(+ 확장된 BLANK, + `DUPLICATE_ITEM`) → 근거(+ test_key file 구간) → 문자(`CONTROL_CHAR`) → 개인정보 재검사 → ACCEPTED.
+  - 새 사유 `DUPLICATE_ITEM`, `CONTROL_CHAR`는 둘 다 PROVIDER_INVALID이고 1회 재시도한다.
+- **구현 세션이 결정보다 넓힌 해석 3건: 모두 받아들인다**
+  - (가) test_key의 첫 구간이 `cluster.tool`과 같을 때만 file 구간을 인정한다.
+    - parser key는 `classname::name`이라 두 번째 구간이 test name이 될 수 있다. 이 조건이 그 경로를 막는다.
+    - PRD 데이터 규칙과 프롬프트 v1의 `tool::file::…` 형식과도 맞다. 더 막는 쪽이다.
+    - key 형식 확정은 T-107로 넘긴다.
+  - (나) DEL과 Default_Ignorable 전체를 BLANK에 포함한다.
+    - DEL은 Cc 제어 문자다.
+    - BLANK는 텍스트 전체가 이 문자들뿐일 때만 적용되므로 정상 텍스트에는 영향이 없다(한국어·이모지·내용 사이 U+200B·탭·줄바꿈 모두 ACCEPTED).
+  - (다) 문자 검사를 근거 검사 뒤에 둔다.
+    - 어느 순서든 저장되지 않는다. 근거 없는 답에는 재시도를 주지 않는다.
+    - 개인정보 재검사의 위치와 일관된다.
+    - 순서는 테스트로 고정돼 있다(이동 변이 2종 검출).
+- **탐침**
+  - AC-023 1차 37건 계열: 기대와 다른 수락 0
+  - test_key 36건: 기대와 다름 0
+    - name·class 구간, tool 불일치·위장(대문자·공백·폭 없는 문자·전각), parser 형식 key, 전각·NFD·NFKD, 빈 구간, 표지 절단, 마스킹된 사용자 경로 key는 모두 거부했다.
+    - fixture pack-02·04의 file 구간은 ACCEPTED였다.
+  - S1 재현
+
+    | 입력 | 1차 | 재검수 |
+    |---|---|---|
+    | `["/"]` × 250,000 | ACCEPTED, 4.24초 | `DUPLICATE_ITEM`, 0.022초 |
+    | 근거 경로 × 30,000(analyzer 끝까지) | 1.6MB 저장 | 재시도 1회 후 1,024바이트, 0.025초 |
+    | `["E2"]` × 100,000 | 600KB | `DUPLICATE_ITEM`, 0.014초 |
+    | 서로 다른 근거 없는 경로 250,000개 | – | REJECTED_UNGROUNDED, 0.074초 |
+    | 경로 3,002개 pack | – | 수락되는 목록의 최대 길이 = 3,002 |
+
+  - N3
+    - ESC CSI, U+202E, U+009B, DEL, NUL, VT, NEL, U+061C, U+2066은 `CONTROL_CHAR`였다.
+    - `\u200b`만, U+3164만, tag만, U+3000만이면 `BLANK_TEXT`였다.
+    - 근거 있는 경로에 붙은 ESC·RLO도 `CONTROL_CHAR`였다.
+  - AC-041 26종: 예외 0, 판정 불변. 거대 목록은 `DUPLICATE_ITEM` ×2, 제어·양방향 문자는 `CONTROL_CHAR` ×2였다.
+  - T-108 실제 응답 10건: 10/10 ACCEPTED(새 규칙으로 인한 회귀 없음)
+  - 동시성 400/400: 교차 오염 0
+- **변이**: 검수자가 고른 29종 중 27종을 검출했다.
+  - 1차 생존 3종(R23, R27, R28)이 모두 잡혔다.
+  - 생존 1: refs를 문자 검사에서 빼는 변이. 동등 변이다(ref는 `^E[0-9]+$`이고 근거 검사가 먼저다).
+  - 생존 2: 정적 검사에서 Name의 금지 모듈 검사를 빼는 변이(nit RN1).
+- **실행 결과**
+  - `ruff check .` 통과, format 33 files
+  - `pytest` **1236 passed**(merge 시점 1101에서 +135)
+  - llm↔guardrails 정순·역순 811 passed, 단독 실행 229/582 passed
+  - N4 시드별 ACCEPTED는 14~23회(40회 중)이고, Validator 속성은 8~17회(60회 중)였다.
+- **테스트 기준**
+  - 사라진 테스트 함수는 ASK-1의 3개뿐이다. 각각 반대 기대의 새 이름으로 바뀌었다.
+  - 그 밖에 기대가 바뀐 곳은 ASK-1(b)의 직접 결과뿐이다.
+    - `test_pack_path_variants_and_masking_cuts`의 정확한 집합에 1개를 더했다.
+    - P3 파일 오라클에 file 구간을 포함했다.
+  - 삭제·약화된 assert는 없다. P3, AC-024 속성, 정적 검사는 이전보다 강해졌다.
+  - 입력 가드레일 코드·코퍼스·테스트, domain, `llm/flow`, packs fixture, docs, config의 diff는 0이다.
+- **보안 검사**(추가 524줄)
+  - 토큰 형식, 이메일(`@pytest` 오탐 제외), 전화번호, 주민번호, 오너 식별자 모두 0건이다.
+  - 사용자 경로는 기존 합성값뿐이다. 커밋 작성자는 noreply다.
+
+### AC
+| AC | 결과 |
+|---|---|
+| AC-021 | 스키마에 맞고 근거가 있는 응답은 ACCEPTED로 저장된다. 실제 응답 10건 10/10 |
+| AC-022 | 값 집합·중복·제어 문자·개인정보 잔여는 PROVIDER_INVALID이고 1회 재시도한 뒤 TO_INVESTIGATE다. REJECTED_UNGROUNDED는 재시도하지 않는다 |
+| AC-023 | refs는 정확히 일치해야 한다. files는 evidence source·text의 경로 토큰이나 `tool::file::…` key의 file 구간 토큰과 정확히 일치해야 한다. 우회 탐침에서 기대와 다른 수락 0 |
+| AC-024 | analyzer 속성 테스트(10시드 × 40회, 시드마다 ACCEPTED ≥ 5)와 정적 검사(휴리스틱)로 확인했다. 실제 Judge로는 T-112에서 다시 확인한다 |
+| AC-036 | 같은 탐지기로 출력을 재검사·마스킹하고 플래그를 남긴다. 변경 없음 |
+| AC-041 | 로그 속 지시에도 판정이 바뀌지 않는다. 거대 목록과 제어 문자는 이제 거부된다 |
+
+### 기록 사항(조치 불필요 또는 선택)
+- 사유 우선순위: 중복은 근거 검사 앞, 제어 문자는 근거 검사 뒤다.
+  - 근거도 없고 중복도 있는 답은 PROVIDER_INVALID(재시도)다.
+  - 근거 없는 답에 제어 문자가 섞이면 REJECTED_UNGROUNDED(재시도 없음)다.
+  - 근거 유효율의 정의는 바뀌지 않는다. 결과별 건수를 적을 때 이 우선순위를 함께 적는다.
+- 막지 않는 문자: U+2028, 폭이 있는 빈칸(U+2800), U+FFFC, 결합 문자만인 텍스트, 내용 사이의 tag 문자. 표시 쪽 이스케이프 인계는 그대로 필요하다.
+- nit(선택)
+  - RN1: 정적 검사는 `sys.modules`·`operator.attrgetter` 경로를 보지 못한다. 동적 테스트가 보완한다. `sys`·`operator`를 금지 모듈에 넣는 보강을 할 수 있다.
+  - RN2: `_BLANK` 주석은 Default_Ignorable 전체라고 하지만 U+FFF0–FFF8(미할당)이 빠져 있다.
+
+### 범위 밖 (입력 가드레일, T-106 코드)
+- X1 → FU-005(L3): diff 삭제 줄의 `-/c/Users/<이름>`이 마스킹되지 않는다.
+- X2 → BL-005: `MARKER_RE`가 알려지지 않은 라벨도 표지로 인정한다.
+
+### 인계
+- T-107
+  - test_key 형식을 확정한다. PRD·프롬프트는 `tool::file::classname::name`인데 parser는 `classname::name`이다. 형식이 맞지 않으면 file 구간 인정의 효과가 0이고, vitest·playwright에서 오거부가 생긴다.
+  - log_excerpt의 ANSI 이스케이프를 제거한다. 색상 코드가 붙은 경로는 근거로 인정되지 않는다.
+  - 절대 러너 경로 때문에 생기는 오거부를 측정한다(T-112와 함께).
+- T-112: 실제 Judge로 AC-024를 다시 확인하고 역방향 import 검사를 추가한다. CLI는 `validator=None`, `environ=None`을 쓴다.
+- T-111·T-30x: suspected_files는 비신뢰 문자열이다. 텍스트로만 표시하고, 남은 보이지 않는 문자·줄 구분자는 이스케이프한다.
+- T-301: `output_masked`, `output_mask_counts` 컬럼
+- 문서(Main)
+  - ARCHITECTURE: Validator 7단계, 사유 코드, 출력 스키마 표 검증 열
+  - PRD AC-023: 근거 경로 정의 각주
+  - DEC-026: ASK-1(b) + tool 조건, S1, N3 + 순서
+
+### 미실시
+- 실제 be-myagent 응답(T-109b)
+- 실제 Judge(T-112)
+- 문구 스캔(Main)
+- 실제 CI 로그 pack에서의 오거부율
+- 멀티프로세스 실행
+
+### 병합
+- **병합(Main, 2026-12-23)**: PR #35(`5d27053`). PR CI success. 병합 전 확인: 브랜치 CI success, 커밋 작성자 noreply, 추가 줄 비밀·개인정보·금지 문구 스캔 0건.
+- **병합 후**: `main` `5d27053`에서 ruff 통과, pytest 1236 passed(메인 venv, `qa_agent.__file__` 확인). push CI run `51303925791` success.
+
 ## 병렬 실행 지표 (DEC-014, 줄기 A·B·C 첫 Task)
 시각은 2026-12-21 KST이고 GitHub PR 기록 기준이다. 줄기 세션의 시작 시각은 기록하지 않아 구현 소요 시간은 미정이다.
 
