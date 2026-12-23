@@ -60,8 +60,8 @@
 | T-201 | C | Collector + RawStore(GitHub REST: runs, attempts, jobs, artifacts, logs), 매니페스트, `verify-archive`, 백업 가져오기, **DiffSource·소스 조회 GitHub 구현**(읽기 전용) | AC-001~004 | T-101 | L2 | 백업과 같은 sha256으로 재수집 → **병합(PR #15, `33d89cd`)**. 후속 수정 FU-002·FU-003 |
 | T-202 ✋ | C+U | lab fork 생성(승인), Actions 활성화, **주입 카탈로그**(`docs/planning/INJECTION_CATALOG.md`) 확정. **27건 중 9건은 다른 계열 에이전트가 독립 설계**(설계 요청서 `eval/injection_brief.md`에 fork 코드·분류별 할당량·카탈로그 형식만 담고 분석기 정보는 제외, 사용자가 해당 에이전트 세션을 실행해 결과를 전달, 실현 가능성만 검토, `authored_by` 기록) | DEC-010, DEC-016, DEC-023 | – | L2 | 카탈로그 27건(독립 9건, 할당량 충족), 설계 요청 원문, 해시. → **병합(PR #29, `c3d666a`)**. lab 저장소는 fork 대신 공개 복사본(DEC-023), 카탈로그 v0.3 27건(독립 9건), 실현 가능성 검토 VERIFICATION REV-010, 중복·분할 규칙 DEC-024. 해시: 카탈로그 `e51d8a26…`, 요청서 `3d5772bd…`, 독립 원문 `12b87f56…` |
 | T-203 | C | 주입 배치 1: NOT_RUN·ENVIRONMENT (fork 브랜치, CI 실행, 수집) | – | T-202, T-201 | L1 | run 수집 완료 → **병합(PR #34, `bf962e5`)**. 8건(N01~N04, E01~E04) 모두 의도한 분류가 증적에 드러남(MATCH). lab PR #3~#10은 병합 없이 닫음. 기록 `eval/injection_runs.batch1.*` |
-| T-204 | C | 주입 배치 2: PRODUCT·TEST | – | T-202, T-201 | L1 | 〃 |
-| T-205 | C | 주입 배치 3: FLAKY (반복 실행) | – | T-202, T-201 | L1 | 〃 |
+| T-204 | C | 주입 배치 2: PRODUCT·TEST | – | T-202, T-201 | L1 | run 수집 완료 → **병합(PR #39, `8334bce`)**. 16건 중 MATCH 14(독립 6건 모두 MATCH), PARTIAL 1(P04: 같은 원인 동반 실패 15건, 카탈로그 예상 3건), MISMATCH 1(P03: run success, 바꾼 함수를 지나는 테스트 없음). T04 JUnit은 vitest unhandled error도 testcase로 센다. 기록 `eval/injection_runs.batch2.*`. P03·P04 후속은 FU-007 |
+| T-205 | C | 주입 배치 3: FLAKY (반복 실행) | – | T-202, T-201 | L1 | run 수집 완료 → **병합(PR #40, `9255c6e`)**. F01 실패 1/2, F02 2/6, F03 5/10 모두 MATCH. 전체 재실행은 GitHub이 마지막 attempt의 JUnit만 남겨 F02·F03은 앞선 attempt의 testcase 결과가 단계 로그에만 있고, 마지막 attempt가 실패다. 평가용 증적 run(실패→`--failed` 통과)은 FU-007. 기록 `eval/injection_runs.batch3.*` |
 | T-206 ✋ | U | GT-REAL 라벨링(근거 링크) + **교차 에이전트 라벨 검토**(Codex·Antigravity, 분석기 출력은 보여주지 않음) | – | T-201, T-202 | L2 | 라벨 33건 검토 기록, 불일치 해소 후 동결 |
 | T-207a | C | 평가 데이터셋 로더, **채점기**(지표, 라벨 해시 검사), 결과 저장 | AC-031, AC-032 | T-101 | L2 | 재채점 시 같은 값, 해시 불일치 거부 → **병합(PR #25, `7987db6`)**. 검수 REVISE → 재검수 REVISE → PASS(VERIFICATION REV-008). T-207b 실행기는 `eval/records.py` 계약(규칙 행은 outcome·pack_chars·suspected_files를 비움)을 따른다 |
 | T-207b | E | 실행기(B1/B2/B3 × 반복), 원시 출력 저장 | AC-032 | T-112, T-207a | L2 | 가짜 Provider로 전 조건 실행 |
@@ -149,7 +149,9 @@ M이 VERIFICATION에 기록한다: 줄기별 소요 시간, 병합 충돌 수, �
 | FU-002 | C | T-201 REV-002 | importer가 artifact 이름을 디스크 목록(`iterdir`)에서, 만료 여부를 MANIFEST에 없는 `artifacts.log`에서 정한다. MANIFEST에 없는 파일이 끼면 AC-003의 만료 신호가 사라질 수 있다. 이름은 MANIFEST 항목에서 뽑고 만료는 "목록에 든 artifact 0개"를 기준으로 → **병합(PR #24, `5ca1bf4`, REV-007 PASS)** | 중간 |
 | FU-003 | C | T-201 REV-002 | RawStore `put_many`와 collector의 artifact 이름 중복 검사가 대소문자를 구분한다. Windows에서 뒤 파일이 앞 파일을 덮어쓴다. `lower()` 기준으로 중복 거부(safe_zip과 같게) → **병합(PR #24, `5ca1bf4`, REV-007 PASS)** | 중간 |
 | FU-004 | C | T-201 REV-002 | 경미 3건: 1차 rate limit에서 `x-ratelimit-reset` 무시(즉시 실패, 안전 쪽), import 시 다시 읽은 파일의 sha 재확인 없음, `evidence-archive` 쓰기 금지가 CLI에만 있음(라이브러리 직접 호출은 막지 않음) | 경미 |
-| FU-005 | B | T-110 REV-011(범위 밖 X1) | 입력 가드레일: diff 삭제 줄처럼 `-` 바로 뒤에 오는 Git Bash 사용자 경로(`-/c/Users/<이름>/…`)가 마스킹되지 않는다(`+`·`-C:\Users`·`-/mnt/c/Users`는 마스킹됨). 원인은 `detectors.py`의 lookbehind에 `-`가 있음. `./c/Users/…`도 같다. DEC-021 원칙으로 처리. 가드레일 코드라 **L3 독립 검수** 필요. 줄기 B가 다음 Task 전에 먼저 처리 | 중간 |
+| FU-005 | B | T-110 REV-011(범위 밖 X1) | 입력 가드레일: diff 삭제 줄처럼 `-` 바로 뒤에 오는 Git Bash 사용자 경로(`-/c/Users/<이름>/…`)가 마스킹되지 않는다(`+`·`-C:\Users`·`-/mnt/c/Users`는 마스킹됨). 원인은 `detectors.py`의 lookbehind에 `-`가 있음. `./c/Users/…`도 같다. DEC-021 원칙으로 처리. 가드레일 코드라 **L3 독립 검수** 필요. 줄기 B가 다음 Task 전에 먼저 처리 → **병합(PR #41, `37c2285`)**. L3 독립 검수 ASK(REV-013), 오너 결정으로 병합하고 S-1은 FU-006(DEC-028) | 중간 |
+| FU-006 | B | FU-005 REV-013(ASK-1, S-1) | 입력 가드레일: Windows 사용자 경로의 이름 그룹이 같은 줄에 뒤따르는 비밀 키(`token=`, `password:`)나 다음 경로의 드라이브 문자를 삼켜 SECRET_KV·잔여 검사·출력 재검사가 값을 보지 못한다(`main`에서도 토큰 전송 재현, 기존 결함). 방향: 모든 탐지기를 원문에 돌려 구간 합집합 마스킹 + 이름이 드라이브 루트 앞에서 멈춤(DEC-028). nit N1~N3 포함. **L3 독립 검수**. 실제 데이터로 만든 pack의 외부 전송 전에 병합 | 높음 |
+| FU-007 | C | T-204·T-205 | 주입 후속(오너 승인 2026-12-23): ① P03 재설계·재주입(오너 설계분, 실제 테스트가 지나는 경로, lab `inj/INJ-P03-v2`) ② P04 예상 실패를 실측 15건으로 갱신(재주입 없음) ③ F02·F03 평가용 증적 run(같은 커밋 새 run에서 `--failed` 재실행으로 실패→통과, 모든 attempt JUnit 보존. 기존 run은 비율 측정 기록) ④ 카탈로그 v0.4 | 중간 |
 
 ## 백로그 (아직 Task가 아닌 메모, MVP 범위 동결 중에는 여기에만 모은다)
 | ID | 내용 | 시점 | 비고 |
@@ -160,6 +162,7 @@ M이 VERIFICATION에 기록한다: 줄기별 소요 시간, 병합 충돌 수, �
 | BL-004 | **FU-001 잔여 형태**: 유니코드 따옴표(`“authorization”, “token X”`), 백틱, `;`로 구분한 authorization 쌍과, 값 문자열 안에 줄바꿈이 든 형태에서는 `token`·자체 방식 값이 남는다(Bearer·Basic은 BEARER 탐지기가 잡음) | MVP 이후. 실제 CI 로그에서 나타나면 앞당긴다 | 출처 REV-006. DEC-021의 "경계가 애매하면 더 가린다" 원칙으로 처리 |
 | BL-005 | **마스킹 표지 위장**: `MARKER_RE`(`\[MASKED:[A-Z_]+\]`)가 알려진 탐지기 라벨이 아닌 값도 표지로 인정한다. 대문자와 `_`로만 된 비밀값을 `[MASKED:<값>]`으로 쓰면 입력·출력 모두 이미 가린 값으로 보고 넘어간다 | MVP 이후. DetectorKind 라벨로만 제한 | 출처 REV-011(X2). 이런 형태의 비밀값은 드물다 |
 | BL-006 | **NOT_RUN 규칙 분류와 원인 없는 BLOCKED run**: 실패 job이 정책에 없는 run(46344944384)과 실패 step이 없는 NOT_RUN 계열(N01·N03 형태)은 클러스터가 0개라 규칙도 LLM도 원인을 다루지 않는다. ARCHITECTURE의 "flaky·env·not-run" 중 not-run 규칙 분류는 AC에 없어 T-105에서 만들지 않았다 | MVP 이후. 평가에서 NOT_RUN 사례의 리포트가 비면 앞당긴다 | 출처 REV-012(N6) |
+| BL-007 | **Windows 사용자 경로 잔여 형태**(FU-005 검수 REV-013, 원래부터 있던 한계): `/cygdrive/c/Users/<이름>`, diff 헤더 `a/c/Users/…`·`b/c/Users/…`(저장소 경로와 구분 불가, 반례로 유지 중), URL 인코딩 구분자(`C%3A%5CUsers%5C…`), JSON `\/` 이스케이프, 이중 구분자(`/c//Users//`, `C://Users//`) | MVP 이후 | 실제 데이터(SUT·evidence-archive)에는 Windows 사용자 경로 0건. 처리할 때는 가드레일 L3 독립 검수 |
 
 ## 위험 표
 | 위험 | 영향 | 대응 |
