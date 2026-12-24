@@ -1,7 +1,7 @@
 # 주입 카탈로그 (GT-INJ)
 
-버전: 0.3 **초안(DRAFT, 동결 전)** | 연결: EVALUATION_PLAN §2·§6, DEC-010, DEC-016, PRD AC-049, TASKS T-202
-상태: 27건 모두 채움(OWNER 18건 + INDEPENDENT 9건). 독립 설계 9건은 1차 실현 가능성 검토(코드 읽기)를 거쳤다. fork 생성·실제 주입·CI 실행은 아직 하지 않았다(실현 가능성은 모두 **코드 읽기 기반 추정**이며 T-203~205에서 실제 run으로 확인한다).
+버전: 0.4 **초안(DRAFT, 동결 전)** | 연결: EVALUATION_PLAN §2·§6, DEC-010, DEC-016, PRD AC-049, TASKS T-202, FU-007
+상태: 27건 모두 채움(OWNER 18건 + INDEPENDENT 9건). 독립 설계 9건은 1차 실현 가능성 검토(코드 읽기)를 거쳤다. T-203~205(`eval/injection_runs.batch1~3.*`)에서 lab fork 주입·CI 실행을 했고, FU-007(`eval/injection_runs.followup.*`)에서 P03을 재설계해 재주입하고(v2, MATCH) P04 예상 실패를 실측으로 고쳤으며 F02·F03 평가용 증적 run을 만들었다. 이 문서의 "예상 실패"는 설계 시점의 예측이고, 실측과 다르면 비고에 실측을 따로 적는다(예상 목록을 실측에 맞춰 바꾸지 않는다).
 
 ## 1. 기준
 - SUT: `MyungjuKim0524/AcademyMessageManager` (읽기 전용). 설계 기준 커밋 `917063702718fba9f9b5342a3b4e7bc0f2750cc7` (main, 2026-12-22).
@@ -59,19 +59,21 @@ OWNER 18건은 §4, 독립 9건은 §5에 있다. 27건 모두 채웠고 분류�
 
 | id | INJ-P03 |
 |---|---|
-| 제목 | 담당 반 접근 검사에서 배정 직원 일치 조건 제거 |
-| 주입 위치 | `backend/app/modules/auth/dependencies.py` `require_classroom_access()`: `ClassroomStaffAssignment.staff_user_id == principal.user_id` 조건 삭제 |
+| 제목 | 담당 반 목록에서 배정 직원 일치 조건 제거(다른 직원의 배정으로 반이 노출) |
+| 주입 위치 | `backend/app/modules/learningops/repository.py` `LearningOpsRepository.classrooms_for_principal()`: 비관리자용 JOIN 조건에서 `ClassroomStaffAssignment.staff_user_id == user_id` 한 줄(기준 `7b9beaa` 126행)을 삭제한다. `role`·유효 기간 조건은 유지한다. `user_id` 인자는 남아 사용되지 않는다(ruff 규칙 E,F,I,UP,B에 해당 없음). root_cause_files=위 파일. 이 함수는 `learningops/service.py:563`(GET /api/classrooms)과 `message_operations/repository.py:36 visible_classrooms` → `service.py:241 summary`·`:268 todo`가 지난다 |
 | run_mode | single |
-| 예상 실패 | backend / 통합 테스트 단계, `tests/test_auth_rbac_integration.py::test_roles_csrf_and_classroom_scope_are_enforced`, `tests/test_phase9_message_operations_integration.py::test_scope_rbac_idor_csrf_and_revocation`처럼 타 반 접근 403을 단언하는 테스트. ci_conclusion=failure |
-| 실현 가능성 근거 | 두 테스트 이름이 분반 범위·IDOR을 검증한다. 조건 삭제는 쿼리만 바꿔 route·schema 불변. 단 실패 테스트 집합의 정확한 범위(어느 파일까지 깨지는지)는 실제 run 전에는 불확실하다. `tests/test_auth_rbac_integration.py`는 필수 모듈이라 실패해도 이후 "필수 모듈 검증" 단계는 앞 단계 실패로 건너뜀. verified_by=code_reading |
+| 예상 실패 | backend / "Backend PostgreSQL 17.6 integration tests", **정확히 2건**: `tests/test_phase9_message_operations_integration.py::test_scope_rbac_idor_csrf_and_revocation`(373행 `hidden["classrooms"] == [] and hidden["totals"]["total"] == 0`, 미배정 `teacher2`가 `teacher`의 배정 때문에 A반을 본다)와 `::test_dashboard_todo_lists_unfinished_notices_per_class_lesson_by_urgency`(456행 `login("assistant2").get(todo).json()["items"] == []`). ci_conclusion=failure. 나머지 job과 testcase는 기준 run과 동일 |
+| 실현 가능성 근거 | 두 테스트는 공유 fixture(`test_phase7_academics_integration.py` `world`: A반에 `teacher`(TEACHER)·`assistant`(ASSISTANT)만 배정, `teacher2`·`assistant2`는 미배정)에서 미배정 직원의 목록이 비어야 함을 단언한다. 같은 역할의 다른 직원이 배정돼 있으면 조건 삭제 후 A반이 보인다. 접근 검사(`can_access_classroom`)는 바꾸지 않으므로 `/api/classrooms/{id}/...` 계열 403 단언은 그대로 통과한다(그래서 범위가 2건으로 좁다). GET /api/classrooms 목록을 비관리자로 단언하는 다른 테스트(`test_phase6a` 350행, `test_phase6b` 266·274행)는 한 직원만 있거나 배정이 없어 영향이 없다. 단위 테스트(`-m "not postgres"`)·생성 문서·프런트 Vitest(API 모킹)는 이 함수를 쓰지 않는다. e2e는 `teacher1`이 B반 URL에 접근해도 학생 목록 API가 403이라 `student_b` 이름이 보이지 않아 통과할 것으로 예상(불확실). verified_by=code_reading → 실측(FU-007, run 51320933198): 예상과 동일 2건, 나머지 기준과 동일(MATCH) |
+| feasibility_history | 재설계 1회(2026-12-23, 오너 승인). 이전 설계(v1): `backend/app/modules/auth/dependencies.py` `require_classroom_access()`의 `ClassroomStaffAssignment.staff_user_id == principal.user_id` 조건 삭제(주입 브랜치 `inj/INJ-P03`, `ad08cb6`, run 51308686737). 예상 실패는 `test_roles_csrf_and_classroom_scope_are_enforced`, `test_scope_rbac_idor_csrf_and_revocation`이었다. **실측 MISMATCH**: run 전체 success, 4개 JUnit이 기준과 동일. 사유: 이 함수의 호출처가 `app/main.py:131` 한 곳(클래스 이름 기반 구경로)뿐이고, 그 경로를 지나는 테스트(`/api/messages/preview`)는 B반에 배정이 없어 조건을 빼도 403이 유지된다. 두 테스트가 검증하는 분반 검사는 다른 함수(`can_access_classroom`)를 쓴다. v1 브랜치는 재현용으로 보존한다 |
+| 비고 | 분류(PRODUCT_DEFECT)와 주제(권한·범위) 유지. P04(CSRF, `require_csrf`)·독립 P06~P08과 파일·함수·메커니즘이 모두 다르다. 실측 1회로 확정(v3 재설계 없음) |
 
 | id | INJ-P04 |
 |---|---|
 | 제목 | CSRF 검증 우회 |
 | 주입 위치 | `backend/app/modules/auth/dependencies.py` `require_csrf()`: 쿠키·헤더·세션 해시 비교 조건 전체를 제거하고 `return principal` |
 | run_mode | single |
-| 예상 실패 | backend / 통합 테스트 단계, CSRF_FAILED(403)를 기대하는 테스트(`test_roles_csrf_and_classroom_scope_are_enforced`, `test_admin_flow_scope_privacy_csrf_and_concurrent_duplicate`, `test_scope_rbac_idor_csrf_and_revocation`). ci_conclusion=failure |
-| 실현 가능성 근거 | 세 테스트 이름에 `csrf`가 있어 토큰 누락·불일치 요청의 403을 단언할 가능성이 높다(본문 단언은 미확인). 미사용 import(`hmac`, `token_digest`)가 생기면 ruff F401이 먼저 실패해 분류가 흐려지므로 **주입 시 import를 유지하거나 `_ = (hmac, token_digest)` 식으로 사용 흔적을 남겨야 한다**. verified_by=code_reading. 위험: ruff 부수 실패 |
+| 예상 실패 | backend / "Backend PostgreSQL 17.6 integration tests", **실측 15건**(같은 원인): CSRF 검증 우회로 "403을 기대했으나 2xx/400을 받음"(`assert 200 == 403` 계열). 목록(출처: T-204 run 51308706037의 `pytest-postgres.xml`, `eval/injection_runs.batch2.*`): `test_auth_rbac_integration::test_roles_csrf_and_classroom_scope_are_enforced`, `test_phase114b_runtime_account::test_password_change`, `::test_admin_reset_code_flow`, `test_phase6a_learningops_integration::test_admin_flow_scope_privacy_csrf_and_concurrent_duplicate`, `::test_admin_manages_classes_and_registers_a_student_with_a_class`, `test_phase6b_staff_management_integration::test_admin_staff_lifecycle_security_and_session_revocation`, `::test_staff_deletion_keeps_history_and_removes_unused_accounts`, `test_phase7_academics_integration::test_lesson_management_and_permissions`, `test_phase81_class_progress_integration::test_assistant_starts_todays_lesson_idempotently_and_records_attendance`, `test_phase81_lesson_upload_integration::test_confirm_saves_data_resolves_students_and_creates_drafts`, `test_phase8_notifications_integration::test_bulk_drafts_are_idempotent_and_skip_blocked_students`, `::test_mock_send_is_idempotent_and_never_touches_the_network`, `::test_admin_updates_guardian_contact_and_drafts_notice_it`, `::test_class_batch_skips_changed_messages_and_respects_access`, `test_phase9_message_operations_integration::test_manual_retry_keeps_history_and_is_idempotent`. ci_conclusion=failure. 단위·프런트·e2e는 기준과 동일 |
+| 실현 가능성 근거 | 설계 시점에는 이름에 `csrf`가 있는 세 테스트가 토큰 누락·불일치 요청의 403을 단언할 것으로 추정했다(본문 단언 미확인). 미사용 import(`hmac`, `token_digest`)가 생기면 ruff F401이 먼저 실패해 분류가 흐려지므로 **주입 시 import를 유지하거나 `_ = (hmac, token_digest)` 식으로 사용 흔적을 남겨야 한다**. verified_by=code_reading → 실측(T-204, FU-007에서 갱신): ruff 통과(F401 없음). 실패는 15건으로 설계 시점 3건보다 넓다. 원인이 같고 서명이 같으며 분류는 증적에 드러난다(PARTIAL). 설계 시점 3건 중 `test_scope_rbac_idor_csrf_and_revocation`은 **통과했다**(실측). 코드 읽기(FU-007): 그 테스트 본문(`test_phase9_message_operations_integration.py` 358~415행 부근)에는 CSRF 토큰을 빼거나 틀리게 보내는 요청이 없어 우회가 단언에 걸리지 않는다. 이름만 보고 "본문 단언은 미확인"인 채 예상한 것이 빗나간 추정이었다. 분류(PRODUCT_DEFECT)와 주입은 바꾸지 않았고 재주입하지 않았다 |
 
 | id | INJ-P05 |
 |---|---|
@@ -168,10 +170,10 @@ OWNER 18건은 §4, 독립 9건은 §5에 있다. 27건 모두 채웠고 분류�
 | 제목 | 대기 없는 스레드 경쟁 |
 | 주입 위치 | 새 테스트 `backend/tests/test_probe_race.py`(단위): 백그라운드 스레드가 `time.sleep(0.01)` 뒤 플래그를 세우고, 메인 스레드는 `time.sleep(0.01)` 뒤 즉시 단언(`join` 없음) |
 | run_mode | repeat |
-| repeat | 같은 SHA 재실행 6회(예상 실패 비율 약 30~60%, 실제 비율은 T-205에서 측정해 기록) |
+| repeat | 같은 SHA 재실행 6회(예상 실패 비율 약 30~60%, 실제 비율은 T-205에서 측정해 기록). **비율 측정 run**: T-205 run `51313314319`(전체 재실행 6회, 관측 실패 2 / 통과 4 = 33%). **증적 run**: FU-007 run `51321541592`(닫힌 PR #28을 다시 열어 새 run을 받음. attempt 1 실패 → `gh run rerun --failed` → attempt 2 통과, 최종 run.conclusion=success, `junit-backend-1`·`junit-backend-2` 보존). 같은 PR을 처음 다시 열었을 때의 run `51320982821`은 attempt 1이 통과해 기록만 하고 증적으로 쓰지 않았다 |
 | 예상 실패 | backend / "Backend unit tests (no DB)", 시도에 따라 `assert flag` 실패 또는 통과 |
 | 비고 | 실제 경쟁 조건에 의한 비결정성은 이 항목(F02)이 대표한다(결정 Q-3) |
-| 실현 가능성 근거 | 두 sleep의 길이가 같아 스케줄링 지터로 결과가 갈린다. 러너 부하에 따른 비율은 사전에 알 수 없어 **측정 전에는 실패율을 장담하지 않는다**. 모든 시도가 같은 결과면 이 항목은 교체한다(재설계 사유로 기록). verified_by=code_reading |
+| 실현 가능성 근거 | 두 sleep의 길이가 같아 스케줄링 지터로 결과가 갈린다. 러너 부하에 따른 비율은 사전에 알 수 없어 **측정 전에는 실패율을 장담하지 않는다**. 모든 시도가 같은 결과면 이 항목은 교체한다(재설계 사유로 기록). verified_by=code_reading → 실측(T-205·FU-007): 측정 run에서 6회 중 2회 실패(33%)로 교체 불필요(MATCH). 표본이 작아 비율의 신뢰구간은 넓다 |
 
 ### 4-5. NOT_RUN (3)
 
@@ -278,7 +280,7 @@ OWNER 18건은 §4, 독립 9건은 §5에 있다. 27건 모두 채웠고 분류�
 | repeat | 같은 커밋 전체 워크플로 총 10회(재실행 9회), 예상 실패 비율 0.5 |
 | 예상 실패 | frontend / "Frontend unit tests (Vitest)", `src/shared/api/serverWake.test.ts > serverWake > treats any answer below 500 as a running server`, `AssertionError: expected false to be true`(503일 때만). ci_conclusion=failure(시도에 따라) |
 | 실현 가능성 근거 | `serverWake.ts`의 `pingServer`는 응답 status가 500 미만일 때만 true다. fake timers는 `Math.random`을 대체하지 않고 Vitest 설정에 retry가 없다. 10회 중 양쪽 결과가 모두 나올 확률은 약 99.8%. 시드 없는 실제 비결정성이며 F01과 달리 attempt로 고정되지 않는다. verified_by=code_reading |
-| feasibility_history | 1차 검토 PASS_WITH_NOTE, 재설계 요청 없음. **lab 확인 항목**: (1) 재실행 방법: 성공한 시도 뒤에는 "Re-run failed jobs"를 쓸 수 없으므로 `gh run rerun <run-id>`(전체)나 `--job`으로 총 10회를 채운다, (2) 관측 통과·실패 횟수 기록(10회가 모두 같으면 재설계 사유로 기록), (3) 첫 시도가 통과하면 PR 체크는 초록이므로 평가 대상 run에 실패한 attempt를 포함 |
+| feasibility_history | 1차 검토 PASS_WITH_NOTE, 재설계 요청 없음. **lab 확인 항목(T-205 실측으로 갱신, FU-007)**: (1) 재실행 방법: 성공한 시도 뒤에는 "Re-run failed jobs"를 쓸 수 없으므로 `gh run rerun <run-id>`(전체)로 총 10회를 채웠다(확인됨). 실패한 시도 뒤에는 `--failed`를 쓸 수 있다. (2) **관측 5/10**(통과 5 = attempt 1·2·6·7·9, 실패 5 = 3·4·5·8·10, 비율 0.5로 설계값과 같다). (3) 첫 시도가 통과하면 PR 체크는 초록이므로 실패한 attempt를 같은 run에 포함해 수집했다(확인됨). 전체 재실행 run은 최종 attempt가 실패라 분석기가 FLAKY(실패→통과)가 아니라 FAIL로 보고, 마지막 attempt의 JUnit만 남는다. 그래서 **비율 측정 run**(T-205 `51313333273`, 전체 재실행 10회, 최종 run.conclusion=failure)과 **증적 run**(FU-007 `51321031506`, 닫힌 PR #29를 다시 열어 받은 새 run, attempt 1·2·3 실패 → `--failed` 3회 → attempt 4 통과, 최종 run.conclusion=success, `junit-frontend-1~4` 보존)을 구분한다 |
 | 겹침 | 오너 F01과 같은 "난수 기반" 계열(위치와 결정성은 다름). 분할 규칙: F03–F01 같은 split |
 
 | id | INJ-N04 |
@@ -304,6 +306,11 @@ OWNER 18건은 §4, 독립 9건은 §5에 있다. 27건 모두 채웠고 분류�
 - 실현 가능성은 27건 모두 코드 읽기 기반이다. 새 E01의 오류 문구와 증적 형태, P07·E04·F03의 lab 확인 항목은 T-203~205에서 실제 run으로 확인한다.
 - 원문 사본에는 `-text` 지정이 없어 Windows 체크아웃에서 줄바꿈이 바뀔 수 있다. 해시 검증은 Git 객체(`git show <ref>:eval/injection_designs_independent.v1.md | sha256sum`)로 한다.
 - F01은 설계된 흔들림이며 실제 비결정성을 대표하지 않는다. 실제 비결정성은 F02, F03이다(결정 Q-3).
+- **관찰 1(T-204, T04 JUnit)**: Vitest JUnit이 처리되지 않은 오류(unhandled error)를 testcase로 센다. T04 주입 run은 실패 testcase 3건 외에 `rawData.some is not a function` 유사 testcase 3건이 더해져 `tests=126`(기준 123)이다. 분석기가 이런 유사 testcase를 처리할 수 있어야 한다(`eval/injection_runs.batch2.*`).
+- **관찰 2(T-205, 전체 재실행의 JUnit)**: 전체 재실행(`gh run rerun <id>`, F02·F03)은 마지막 attempt의 JUnit artifact만 남기고, 앞선 attempt의 testcase 결과는 단계 로그에만 있다. `--failed` 재실행(F01, FU-007 증적 run)은 모든 attempt의 `junit-<job>-<n>`을 남긴다. 다만 통과한 job은 다시 실행하지 않으므로 그 job의 artifact는 attempt 1 것뿐이다.
+- **관찰 3(FU-007, ci_conclusion)**: FLAKY 증적 run의 최종 `run.conclusion`은 마지막 attempt를 따라 success(증적 run)이거나 failure(측정 run)다. 실패 attempt는 attempt별 데이터에만 남으므로 `ci_conclusion` 라벨을 run.conclusion만으로 정의하면 증적 run이 CI 통과로 보인다(T-206 라벨 정의에서 결정).
+- **관찰 4(FU-007, 증적 run의 비율)**: 증적 run은 첫 통과에서 멈추므로 그 재실행 결과를 비율에 합산하면 통과 쪽으로 치우친다. 비율의 기록은 측정 run이 맡고 증적 run은 형태 증거로만 쓴다.
+- **관찰 5(FU-007, 설계 시점 추정의 한계)**: P03 v1은 호출처가 한 곳이고 그 경로를 검증하는 테스트가 없어 MISMATCH였고, P04는 테스트 이름만 보고 3건을 예상했으나 15건이 실패하고 예상 3건 중 1건은 통과했다. 이름 기반 추정은 틀릴 수 있어 호출 경로와 단언 줄을 직접 읽어야 한다(P03 v2는 그렇게 설계해 예상과 실측이 일치).
 
 ## 변경 이력
 | 버전 | 일자 | 내용 |
@@ -311,3 +318,4 @@ OWNER 18건은 §4, 독립 9건은 §5에 있다. 27건 모두 채웠고 분류�
 | 0.1 | 2026-12-22 | OWNER 18건 초안, 독립 9건 자리, 실현 가능성은 코드 읽기 기반 |
 | 0.2 | 2026-12-22 | 오너 결정 반영: Q-1(NOT_RUN success 허용, 실현 가능성 기준 변경), Q-2(형식 v0.1 확정), Q-3(F01 한계 기록) |
 | 0.3 | 2026-12-23 | 독립 설계 9건 통합(§5, 원문 보존 `eval/injection_designs_independent.v1.md`), 1차 실현 가능성 검토 반영(PASS 6, PASS_WITH_NOTE 3), 오너 E01을 독립 E04와 완전 중복이라 재설계(이미지 태그), 분할 규칙(P06–P05, N04–N02, F03–F01 같은 split), 설계자 수렴 관찰 추가 |
+| 0.4 | 2026-12-23 | FU-007(오너 승인): ① P03 교체: T-204에서 MISMATCH였던 `require_classroom_access` 조건 삭제(v1, 브랜치 `inj/INJ-P03` 보존)를 실제 테스트가 지나는 `classrooms_for_principal`의 직원 일치 조건 삭제(v2, `inj/INJ-P03-v2`)로 바꿔 재주입, 예상과 실측이 일치(MATCH, run 51320933198). ② P04 예상 실패를 실측 15건으로 정정(분류·주입 불변, 재주입 없음). ③ F02·F03에 비율 측정 run과 증적 run을 구분해 기록, F03 확인 항목을 T-205 실측(전체 재실행, 관측 5/10)으로 갱신. ④ §7에 관찰 1~5 추가. 독립 설계 항목(P06~P08, T06~T08, E04, F03, N04)의 설계 내용(대상 파일, 변경, 분류, 기대 실패)은 바꾸지 않았다(F03은 확인 항목·관측 기록만 갱신) |
