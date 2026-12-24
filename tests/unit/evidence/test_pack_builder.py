@@ -8,6 +8,7 @@ Requirements: AC-019 (allowed fields, size limit on the masked pack, no whole ra
 from __future__ import annotations
 
 import ast
+import dataclasses
 import json
 import re
 from collections.abc import Mapping, Sequence
@@ -27,11 +28,15 @@ from qa_agent.domain.models import (
 from qa_agent.evidence import pack_builder as pack_builder_module
 from qa_agent.evidence.pack_builder import (
     ALLOWED_CATEGORIES,
+    LONG_LINE,
+    SOURCE_CHARS,
+    SOURCE_CUT,
     TRUNCATED,
     ChangeRange,
     PackBuilder,
     PackBuildError,
     PackLimits,
+    _cut,
     clean_text,
     derive_test_file,
     pack_test_key,
@@ -733,6 +738,299 @@ def test_a_secret_in_the_diff_and_log_is_masked_and_counted() -> None:
     assert GITHUB_TOKEN not in built.pack.model_dump_json()
     assert built.mask_report.mask_count >= 2
     assert SANITIZER.detect(built.pack.model_dump_json()) == []
+
+
+# ===================================================== T-107 review fixes (REVISE, 2026-12-25)
+def junit_sources(built) -> list[str]:
+    kinds_ = (EvidenceKind.FAILURE_MESSAGE, EvidenceKind.STACK_EXCERPT)
+    return [e.source for e in built.pack.evidence if e.kind in kinds_]
+
+
+def line_range(source: str) -> tuple[int, int]:
+    first, last = re.search(r"#L(\d+)-L(\d+)$", source).groups()
+    return int(first), int(last)
+
+
+def lines_left(text: str) -> int:
+    """Lines of an evidence text, without the truncation marker line."""
+    body = text.removesuffix(TRUNCATED).removesuffix("\n")
+    return body.count("\n") + 1 if body else 0
+
+
+# ---- B-1: the test name is masked before the JUnit source is cut
+def test_b1_a_secret_in_a_test_name_is_masked_before_the_junit_source_is_cut() -> None:
+    """The source used to keep the first 160 raw characters of the name: a token that started
+    near that position was cut in half, and the front half is no detector's pattern."""
+    for lead in range(100, 200):
+        name = "t" * lead + " " + GITHUB_TOKEN
+        ev, cluster, judged = vitest_run(name=name)
+        built = builder(standard_diff()).build(cluster, evidence=ev, judged=judged, change=CHANGE)
+        dumped = built.pack.model_dump_json()
+        assert GITHUB_TOKEN[:8] not in dumped and GITHUB_TOKEN[16:24] not in dumped, lead
+        assert SANITIZER.detect(dumped) == [], lead
+        assert all(len(src) <= SOURCE_CHARS for src in junit_sources(built))
+
+
+def test_b1_an_email_in_a_test_name_is_masked_before_the_junit_source_is_cut() -> None:
+    for lead in range(100, 200):
+        name = "t" * lead + " first.last@corp.io"
+        ev, cluster, judged = vitest_run(name=name)
+        built = builder(standard_diff()).build(cluster, evidence=ev, judged=judged, change=CHANGE)
+        dumped = built.pack.model_dump_json()
+        assert "first.l" not in dumped and "corp.io" not in dumped, lead
+        assert SANITIZER.detect(dumped) == [], lead
+
+
+def test_b1_a_long_masked_source_is_cut_with_a_fixed_end_marker_and_no_half_marker() -> None:
+    name = "case " + " ".join("u@v.co" for _ in range(40))  # masks to 40 x [MASKED:EMAIL]
+    seen_cut = False
+    for extra in range(14):  # shift the cut point through the marker
+        ev, cluster, judged = vitest_run(name="x" * extra + name)
+        built = builder(standard_diff()).build(cluster, evidence=ev, judged=judged, change=CHANGE)
+        for src in junit_sources(built):
+            assert len(src) <= SOURCE_CHARS
+            assert src.endswith(SOURCE_CUT)
+            assert not re.search(r"\[(?:M(?:A(?:S(?:K(?:E(?:D(?::[A-Z_]*)?)?)?)?)?)?)?\Z", src[:-3])
+            seen_cut = True
+        assert built.size_chars <= 12_000
+    assert seen_cut
+
+
+def test_b1_a_short_source_is_kept_whole() -> None:
+    built = full_build()
+    assert junit_sources(built) == [f"junit:vitest.xml#{FRONT_NAME}"] * 2
+
+
+# ---- S-1: the line range of a cut log / test source describes the text that is left
+def wide_build(limit: int = 12_000, **limits):
+    """30-line log and source windows of 100-character lines (3,000 characters each)."""
+    ev, cluster, judged = vitest_run()
+    texts = {FRONT_PATH: "\n".join(f"  expect(line{n}, {'x' * 80})" for n in range(1, 61))}
+    texts[FRONT_PATH] = texts[FRONT_PATH].replace("(line20,", "(FAILING,")
+    logs = {("Frontend", "Run Vitest"): [f"FAIL {FRONT_FILE} > {FRONT_NAME}"] + ["log " * 25] * 60}
+    return builder(FakeDiff([], texts), max_chars=limit, **limits).build(
+        cluster, evidence=ev, judged=judged, change=CHANGE, step_logs=logs
+    )
+
+
+def ranged(built, kind: EvidenceKind):
+    (item,) = [e for e in built.pack.evidence if e.kind is kind]
+    return item
+
+
+@pytest.mark.parametrize("kind", [EvidenceKind.LOG_EXCERPT, EvidenceKind.TEST_SOURCE])
+def test_s1_the_range_follows_the_lines_left_after_a_soft_cap_cut(kind) -> None:
+    built = wide_build()
+    item = ranged(built, kind)
+    assert item.text.endswith(TRUNCATED)
+    assert any(r.kind is kind and r.reason == "soft_cap" for r in built.reductions)
+    first, last = line_range(item.source)
+    assert last - first + 1 == lines_left(item.text)
+    assert last - first + 1 < PackLimits().log_lines  # it really is shorter than the window
+
+
+@pytest.mark.parametrize("kind", [EvidenceKind.LOG_EXCERPT, EvidenceKind.TEST_SOURCE])
+def test_s1_the_range_follows_the_lines_left_after_a_size_limit_cut(kind) -> None:
+    cut_at = []
+    for limit in range(1_000, 9_000, 50):
+        built = wide_build(limit, log_chars=10_000, source_chars=10_000)
+        for item in built.pack.evidence:
+            if item.kind in (EvidenceKind.LOG_EXCERPT, EvidenceKind.TEST_SOURCE):
+                first, last = line_range(item.source)
+                assert last - first + 1 == lines_left(item.text), (limit, item.kind)
+        if any(
+            r.kind is kind and r.action == "truncated" and r.reason == "size_limit"
+            for r in built.reductions
+        ):
+            cut_at.append(limit)
+    assert cut_at  # the size-limit cut of this kind really happened at some limit
+
+
+def test_s1_a_cut_in_the_middle_of_a_line_counts_that_line() -> None:
+    ev, cluster, judged = vitest_run()
+    logs = {("Frontend", "Run Vitest"): [f"FAIL {FRONT_FILE} > {FRONT_NAME}", "w" * 1_000] * 30}
+    built = builder(standard_diff(), log_chars=1_100).build(
+        cluster, evidence=ev, judged=judged, change=CHANGE, step_logs=logs
+    )
+    item = ranged(built, EvidenceKind.LOG_EXCERPT)
+    first, last = line_range(item.source)
+    assert item.text.endswith(TRUNCATED) and last - first + 1 == lines_left(item.text)
+
+
+# ---- S-2: what a cut makes detectable is masked again
+def test_s2_a_cut_that_creates_a_new_finding_is_masked_again() -> None:
+    """``a@example.com`` is a reserved domain (not masked); cut to ``a@example.co`` it is an
+    email. The loop masks after every cut, or ``guarded_send`` would do it later and the pack
+    would grow past the limit it was measured against."""
+    hit = False
+    for lead in range(365, 385):
+        message = "x" * lead + " a@example.com " + "y" * 200
+        ev, cluster, judged = vitest_run(message=message, stack="")
+        built = builder(failure_message_chars=400).build(cluster, evidence=ev, judged=judged)
+        text = built.pack.evidence[0].text
+        dumped = built.pack.model_dump_json()
+        assert SANITIZER.detect(dumped) == [], lead
+        again, report = SANITIZER.sanitize_pack(built.pack)
+        assert again == built.pack and report.mask_count == 0, lead
+        assert len(again.model_dump_json()) == built.size_chars
+        if text.removesuffix("\n" + TRUNCATED).endswith("[MASKED:EMAIL]"):
+            hit = True
+            assert built.mask_report.mask_counts.get("EMAIL") == 1
+    assert hit  # at least one lead cut the address into a new finding
+
+
+def test_s2_the_same_holds_for_a_size_limit_cut() -> None:
+    """The cut point of a size-limit cut does not depend on where the address sits, so scanning
+    the address position finds the lead that makes the cut fall inside it."""
+    hit = False
+    for lead in range(520, 600):
+        message = "x" * lead + " a@example.com " + "y" * 600
+        ev, cluster, judged = vitest_run(message=message, stack="")
+        built = builder(max_chars=1_200, failure_message_chars=20_000).build(
+            cluster, evidence=ev, judged=judged
+        )
+        again, report = SANITIZER.sanitize_pack(built.pack)
+        assert again == built.pack and report.mask_count == 0, lead
+        assert built.size_chars <= 1_200
+        assert any(r.reason == "size_limit" for r in built.reductions)
+        hit = hit or "[MASKED:EMAIL]" in built.pack.evidence[0].text
+    assert hit
+
+
+# ---- N-1: no start of a mask marker is left at a cut
+@pytest.mark.parametrize("tail", ["[", "[M", "[MA", "[MAS", "[MASK", "[MASKE", "[MASKED"])
+def test_n1_a_cut_removes_every_partial_start_of_a_mask_marker(tail) -> None:
+    for extra in ("", ":", ":E", ":EMA", ":EMAIL"):
+        if extra and tail != "[MASKED":
+            continue
+        text = "a" * 200 + tail + extra + "AIL]" * (extra == ":EMAIL") + "tail"
+        keep = 200 + len(tail + extra) + len(TRUNCATED) + 1
+        cut = _cut(text, keep)
+        assert cut == "a" * 200 + "\n" + TRUNCATED, (tail, extra)
+
+
+def test_n1_a_complete_marker_and_ordinary_brackets_are_kept() -> None:
+    keep = 200 + len("[MASKED:EMAIL]") + len(TRUNCATED) + 1
+    text = "a" * 200 + "[MASKED:EMAIL]" + "z" * 50
+    assert _cut(text, keep) == "a" * 200 + "[MASKED:EMAIL]\n" + TRUNCATED
+    text = "a" * 200 + "x[1]" + "z" * 50
+    assert _cut(text, 200 + 4 + len(TRUNCATED) + 1) == "a" * 200 + "x[1]\n" + TRUNCATED
+
+
+# ---- N-2: control and bidirectional characters
+@pytest.mark.parametrize("char", ["\u061c", "\u2028", "\u2029", "\u202e", "\u0085", "\u200b"])
+def test_n2_clean_text_removes_what_the_validator_rejects(char) -> None:
+    assert clean_text(f"a{char}b") == "ab"
+
+
+def test_n2_the_pack_key_carries_no_control_characters_but_the_cluster_key_keeps_them() -> None:
+    bad = "\u202e\u061c\u2028"
+    ev, cluster, judged = vitest_run(name=f"opens{bad} thing")
+    assert bad[0] in cluster.test_key  # the cluster's own key is not changed
+    built = builder(standard_diff()).build(cluster, evidence=ev, judged=judged, change=CHANGE)
+    assert built.pack.cluster.test_key.endswith("::opens thing")
+    assert not any(c in built.pack.model_dump_json() for c in bad)
+
+
+def test_n2_the_log_source_carries_no_control_characters() -> None:
+    bad = "\u202e\u061c\u2028"
+    ev, cluster, judged = vitest_run()
+    ev = dataclasses.replace(
+        ev,
+        jobs={
+            **ev.jobs,
+            "Frontend": dataclasses.replace(
+                ev.jobs["Frontend"],
+                steps=tuple(
+                    dataclasses.replace(st, name=st.name + bad) if "Vitest" in st.name else st
+                    for st in ev.jobs["Frontend"].steps
+                ),
+            ),
+        },
+    )
+    logs = {("Frontend", "Run Vitest" + bad): [f"FAIL {FRONT_FILE} > {FRONT_NAME}", "x"]}
+    built = builder(standard_diff()).build(
+        cluster, evidence=ev, judged=judged, change=CHANGE, step_logs=logs
+    )
+    (log,) = [e for e in built.pack.evidence if e.kind is EvidenceKind.LOG_EXCERPT]
+    assert log.source == "log:Frontend/Run Vitest#L1-L2"
+    assert not any(c in built.pack.model_dump_json() for c in bad)
+
+
+def test_n2_a_step_cluster_key_in_the_pack_carries_no_control_characters() -> None:
+    ev, judged, clusters = step_cluster_run()
+    step = next(c for c in clusters if c.kind is ClusterKind.STEP)
+    dirty = dataclasses.replace(step, test_key=step.test_key + "\u202e")
+    built = builder(standard_diff()).build(dirty, evidence=ev, judged=judged, change=CHANGE)
+    assert built.pack.cluster.test_key == step.test_key
+    assert dirty.test_key != step.test_key
+
+
+# ---- N-3: the intake limit also bounds log and test-source windows
+def test_n3_a_huge_log_line_and_source_line_are_replaced_before_masking() -> None:
+    ev, cluster, judged = vitest_run()
+    texts = {FRONT_PATH: source_text().replace("expect(line20)", "z" * 5_000)}
+    logs = {("Frontend", "Run Vitest"): [f"FAIL {FRONT_FILE} > {FRONT_NAME}", "q" * 5_000, "end"]}
+    built = builder(FakeDiff([], texts), intake_chars=1_000).build(
+        cluster, evidence=ev, judged=judged, change=CHANGE, step_logs=logs
+    )
+    dumped = built.pack.model_dump_json()
+    assert "q" * 100 not in dumped and "z" * 100 not in dumped
+    assert dumped.count(LONG_LINE) == 2
+    for kind in (EvidenceKind.LOG_EXCERPT, EvidenceKind.TEST_SOURCE):
+        item = ranged(built, kind)
+        first, last = line_range(item.source)
+        assert last - first + 1 == lines_left(item.text)
+
+
+def test_n3_the_intake_limit_shortens_the_window_and_the_range_follows() -> None:
+    ev, cluster, judged = vitest_run()
+    texts = {FRONT_PATH: "\n".join(f"  expect(line{n}, {'x' * 80})" for n in range(1, 61))}
+    texts[FRONT_PATH] = texts[FRONT_PATH].replace("(line20,", "(FAILING,")
+    logs = {("Frontend", "Run Vitest"): [f"FAIL {FRONT_FILE} > {FRONT_NAME}"] + ["log " * 25] * 60}
+    built = builder(FakeDiff([], texts), intake_chars=1_000, log_chars=5_000).build(
+        cluster, evidence=ev, judged=judged, change=CHANGE, step_logs=logs
+    )
+    for kind in (EvidenceKind.LOG_EXCERPT, EvidenceKind.TEST_SOURCE):
+        item = ranged(built, kind)
+        first, last = line_range(item.source)
+        assert last - first + 1 == lines_left(item.text) < PackLimits().log_lines
+        assert len(item.text) <= 1_000
+    assert "FAILING" in ranged(built, EvidenceKind.TEST_SOURCE).text
+
+
+# ---- N-5: the failed case of a cluster is the one with its message; unsafe diff paths skipped
+def test_n5_two_clusters_of_one_key_each_get_their_own_failure_message() -> None:
+    """A duplicate testcase (DEC-024) gives two clusters with the same check and key."""
+    files = passing_files()
+    files[("junit-frontend-1", "vitest.xml")] = junit(
+        [
+            (FRONT_FILE, FRONT_NAME, "fail", "first failure text", ""),
+            (FRONT_FILE, FRONT_NAME, "fail", "second failure text", ""),
+        ]
+    )
+    ev = run_evidence(files, failing_job="Frontend")
+    judged = judge(POLICY, ev)
+    clusters = classify(POLICY, ev, judged).clusters
+    assert len(clusters) == 2 and len({c.message_hash for c in clusters}) == 2
+    texts = []
+    for cluster in clusters:
+        built = builder().build(cluster, evidence=ev, judged=judged)
+        texts.append(built.pack.evidence[0].text)
+    assert sorted(texts) == ["first failure text", "second failure text"]
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["frontend/src/a b.ts", "frontend/src/a:b.ts", "frontend\\src\\a.ts", "frontend/src/a\x01.ts"],
+)
+def test_n5_a_changed_path_the_pack_cannot_name_safely_gets_no_diff_item(path) -> None:
+    ev, cluster, judged = vitest_run()
+    diff = FakeDiff([change(path), change("frontend/src/ok.ts")], {})
+    built = builder(diff).build(cluster, evidence=ev, judged=judged, change=CHANGE)
+    sources = [e.source for e in built.pack.evidence if e.kind is EvidenceKind.DIFF_HUNK]
+    assert sources == ["git:aaaaaaa..bbbbbbb:frontend/src/ok.ts"]
+    assert built.pack.deterministic_facts.changed_files_count == 2  # still counted
 
 
 # ================================================== DiffSource contract (T-201 comparison)

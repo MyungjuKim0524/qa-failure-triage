@@ -31,6 +31,10 @@ Size limit (AC-019)
   ``failure_message`` (never dropped). Each is cut as far as needed; an item that would fall below
   ``min_item_chars`` is dropped instead. Refs are assigned after the last cut (E1..En in a fixed
   kind order), so a dropped item leaves no ref behind.
+- The JUnit ``source`` carries the whole test name into masking; only the masked ``source`` is cut
+  (to ``SOURCE_CHARS``, with a fixed end marker), never the raw name.
+- A cut log or test-source item gets its ``#L<start>-L<end>`` range recomputed from the lines that
+  are left, so the range always describes the text (AC-020).
 """
 
 from __future__ import annotations
@@ -63,6 +67,8 @@ from qa_agent.rules.policy import CheckPolicy, Policy
 KEY_SEPARATOR = "::"
 TRUNCATED = "[TRUNCATED]"
 LONG_LINE = "[LINE TOO LONG, OMITTED]"
+SOURCE_CHARS = 160  # longest JUnit ``source`` (after masking)
+SOURCE_CUT = "..."  # fixed end marker of a ``source`` that was cut
 
 ALLOWED_CATEGORIES: tuple[Category, ...] = (
     Category.PRODUCT_DEFECT,
@@ -95,8 +101,9 @@ class PackLimits:
     source_lines: int = 30
     source_chars: int = 1_800
     min_item_chars: int = 120
-    # Raw text taken in before masking (whole lines only); a generous bound so one huge diff or
-    # log cannot slow the Sanitizer. The real limits above are applied to the masked text.
+    # Raw text taken in before masking (whole lines only); a generous bound so one huge diff, log
+    # or source file cannot slow the Sanitizer. The real limits above are applied to the masked
+    # text.
     intake_chars: int = 20_000
 
     def __post_init__(self) -> None:
@@ -148,9 +155,10 @@ _ANSI = re.compile(
     r"|\^\[\[[0-9;?]*[A-Za-z]"  # caret notation of a CSI
     r"|\[\d{1,3}(?:;\d{1,3})*m(?!\])"  # CSI whose ESC was dropped (SGR only)
 )
-# C0 except tab/newline, DEL, C1, zero-width and bidirectional controls.
+# C0 except tab/newline, DEL, C1, zero-width, line/paragraph separators and bidirectional controls
+# (the Validator rejects U+061C, so it must not reach the pack either).
 _CONTROL = re.compile(
-    r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]"
+    r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]"
 )
 
 
@@ -161,22 +169,44 @@ def clean_text(text: str) -> str:
     return _CONTROL.sub("", text)
 
 
-def _lines_within(text: str, max_lines: int, max_chars: int) -> str:
-    """The head of ``text`` as whole lines within both limits.
+def _bounded_lines(lines: Sequence[str], max_chars: int) -> list[str]:
+    """The head of ``lines`` that fits ``max_chars``, as whole lines.
 
     Never cuts inside a line: a cut before masking could leave the front half of a secret that
     no detector recognizes. A line longer than ``max_chars`` is replaced by a marker.
     """
     out: list[str] = []
     size = 0
-    for line in text.splitlines()[:max_lines]:
+    for line in lines:
         if len(line) > max_chars:
             line = LONG_LINE
         if out and size + len(line) + 1 > max_chars:
             break
         out.append(line)
         size += len(line) + 1
-    return "\n".join(out)
+    return out
+
+
+def _lines_within(text: str, max_lines: int, max_chars: int) -> str:
+    """The head of ``text`` as whole lines within both limits (see ``_bounded_lines``)."""
+    return "\n".join(_bounded_lines(text.splitlines()[:max_lines], max_chars))
+
+
+def _strip_control(text: str) -> str:
+    """``text`` without control and bidirectional characters (nothing else is touched)."""
+    return _CONTROL.sub("", text)
+
+
+def _cap_source(source: str) -> str:
+    """A (masked) ``source`` cut to ``SOURCE_CHARS``, never leaving half a mask marker."""
+    if len(source) <= SOURCE_CHARS:
+        return source
+    body = _PARTIAL_MARKER.sub("", source[: SOURCE_CHARS - len(SOURCE_CUT)])
+    return body + SOURCE_CUT
+
+
+# The start of a mask marker at the very end of a cut text: ``[``, ``[M`` ... ``[MASKED:EMA``.
+_PARTIAL_MARKER = re.compile(r"\[(?:M(?:A(?:S(?:K(?:E(?:D(?::[A-Z_]*)?)?)?)?)?)?)?\Z")
 
 
 def _cut(text: str, keep: int) -> str:
@@ -189,7 +219,7 @@ def _cut(text: str, keep: int) -> str:
     newline = body.rfind("\n")
     if newline >= len(body) // 2:
         body = body[:newline]
-    body = re.sub(r"\[MASKED:[A-Z_]*\Z", "", body)
+    body = _PARTIAL_MARKER.sub("", body)
     return f"{body}\n{TRUNCATED}" if body else TRUNCATED
 
 
@@ -243,11 +273,39 @@ def pack_test_key(tool: Tool, file: str, parser_key: str) -> str:
 
 
 # ------------------------------------------------------------------ evidence candidates
+_SPAN = re.compile(r"#L\d+-L\d+\Z")
+
+
 @dataclass(frozen=True)
 class _Item:
     kind: EvidenceKind
     source: str
     text: str
+    # (first line, last line) the text covers, when ``source`` ends in ``#L<first>-L<last>``
+    span: tuple[int, int] | None = None
+
+
+def _body_lines(text: str) -> int:
+    """Lines of ``text`` without the truncation marker line (0 for a marker-only text)."""
+    body = text.removesuffix(TRUNCATED).removesuffix("\n")
+    return body.count("\n") + 1 if body else 0
+
+
+def _recut(item: _Item, text: str) -> _Item:
+    """``item`` with a new (cut) text; the line range is recomputed from the lines left.
+
+    A range is only recomputed while it matches the text (masking can merge several lines into
+    one marker, and then there is no line-to-line mapping to keep).
+    """
+    if item.span is None:
+        return replace(item, text=text)
+    first, last = item.span
+    if _body_lines(item.text) != last - first + 1:
+        return replace(item, text=text)
+    last = first + max(_body_lines(text), 1) - 1
+    return replace(
+        item, text=text, source=_SPAN.sub(f"#L{first}-L{last}", item.source), span=(first, last)
+    )
 
 
 # Output order of evidence (refs are assigned in this order) and the order they are shed in.
@@ -409,10 +467,13 @@ class PackBuilder:
         tool = (
             check.tool if check is not None and cluster.kind is ClusterKind.STEP else cluster.tool
         )
+        # The key shown in the pack has no control or bidirectional characters; the cluster's own
+        # key (clustering, goldens) is not changed.
+        shown_key = _strip_control(cluster.test_key)
         key = (
-            cluster.test_key
+            shown_key
             if cluster.kind is ClusterKind.STEP
-            else pack_test_key(cluster.tool, test_file or "", cluster.test_key)
+            else pack_test_key(cluster.tool, test_file or "", shown_key)
         )
         skeleton = (
             PackCluster(test_key=key, tool=tool, occurrences=cluster.occurrences),
@@ -495,8 +556,9 @@ class PackBuilder:
         file = check.file if check is not None else "junit.xml"
         _, name = _split_key(cluster.test_key)
         # The class name is left out of the source: it is a path relative to the tool's root,
-        # and the repository path of the file is already in ``cluster.test_key``.
-        source = f"junit:{file}#{clean_text(name)[:160]}"
+        # and the repository path of the file is already in ``cluster.test_key``. The whole name
+        # goes in: it is cut only after masking (``_cap_source``), never before.
+        source = f"junit:{file}#{clean_text(name)}"
         intake = self._limits.intake_chars
         header = _lines_within(
             clean_text(": ".join(p for p in (case.failure_type, case.failure_message) if p)),
@@ -559,6 +621,7 @@ class PackBuilder:
             return []
         key, name = located
         lines = [clean_text(line) for line in step_logs.get(key, ())]
+        label = f"{_strip_control(key[0])}/{_strip_control(key[1])}"
         if not lines:
             return []
         size = self._limits.log_lines
@@ -569,8 +632,10 @@ class PackBuilder:
             if center is None:
                 return []
             start, end = _window(lines, center, size)
-        text = "\n".join(lines[start - 1 : end])
-        return [_Item(EvidenceKind.LOG_EXCERPT, f"log:{key[0]}/{key[1]}#L{start}-L{end}", text)]
+        window = _bounded_lines(lines[start - 1 : end], self._limits.intake_chars)
+        end = start + len(window) - 1
+        source = f"log:{label}#L{start}-L{end}"
+        return [_Item(EvidenceKind.LOG_EXCERPT, source, "\n".join(window), (start, end))]
 
     @staticmethod
     def _log_step(
@@ -632,13 +697,10 @@ class PackBuilder:
         if center is None:
             return []
         start, end = _window(lines, center, self._limits.source_lines)
-        return [
-            _Item(
-                EvidenceKind.TEST_SOURCE,
-                f"git:{change.head[:7]}:{test_file}#L{start}-L{end}",
-                "\n".join(lines[start - 1 : end]),
-            )
-        ]
+        window = _bounded_lines(lines[start - 1 : end], self._limits.intake_chars)
+        end = start + len(window) - 1
+        source = f"git:{change.head[:7]}:{test_file}#L{start}-L{end}"
+        return [_Item(EvidenceKind.TEST_SOURCE, source, "\n".join(window), (start, end))]
 
     # ---- masking and the size limit
     @staticmethod
@@ -662,9 +724,11 @@ class PackBuilder:
         """Mask the assembled pack; returns the masked items back, in the same order."""
         ordered = sorted(items, key=lambda i: _OUTPUT_ORDER.index(i.kind))
         masked, report = self._sanitizer.sanitize_pack(self._assemble(skeleton, ordered))
+        # same order as ``ordered``; the line range of an item survives masking
         again = [
-            _Item(e.kind, e.source, e.text) for e in masked.evidence
-        ]  # same order as ``ordered``
+            replace(item, source=e.source, text=e.text)
+            for item, e in zip(ordered, masked.evidence, strict=True)
+        ]
         return (
             again,
             (masked.cluster, masked.deterministic_facts),
@@ -695,13 +759,16 @@ class PackBuilder:
         for item in items:
             if len(item.text) > caps[item.kind]:
                 reductions.append(Reduction(item.kind, item.source, "truncated", "soft_cap"))
-                item = replace(item, text=_cut(item.text, caps[item.kind]))
+                item = _recut(item, _cut(item.text, caps[item.kind]))
             capped.append(item)
         items = capped
 
         while True:
             items, skeleton, extra, size = self._mask(skeleton, items)
             report = report.merged(extra)
+            items, recapped = self._cap_sources(items)
+            if recapped:
+                continue  # a cut ``source`` is masked and measured again like any other text
             if size <= limits.max_chars:
                 break
             items = self._shed(items, size - limits.max_chars, reductions)
@@ -716,6 +783,20 @@ class PackBuilder:
             notes=tuple(notes),
         )
 
+    @staticmethod
+    def _cap_sources(items: list[_Item]) -> tuple[list[_Item], bool]:
+        """Cut the JUnit ``source`` of every item to ``SOURCE_CHARS``; (items, anything cut)."""
+        out: list[_Item] = []
+        changed = False
+        for item in items:
+            if item.kind in (EvidenceKind.FAILURE_MESSAGE, EvidenceKind.STACK_EXCERPT):
+                capped = _cap_source(item.source)
+                if capped != item.source:
+                    item = replace(item, source=capped)
+                    changed = True
+            out.append(item)
+        return out, changed
+
     def _shed(self, items: list[_Item], over: int, reductions: list[Reduction]) -> list[_Item]:
         """Cut or drop the least valuable item that can still give something up."""
         limits = self._limits
@@ -728,13 +809,13 @@ class PackBuilder:
                 target = len(item.text) - over - slack
                 if target >= limits.min_item_chars:
                     reductions.append(Reduction(kind, item.source, "truncated", "size_limit"))
-                    items[index] = replace(item, text=_cut(item.text, target))
+                    items[index] = _recut(item, _cut(item.text, target))
                     return items
                 if kind is EvidenceKind.FAILURE_MESSAGE:
                     if len(item.text) <= limits.min_item_chars:
                         continue
                     reductions.append(Reduction(kind, item.source, "truncated", "size_limit"))
-                    items[index] = replace(item, text=_cut(item.text, limits.min_item_chars))
+                    items[index] = _recut(item, _cut(item.text, limits.min_item_chars))
                     return items
                 reductions.append(Reduction(kind, item.source, "dropped", "size_limit"))
                 del items[index]
