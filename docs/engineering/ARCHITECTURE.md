@@ -116,6 +116,11 @@ tests/         unit/, golden/, fixtures/(백업에서 잘라낸 최소 파일)
   "allowed_categories": ["PRODUCT_DEFECT","TEST_DEFECT","ENVIRONMENT","FLAKY","TO_INVESTIGATE"]
 }
 ```
+- `cluster.test_key`는 `tool::file::<parser키>`다. file을 head에서 확인하지 못하면 `tool::::<parser키>`, step 클러스터는 `step::<job>::<step>`이다(DEC-029).
+- `source`는 출처 표시 문자열이다. JUnit `source`(`junit:<file>#<name>`)의 이름 부분은 마스킹이 끝난 뒤 160자 이하로 줄이고 끝에 `...`을 붙인다. 이름이 빠진 `junit:<file>#...`일 수 있다. 이름 원문은 `cluster.test_key`에 있다. 소비자(T-111·T-112)는 `source`의 이름 부분을 파싱하거나 키로 쓰지 않는다.
+- `#L<first>-L<last>`는 text가 걸친 줄 범위다. 빈 끝 줄도 한 줄로 센다. 자른 항목은 남은 줄 기준이고 마지막 줄은 일부일 수 있다. 마스킹이 여러 줄을 한 표식으로 합친 항목은 원래 범위를 유지한다.
+- 자르기는 모두 마스킹 뒤에 한다. 마스킹 전에는 줄 단위로만 고른다(창·intake). intake보다 긴 줄은 `[LINE TOO LONG, OMITTED]`로 바꾼다. 크기 상한(12,000자)은 마스킹이 끝난 pack에 적용한다.
+- source 자르기의 종료는 `sanitize_pack`이 문자열마다 따로 마스킹한다는 성질에 기댄다. Sanitizer를 문맥 의존으로 바꾸면 이 성질을 다시 확인한다.
 
 **출력 스키마** (구조화 출력 카드의 필드와 타입. enum이 없으므로 로컬 Validator가 값 집합을 검사)
 | Name | Type | As List | 로컬 검증 |
