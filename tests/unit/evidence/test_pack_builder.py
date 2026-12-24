@@ -31,12 +31,14 @@ from qa_agent.evidence.pack_builder import (
     LONG_LINE,
     SOURCE_CHARS,
     SOURCE_CUT,
+    SOURCE_PASSES,
     TRUNCATED,
     ChangeRange,
     PackBuilder,
     PackBuildError,
     PackLimits,
     _cut,
+    _source_candidates,
     clean_text,
     derive_test_file,
     pack_test_key,
@@ -752,9 +754,11 @@ def line_range(source: str) -> tuple[int, int]:
 
 
 def lines_left(text: str) -> int:
-    """Lines of an evidence text, without the truncation marker line."""
-    body = text.removesuffix(TRUNCATED).removesuffix("\n")
-    return body.count("\n") + 1 if body else 0
+    """Lines of an evidence text, without the truncation marker line (a blank last line counts)."""
+    lines = text.split("\n")
+    if lines[-1] == TRUNCATED:
+        lines.pop()
+    return len(lines)
 
 
 # ---- B-1: the test name is masked before the JUnit source is cut
@@ -1080,3 +1084,214 @@ def test_the_pack_builds_from_the_real_github_source_over_a_mock_transport() -> 
     assert {EvidenceKind.DIFF_HUNK, EvidenceKind.TEST_SOURCE} <= set(kinds(built))
     assert built.pack.deterministic_facts.changed_files_count == 1
     assert any("/compare/" in c for c in calls)
+
+
+# ===================================================== T-107 REVISE 2 (2026-12-25)
+# ---- B-2: cutting and masking a ``source`` must end, whatever the cut lands in
+# A cut that lands inside the value of ``key=value`` leaves ``key=...``; the end marker is then
+# read as the value, masked again, and the source is over the limit again.
+B2_FRAGMENTS = {
+    "token=": "token=abcdefghijklmnop",
+    "password: ": "password: abcdefghijkl",
+    "api_key=": "api_key=abcdefghijkl",
+    "secret quoted": 'secret="abc def"',
+    "authorization": "Authorization: Bearer abcdefghijklmnopqrstu",
+    "pytest parameter": "case[token=abcdefgh]",
+}
+PARTIAL_MARKER = re.compile(r"\[(?:M(?:A(?:S(?:K(?:E(?:D(?::[A-Z_]*)?)?)?)?)?)?)?\Z")
+MASK_CALL_LIMIT = 12  # a default build masks 2-4 times; a loop would exceed this at once
+
+
+@pytest.fixture
+def spy_on_masking(monkeypatch):
+    """Turn a build that does not end into a failure: no new dependency, no timer thread."""
+    calls = [0]
+    original = PackBuilder._mask
+
+    def counting(self, *args, **kwargs):
+        calls[0] += 1
+        if calls[0] > MASK_CALL_LIMIT:
+            raise AssertionError(f"the pack is masked again and again ({calls[0]} rounds)")
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(PackBuilder, "_mask", counting)
+    return calls
+
+
+def assert_sources_are_final(built, label) -> None:
+    for src in junit_sources(built):
+        assert len(src) <= SOURCE_CHARS, label
+        assert not PARTIAL_MARKER.search(src.removesuffix(SOURCE_CUT)), label
+    again, report = SANITIZER.sanitize_pack(built.pack)
+    assert again == built.pack and report.mask_count == 0, label  # masking changes nothing
+    assert len(again.model_dump_json()) == built.size_chars, label
+
+
+@pytest.mark.parametrize("label", list(B2_FRAGMENTS))
+def test_b2_a_key_value_in_a_test_name_cannot_make_the_source_cut_loop(label, spy_on_masking):
+    fragment = B2_FRAGMENTS[label]
+    most_rounds = 0
+    for lead in range(100, 141):
+        spy_on_masking[0] = 0
+        ev, cluster, judged = vitest_run(name="t" * lead + " " + fragment + " end")
+        built = builder(standard_diff()).build(cluster, evidence=ev, judged=judged, change=CHANGE)
+        most_rounds = max(most_rounds, spy_on_masking[0])
+        assert_sources_are_final(built, (label, lead))
+        assert fragment[-8:] not in built.pack.model_dump_json(), (label, lead)
+    assert most_rounds > 1  # some lead really cut the source
+
+
+def test_b2_the_first_candidates_step_back_and_the_last_is_a_fixed_form() -> None:
+    masked = "junit:vitest.xml#" + "t" * 131 + " token=[MASKED:SECRET_KV]"  # 174 characters
+    candidates = _source_candidates(masked)
+    assert candidates[0].endswith("token=...")  # the plain cut: ``token=...`` is read as a value
+    assert any(c.endswith("t...") and "token" not in c for c in candidates)  # stepped back
+    assert candidates[-2:] == ["junit:vitest.xml#...", "junit:..."]
+    assert all(len(c) <= SOURCE_CHARS and c.endswith(SOURCE_CUT) for c in candidates)
+    assert all(not PARTIAL_MARKER.search(c.removesuffix(SOURCE_CUT)) for c in candidates)
+    assert _source_candidates(masked, fixed_only=True) == ["junit:vitest.xml#...", "junit:..."]
+
+
+def test_b2_a_cut_that_would_be_masked_again_steps_back_to_a_word_boundary() -> None:
+    built = full_build()
+    skeleton = (built.pack.cluster, built.pack.deterministic_facts)
+    masked = "junit:vitest.xml#" + "t" * 131 + " token=[MASKED:SECRET_KV]"  # 174 characters
+    item = pack_builder_module._Item(EvidenceKind.FAILURE_MESSAGE, masked, "text")
+    cut, changed = builder()._cap_sources(skeleton, [item])
+    assert changed
+    (final,) = [i.source for i in cut]
+    assert final == "junit:vitest.xml#" + "t" * 131 + SOURCE_CUT  # the key and its value are gone
+    assert SANITIZER.sanitize_text(final)[0] == final
+    # the plain cut is not usable: masking turns ``token=...`` back into a long source
+    assert (
+        SANITIZER.sanitize_text(_source_candidates(masked)[0])[0] != _source_candidates(masked)[0]
+    )
+
+
+def test_b2_a_name_without_a_boundary_gets_the_fixed_form(spy_on_masking) -> None:
+    ev, cluster, judged = vitest_run(name="t" * 130 + "[token=abcdefghijklmnop]")
+    built = builder(standard_diff()).build(cluster, evidence=ev, judged=judged, change=CHANGE)
+    assert_sources_are_final(built, "no boundary")
+    assert set(junit_sources(built)) == {"junit:vitest.xml#..."}
+    assert "token=abc" not in built.pack.model_dump_json()
+
+
+def test_b2_a_cut_that_the_pack_masks_differently_still_ends_in_the_fixed_form(
+    spy_on_masking,
+) -> None:
+    """The check of a cut ``source`` sees the source alone. A detector that also looks at the
+    other fields could disagree; the number of rounds is bounded in ``_fit`` itself."""
+
+    class ContextSanitizer:
+        def sanitize_pack(self, pack):
+            masked, report = SANITIZER.sanitize_pack(pack)
+            if not any(e.text for e in masked.evidence):
+                return masked, report  # the single-source check sees no text
+            grown = [
+                e.model_copy(update={"source": e.source[:-3] + "[MASKED:" + "X" * 40 + "]"})
+                if e.source.startswith("junit:")
+                and e.source.endswith("...")
+                and not e.source.endswith("#...")
+                else e
+                for e in masked.evidence
+            ]
+            return masked.model_copy(update={"evidence": grown}), report
+
+    ev, cluster, judged = vitest_run(name="t" * 200)
+    built = PackBuilder(POLICY, ContextSanitizer(), diff_source=standard_diff()).build(
+        cluster, evidence=ev, judged=judged, change=CHANGE
+    )
+    assert set(junit_sources(built)) == {"junit:vitest.xml#..."}
+    assert spy_on_masking[0] <= SOURCE_PASSES + 3
+    assert len(built.pack.model_dump_json()) == built.size_chars
+
+
+# ---- S-1 (rest): a blank last line is a line of the window
+def blank_window_build(shape: str, limit: int = 12_000, **limits):
+    """Windows of 100-character lines whose last line (or last two) is blank."""
+    src = [f"  expect(line{n}, {'x' * 80})" for n in range(1, 61)]
+    src[19] = src[19].replace("expect(", "FAILING expect(")
+    log = [f"FAIL {FRONT_FILE} > {FRONT_NAME}"] + ["log " * 25] * 60
+    if shape == "last_blank":  # window L12-L41 / L1-L30
+        src[40], log[29] = "", ""
+        text = "\n".join(src)
+    elif shape == "two_blank":
+        src[39] = src[40] = log[28] = log[29] = ""
+        text = "\n".join(src)
+    else:  # file_end: a file that ends with a newline, so the window ends in an empty line
+        text = "\n".join(src[:30]) + "\n"
+        log = log[:25] + [""]
+    ev, cluster, judged = vitest_run()
+    return builder(FakeDiff([], {FRONT_PATH: text}), max_chars=limit, **limits).build(
+        cluster,
+        evidence=ev,
+        judged=judged,
+        change=CHANGE,
+        step_logs={("Frontend", "Run Vitest"): log},
+    )
+
+
+RANGED = (EvidenceKind.LOG_EXCERPT, EvidenceKind.TEST_SOURCE)
+BLANK_SHAPES = ["last_blank", "two_blank", "file_end"]
+
+
+@pytest.mark.parametrize("shape", BLANK_SHAPES)
+def test_s1_rest_an_uncut_window_with_blank_last_lines_is_counted_whole(shape) -> None:
+    built = blank_window_build(shape, log_chars=10_000, source_chars=10_000)
+    items = [e for e in built.pack.evidence if e.kind in RANGED]
+    assert len(items) == 2 and not built.reductions
+    for item in items:
+        first, last = line_range(item.source)
+        assert last - first + 1 == lines_left(item.text) and not item.text.endswith(TRUNCATED)
+        assert item.text.endswith("\n")  # the blank last line is really there
+
+
+@pytest.mark.parametrize("kind", RANGED)
+@pytest.mark.parametrize("shape", BLANK_SHAPES)
+def test_s1_rest_a_soft_cap_cut_recomputes_the_range_of_a_window_with_blank_last_lines(
+    shape, kind
+) -> None:
+    built = blank_window_build(shape, log_chars=900, source_chars=900)
+    item = ranged(built, kind)
+    assert item.text.endswith(TRUNCATED)
+    assert any(r.kind is kind and r.reason == "soft_cap" for r in built.reductions)
+    first, last = line_range(item.source)
+    assert last - first + 1 == lines_left(item.text) < 30
+
+
+@pytest.mark.parametrize("kind", RANGED)
+@pytest.mark.parametrize("shape", BLANK_SHAPES)
+def test_s1_rest_a_size_limit_cut_recomputes_the_range_of_a_window_with_blank_last_lines(
+    shape, kind
+) -> None:
+    cut_at = []
+    for limit in range(1_000, 9_000, 50):
+        built = blank_window_build(shape, limit, log_chars=10_000, source_chars=10_000)
+        for item in built.pack.evidence:
+            if item.kind in RANGED:
+                first, last = line_range(item.source)
+                assert last - first + 1 == lines_left(item.text), (limit, item.kind)
+        if any(
+            r.kind is kind and r.reason == "size_limit" and r.action == "truncated"
+            for r in built.reductions
+        ):
+            cut_at.append(limit)
+    assert cut_at
+
+
+# ---- N-9: a cut that makes a new finding is masked again, and the source ends clean
+def test_n9_a_source_cut_that_creates_a_finding_ends_without_it() -> None:
+    """``a@example.com`` is not masked (reserved domain); a cut at ``a@example.co`` is an email.
+    The final source has no finding, the size was measured on the final pack."""
+    cut_into_it = 0
+    for lead in range(115, 140):
+        name = "t" * lead + " a@example.com tail"
+        ev, cluster, judged = vitest_run(name=name)
+        built = builder(standard_diff()).build(cluster, evidence=ev, judged=judged, change=CHANGE)
+        for src in junit_sources(built):
+            assert SANITIZER.detect(src) == [], lead
+            assert "a@example.co" not in src.replace("a@example.com", ""), lead
+            cut_into_it += len(src) < len("junit:vitest.xml#" + name)
+        assert SANITIZER.detect(built.pack.model_dump_json()) == [], lead
+        assert_sources_are_final(built, lead)
+    assert cut_into_it  # some leads really cut the source

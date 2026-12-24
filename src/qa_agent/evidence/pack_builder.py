@@ -69,6 +69,8 @@ TRUNCATED = "[TRUNCATED]"
 LONG_LINE = "[LINE TOO LONG, OMITTED]"
 SOURCE_CHARS = 160  # longest JUnit ``source`` (after masking)
 SOURCE_CUT = "..."  # fixed end marker of a ``source`` that was cut
+SOURCE_PASSES = 3  # cut-and-mask rounds in ``_fit`` before a ``source`` is forced to the fixed form
+SOURCE_BACKOFFS = 6  # word boundaries tried before the fixed form
 
 ALLOWED_CATEGORIES: tuple[Category, ...] = (
     Category.PRODUCT_DEFECT,
@@ -205,6 +207,32 @@ def _cap_source(source: str) -> str:
     return body + SOURCE_CUT
 
 
+def _source_candidates(source: str, *, fixed_only: bool = False) -> list[str]:
+    """Cuts of an over-long masked ``source`` to try, most informative first.
+
+    The plain cut, then cuts that step back one word at a time (a cut that lands inside the value
+    of ``key=value`` leaves ``key=...``, and the end marker itself is then read as the value), then
+    the fixed form ``junit:<file>#...`` (the test name is in ``cluster.test_key``), then
+    ``junit:...``. Every candidate is at most ``SOURCE_CHARS`` long and the list is finite, so
+    choosing one cannot loop, whatever the detectors do with the text.
+    """
+    room = SOURCE_CHARS - len(SOURCE_CUT)
+    out: list[str] = []
+    if not fixed_only:
+        out.append(_cap_source(source))
+        body = _PARTIAL_MARKER.sub("", source[:room])
+        for _ in range(SOURCE_BACKOFFS):
+            space = body.rstrip().rfind(" ")
+            if space < 0:
+                break
+            body = _PARTIAL_MARKER.sub("", body[:space].rstrip())
+            out.append(body + SOURCE_CUT)
+    head = source[: source.find("#") + 1] or "junit:"
+    out.append(_PARTIAL_MARKER.sub("", head[:room]) + SOURCE_CUT)
+    out.append("junit:" + SOURCE_CUT)
+    return out
+
+
 # The start of a mask marker at the very end of a cut text: ``[``, ``[M`` ... ``[MASKED:EMA``.
 _PARTIAL_MARKER = re.compile(r"\[(?:M(?:A(?:S(?:K(?:E(?:D(?::[A-Z_]*)?)?)?)?)?)?)?\Z")
 
@@ -286,8 +314,13 @@ class _Item:
 
 
 def _body_lines(text: str) -> int:
-    """Lines of ``text`` without the truncation marker line (0 for a marker-only text)."""
-    body = text.removesuffix(TRUNCATED).removesuffix("\n")
+    """Lines of ``text`` without the truncation marker line (0 for a marker-only text).
+
+    A blank last line counts: ``"a\n"`` is two lines, the second one empty.
+    """
+    if text == TRUNCATED:
+        return 0
+    body = text.removesuffix("\n" + TRUNCATED)
     return body.count("\n") + 1 if body else 0
 
 
@@ -763,11 +796,13 @@ class PackBuilder:
             capped.append(item)
         items = capped
 
+        passes = 0
         while True:
             items, skeleton, extra, size = self._mask(skeleton, items)
             report = report.merged(extra)
-            items, recapped = self._cap_sources(items)
+            items, recapped = self._cap_sources(skeleton, items, fixed_only=passes >= SOURCE_PASSES)
             if recapped:
+                passes += 1
                 continue  # a cut ``source`` is masked and measured again like any other text
             if size <= limits.max_chars:
                 break
@@ -783,17 +818,43 @@ class PackBuilder:
             notes=tuple(notes),
         )
 
-    @staticmethod
-    def _cap_sources(items: list[_Item]) -> tuple[list[_Item], bool]:
-        """Cut the JUnit ``source`` of every item to ``SOURCE_CHARS``; (items, anything cut)."""
+    def _is_stable_source(
+        self, skeleton: tuple[PackCluster, DeterministicFacts], source: str
+    ) -> bool:
+        """True when masking leaves ``source`` as it is (checked with the pack's own Sanitizer)."""
+        probe = _Item(EvidenceKind.FAILURE_MESSAGE, source, "")
+        masked, _ = self._sanitizer.sanitize_pack(self._assemble(skeleton, [probe]))
+        return masked.evidence[0].source == source
+
+    def _cap_sources(
+        self,
+        skeleton: tuple[PackCluster, DeterministicFacts],
+        items: list[_Item],
+        *,
+        fixed_only: bool = False,
+    ) -> tuple[list[_Item], bool]:
+        """Cut the JUnit ``source`` of every item to ``SOURCE_CHARS``; (items, anything cut).
+
+        A cut ``source`` is used only if masking would leave it unchanged: ``key=...`` is not
+        (``...`` becomes the value). Otherwise the next candidate is tried, ending in a fixed form
+        (``_source_candidates``). With ``fixed_only`` the first candidate is the fixed form.
+        """
         out: list[_Item] = []
         changed = False
+        chosen: dict[str, str] = {}
         for item in items:
-            if item.kind in (EvidenceKind.FAILURE_MESSAGE, EvidenceKind.STACK_EXCERPT):
-                capped = _cap_source(item.source)
-                if capped != item.source:
-                    item = replace(item, source=capped)
-                    changed = True
+            if (
+                item.kind in (EvidenceKind.FAILURE_MESSAGE, EvidenceKind.STACK_EXCERPT)
+                and len(item.source) > SOURCE_CHARS
+            ):
+                if item.source not in chosen:
+                    candidates = _source_candidates(item.source, fixed_only=fixed_only)
+                    chosen[item.source] = next(
+                        (c for c in candidates if self._is_stable_source(skeleton, c)),
+                        candidates[-1],
+                    )
+                item = replace(item, source=chosen[item.source])
+                changed = True
             out.append(item)
         return out, changed
 
