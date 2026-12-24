@@ -558,6 +558,51 @@ def test_gitbash_user_path_after_punctuation_is_masked_in_the_output(path):
     assert validation.mask_counts == {"WINDOWS_USER_PATH": 2}
 
 
+SWALLOW_TEXTS = [
+    (
+        "cd /c/Users/fixture-sw01 && export TOKEN=SYNTHswallow0001",
+        ["fixture-sw01", "SYNTHswallow0001"],
+    ),
+    (
+        "--prefix=/c/Users/fixture-sw02 --token=SYNTHswallow0002",
+        ["fixture-sw02", "SYNTHswallow0002"],
+    ),
+    ("-/c/Users/fixture-sw03 token=SYNTHswallow0003", ["fixture-sw03", "SYNTHswallow0003"]),
+    (
+        "cd ./c/Users/fixture-sw04 && export TOKEN=SYNTHswallow0004",
+        ["fixture-sw04", "SYNTHswallow0004"],
+    ),
+    ("C:\\Users\\fixture-sw05 D:\\Users\\fixture-sw06\\x", ["fixture-sw05", "fixture-sw06"]),
+]
+
+
+@pytest.mark.parametrize(
+    "text, values",
+    SWALLOW_TEXTS,
+    ids=["space-export", "prefix-eq", "dash-token", "dot-export", "drive-drive"],
+)
+def test_value_after_a_user_name_is_not_stored_from_the_output(text, values):
+    """FU-006 (S-1): the re-scan masks every detector's finding on the original answer
+    text, so a name span that runs over "token" or "D:" no longer hides the value."""
+    validation = run(base01(hypothesis=f"근거 {text} 참조(E1)", next_check=f"{text} 확인"))
+    assert validation.outcome is AnalysisOutcome.ACCEPTED
+    for value in output_strings(validation):
+        for secret in values:
+            assert secret not in value, secret
+    assert sum(validation.mask_counts.values()) == 4
+
+
+def test_marker_label_read_as_a_key_rejects_the_answer():
+    """FU-006: the re-scan masks in one pass. When its markers create a finding (the
+    label "SECRET_KV" read as a key before " :: x"), the answer is rejected and retried,
+    not masked again (the input Sanitizer repeats passes instead)."""
+    text = "-/c/Users/fixture-sw03 token=SYNTHswallow0003 :: x"
+    validation = run(base01(next_check=f"{text} 확인"))
+    assert validation.outcome is AnalysisOutcome.PROVIDER_INVALID
+    assert validation.reason == OUTPUT_PII_RESIDUAL
+    assert validation.output is None
+
+
 def test_mask_counts_sum_over_all_fields():
     validation = run(
         base01(hypothesis="a.user@corp.example 실패(E1)", next_check="010-0000-0000 확인")

@@ -1,6 +1,7 @@
 """Detector and Sanitizer unit tests (PRIV-001)."""
 
 import json
+import re
 
 import pytest
 from guardrail_corpus import PACK_DIR, expand
@@ -9,12 +10,13 @@ from qa_agent.domain.models import EvidencePack
 from qa_agent.guardrails.detectors import (
     BUILTIN_DETECTORS,
     SECRET_MIN_LENGTH,
+    Detector,
     DetectorKind,
     Finding,
     build_detectors,
     marker,
 )
-from qa_agent.guardrails.sanitizer import Sanitizer
+from qa_agent.guardrails.sanitizer import MAX_PASSES, Sanitizer, SanitizerConfigError
 
 
 @pytest.fixture(scope="module")
@@ -153,7 +155,12 @@ def test_non_secret_key_does_not_hide_a_following_secret_pair(sanitizer):
 # "./" and "../", Docker "-v //c/Users/..." and "file:///c/Users/...".
 @pytest.mark.parametrize(
     "prefix",
-    ["-", ".", "..", "/", "_", "--- ", "@@ -1 +1 @@\n-", "x-", "x.", "x_", '"-', "'.", "(-"],
+    [
+        *("-", ".", "..", "/", "_", "--- ", "@@ -1 +1 @@\n-", "x-", "x.", "x_", '"-', "'.", "(-"),
+        # FU-006 N1: the rest of the "any non-alphanumeric character" contract, e.g.
+        # HOME=/c/Users/..., PATH=...:/c/Users/.../bin, (/c/Users/...), ~/c/Users/...
+        *("=", ":", "(", "\t", "@", "\\", "~", "HOME=", "PATH=/usr/bin:"),
+    ],
 )
 @pytest.mark.parametrize("name", ["fx16", "Fx Sixteen", "FX16"])
 @pytest.mark.parametrize("users", ["/c/Users/", "/C/USERS/", "/d/users/"])
@@ -197,6 +204,278 @@ def test_users_segment_after_alphanumeric_is_not_a_user_path(sanitizer, text):
     assert report.mask_count == 0
 
 
+# ---------------------------------------------------------------- FU-006 (S-1)
+# Every detector scans the original text, so a user-name span that runs over a following
+# key ("token") or drive letter no longer hides that value from the other detectors.
+_JWT_LIKE = "eyJ" + "fixturehdr." + "fixturebody." + "fixturesig"  # JWT-shaped, not a JWT
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        (
+            "-/c/Users/fixture-sw03 token=SYNTHswallow0003",
+            "-/c/Users/{W}={K}",
+        ),
+        (
+            "cd /c/Users/fixture-sw01 && export TOKEN=SYNTHswallow0001",
+            "cd /c/Users/{W}={K}",
+        ),
+        (
+            "--prefix=/c/Users/fixture-sw02 --token=SYNTHswallow0002",
+            "--prefix=/c/Users/{W}={K}",
+        ),
+        (
+            "home /c/Users/fixture-sw07 password: SYNTHswallow0007",
+            "home /c/Users/{W}: {K}",
+        ),
+    ],
+)
+def test_user_name_span_does_not_hide_a_following_secret_value(sanitizer, text, expected):
+    masked, report = sanitizer.sanitize_text(text)
+    W, K = marker("WINDOWS_USER_PATH"), marker("SECRET_KV")
+    assert masked == expected.format(W=W, K=K)
+    assert report.mask_counts == {"SECRET_KV": 1, "WINDOWS_USER_PATH": 1}
+
+
+@pytest.mark.parametrize(
+    "first, second",
+    [
+        ("C:\\Users\\fixture-sw05", " D:\\Users\\{n}\\x"),
+        ("C:\\Users\\fixture-sw05", " D:/Users/{n}/x"),
+        ("C:\\Users\\fixture-sw05", "   d$\\Users\\{n}\\x"),
+        ("/c/Users/fixture-sw05", " D:\\Users\\{n}\\x"),
+        ("-/c/Users/fixture-sw05", " C:\\Users\\{n}\\x"),
+        ("C:\\Users\\Fixture Swallow15", " D:\\Users\\{n}\\x"),
+        # Undelimited words (three-word fallback): the third "word" is the next root.
+        (
+            "C:\\Users\\Fixtureswallowlongfirstwordnineteenaa Fixtureswallowlongsecondword19",
+            " D:\\Users\\{n}\\x tail",
+        ),
+    ],
+)
+def test_user_name_stops_before_a_following_drive_root(sanitizer, first, second):
+    masked, report = sanitizer.sanitize_text(first + second.format(n="fixture-sw06"))
+    prefix = first[: first.lower().index("users") + 6]
+    w = marker("WINDOWS_USER_PATH")
+    assert masked == prefix + w + second.format(n=w)
+    assert report.mask_counts == {"WINDOWS_USER_PATH": 2}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # A one-letter word that does not start a drive root stays part of the name.
+        "C:\\Users\\Fixture D Person\\x",
+        "C:\\Users\\Fixture D Person",
+        "C:\\Users\\Fixture D:x",  # ':' ends the name as before; "D:x" is no root
+    ],
+)
+def test_one_letter_word_without_a_root_is_still_part_of_the_name(sanitizer, text):
+    masked, _ = sanitizer.sanitize_text(text)
+    assert "Fixture" not in masked
+    assert "Person" not in masked
+    assert masked.startswith("C:\\Users\\" + marker("WINDOWS_USER_PATH"))
+
+
+@pytest.mark.parametrize(
+    "text, rest",
+    [
+        # A root needs a separator after ':' or '$'; without one the letter stays in the
+        # name ("X:" ends the name at ':' as before, "X$" is no delimiter at all).
+        ("C:\\Users\\Fixture D:x", ":x"),
+        ("C:\\Users\\Fixture d$x\\y", "\\y"),
+        ("/c/Users/Fixture D$x/y", "/y"),
+    ],
+)
+def test_letter_colon_or_dollar_without_a_separator_is_no_root(sanitizer, text, rest):
+    masked, _ = sanitizer.sanitize_text(text)
+    assert masked == text[: text.index("Fixture")] + marker("WINDOWS_USER_PATH") + rest
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        # The root starts at the detector's own boundary (no letter or digit before it),
+        # so punctuation before it stays in the name span and the next path is found.
+        ("C:\\Users\\fixture-sw22...D:\\Users\\fixture-sw23\\x", "C:\\Users\\{W}D:\\Users\\{W}\\x"),
+        ("C:\\Users\\fixture-sw22.d$\\Users\\fixture-sw23\\x", "C:\\Users\\{W}d$\\Users\\{W}\\x"),
+        ("C:\\Users\\fixture-sw22(D:/Users/fixture-sw23/x", "C:\\Users\\{W}D:/Users/{W}/x"),
+        # Undelimited words: the word itself stops before the root.
+        (
+            "C:\\Users\\Fixtureswallowlongfirstwordnineteenaa Fixtureswallowlongsecondword19"
+            ".D:\\Users\\fixture-sw23\\x tail",
+            "C:\\Users\\{W}D:\\Users\\{W}\\x tail",
+        ),
+        # A letter or digit before "X:" is no root: it stays part of the name.
+        ("C:\\Users\\fixture-sw22xD:\\Users\\fixture-sw23", "C:\\Users\\{W}:\\Users\\fixture-sw23"),
+    ],
+)
+def test_user_name_stops_before_a_drive_root_after_punctuation(sanitizer, text, expected):
+    masked, _ = sanitizer.sanitize_text(text)
+    assert masked == expected.format(W=marker("WINDOWS_USER_PATH"))
+
+
+def _custom(*specs: tuple[DetectorKind, str]) -> Sanitizer:
+    return Sanitizer([Detector(kind, re.compile(p)) for kind, p in specs])
+
+
+def test_every_detector_sees_the_original_text():
+    # The second pattern needs the character the first one masks; sequential masking
+    # would hide it, so "cd" would be left in the text.
+    s = _custom((DetectorKind.EMAIL, "ab"), (DetectorKind.PHONE, "(?<=b)cd"))
+    masked, report = s.sanitize_text("xabcdx")
+    assert masked == f"x{marker('EMAIL')}{marker('PHONE')}x"
+    assert report.mask_counts == {"EMAIL": 1, "PHONE": 1}
+
+
+def test_overlapping_spans_merge_into_one_marker_of_the_longest_finding():
+    # [1,4) [3,7) [6,8) chain into one span [1,8); the longest finding (PHONE) names it.
+    s = _custom((DetectorKind.EMAIL, "abc"), (DetectorKind.PHONE, "cdef"), (DetectorKind.RRN, "fg"))
+    masked, report = s.sanitize_text("xabcdefgx")
+    assert masked == f"x{marker('PHONE')}x"
+    assert report.mask_counts == {"PHONE": 1}
+
+
+@pytest.mark.parametrize(
+    "order, kind",
+    [
+        ((DetectorKind.EMAIL, DetectorKind.PHONE), "EMAIL"),
+        ((DetectorKind.PHONE, DetectorKind.EMAIL), "PHONE"),
+    ],
+)
+def test_equal_length_overlap_takes_the_earlier_detector(order, kind):
+    s = Sanitizer([Detector(order[0], re.compile("abcd")), Detector(order[1], re.compile("bcde"))])
+    masked, report = s.sanitize_text("abcde")
+    assert masked == marker(kind)
+    assert report.mask_counts == {kind: 1}
+
+
+def test_touching_spans_stay_separate_markers():
+    s = _custom((DetectorKind.EMAIL, "abc"), (DetectorKind.PHONE, "def"))
+    masked, report = s.sanitize_text("abcdef")
+    assert masked == marker("EMAIL") + marker("PHONE")
+    assert report.mask_counts == {"EMAIL": 1, "PHONE": 1}
+
+
+def test_a_marker_that_makes_text_detectable_is_masked_in_the_next_pass():
+    s = _custom((DetectorKind.EMAIL, "ab"), (DetectorKind.PHONE, r"(?<=\])cd"))
+    masked, report = s.sanitize_text("abcd")
+    assert masked == marker("EMAIL") + marker("PHONE")
+    assert report.mask_counts == {"EMAIL": 1, "PHONE": 1}
+
+
+def test_one_pass_leaves_what_a_marker_makes_detectable_to_the_residual_check():
+    s = Sanitizer(
+        [
+            Detector(DetectorKind.EMAIL, re.compile("ab")),
+            Detector(DetectorKind.PHONE, re.compile(r"(?<=\])cd")),
+        ],
+        max_passes=1,
+    )
+    masked, report = s.sanitize_text("abcd")
+    assert masked == marker("EMAIL") + "cd"
+    assert [f.kind for f in s.detect(masked)] == [DetectorKind.PHONE]
+    assert report.mask_counts == {"EMAIL": 1}
+
+
+def test_passes_stop_at_max_passes_and_leave_the_rest_to_the_residual_check():
+    # Each pass after the first finds only the "x" right after the newest marker.
+    s = _custom((DetectorKind.EMAIL, "ab"), (DetectorKind.PHONE, r"(?<=\])x"))
+    masked, report = s.sanitize_text("ab" + "x" * 6)
+    assert MAX_PASSES == 3
+    assert masked == marker("EMAIL") + marker("PHONE") * 2 + "x" * 4
+    assert report.mask_counts == {"EMAIL": 1, "PHONE": 2}
+    assert s.detect(masked)
+
+
+def test_a_span_over_part_of_a_marker_takes_the_whole_marker():
+    # Pass 2 finds "]tail", which starts inside the EMAIL marker: the marker is taken
+    # into the span whole (never cut) and, absorbed, no longer counts.
+    s = _custom((DetectorKind.EMAIL, "SECRETX"), (DetectorKind.SECRET_KV, r"\]tail"))
+    masked, report = s.sanitize_text("SECRETXtail")
+    assert masked == marker("SECRET_KV")
+    assert report.mask_counts == {"SECRET_KV": 1}
+
+
+def test_marker_only_spans_are_left_alone():
+    s = _custom((DetectorKind.EMAIL, "q@c"))
+    text = "[MASKED:PHONE] q@c [MASKED:RRN]"
+    masked, report = s.sanitize_text(text)
+    assert masked == f"[MASKED:PHONE] {marker('EMAIL')} [MASKED:RRN]"
+    assert report.mask_counts == {"EMAIL": 1}
+
+
+@pytest.mark.parametrize("passes", [0, -1, True, 1.0, "3"])
+def test_max_passes_must_be_a_positive_integer(passes):
+    with pytest.raises(SanitizerConfigError):
+        Sanitizer(BUILTIN_DETECTORS, max_passes=passes)
+
+
+def test_marker_label_read_as_a_key_is_masked_by_the_next_pass(sanitizer):
+    # Pass 1 writes "...=[MASKED:SECRET_KV] :: x"; the label then reads as a key with
+    # the value ":". Pass 2 masks it, so nothing is left for the residual check.
+    masked, report = sanitizer.sanitize_text("-/c/Users/fixture-sw03 token=SYNTHswallow0003 :: x")
+    W, K = marker("WINDOWS_USER_PATH"), marker("SECRET_KV")
+    assert masked == f"-/c/Users/{W}={K} :{K} x"
+    assert sanitizer.detect(masked) == []
+    assert report.mask_counts == {"SECRET_KV": 2, "WINDOWS_USER_PATH": 1}
+
+
+# Each name takes the next path's leading word ("a", "9"); the marker then puts a ']'
+# before the next root, which is only a user path from the next pass on (fuzz set: the
+# one text that needed MAX_PASSES).
+_CHAIN = ["/mnt/c/Users/Fxa One) a", "/C/USERS/Fxb Two) 9", "/c/Users/fxc3) 7", "/d/users/fxd4)"]
+
+
+def test_a_chain_of_three_user_paths_is_masked_in_max_passes(sanitizer):
+    text = "".join(_CHAIN[:3])
+    masked, report = sanitizer.sanitize_text(text)
+    w = marker("WINDOWS_USER_PATH")
+    assert masked == f"/mnt/c/Users/{w}/C/USERS/{w}/c/Users/{w}"
+    assert sanitizer.detect(masked) == []
+    assert report.mask_counts == {"WINDOWS_USER_PATH": 3}
+    masked2, _ = Sanitizer(BUILTIN_DETECTORS, max_passes=MAX_PASSES - 1).sanitize_text(text)
+    assert "fxc3" in masked2 and sanitizer.detect(masked2)
+
+
+def test_a_longer_chain_is_left_to_the_residual_check(sanitizer):
+    masked, _ = sanitizer.sanitize_text("".join(_CHAIN))
+    assert "fxd4" in masked
+    assert [f.kind for f in sanitizer.detect(masked)] == [DetectorKind.WINDOWS_USER_PATH]
+
+
+def test_userinfo_password_shaped_like_an_email_stays_url_credentials(sanitizer):
+    # Every detector scans the original text, so EMAIL itself must not take the
+    # password of scheme://user:pass@host (the host stays readable).
+    for text in (
+        "postgresql://u1:fixture-pw-01@db.internal.example:5432/app",
+        "redis://:fixture-pw-02@cache.internal.example",
+        "smtp://u:p@ss-fixture-03@mail.internal.example/x",
+        "url=https:\\/\\/u:fixture-pw-04@api.internal.example",
+    ):
+        masked, report = sanitizer.sanitize_text(text)
+        assert report.mask_counts == {"URL_CREDENTIALS": 1}, text
+        assert "internal.example" in masked and "fixture-pw" not in masked, text
+    # An email after a URL without userinfo, or after whitespace, is still an email.
+    for text in ("https://x.example/a mail fx@corp.example", "ftp://u:p fx@corp.example"):
+        masked, report = sanitizer.sanitize_text(text)
+        assert report.mask_counts.get("EMAIL") == 1, text
+        assert "corp.example" not in masked, text
+
+
+def test_token_value_of_a_secret_key_takes_the_token_kind_on_a_tie(sanitizer):
+    masked, report = sanitizer.sanitize_text(f"token={_JWT_LIKE}")
+    assert masked == f"token={marker('JWT')}"
+    assert report.mask_counts == {"JWT": 1}
+
+
+def test_quoted_secret_value_around_a_token_takes_the_secret_kv_kind(sanitizer):
+    masked, report = sanitizer.sanitize_text(f'token="{_JWT_LIKE} more"')
+    assert masked == f'token="{marker("SECRET_KV")}"'
+    assert report.mask_counts == {"SECRET_KV": 1}
+
+
 ADVERSARIAL = {
     "repeated-keyword-token": "x_token_" * 1500,
     "underscore-run": "a_" * 6000,
@@ -230,6 +509,14 @@ ADVERSARIAL = {
     "gitbash-dot-path-spaced-names": "./c/Users/a b " * 850,
     "gitbash-slash-run": "/" * 6000 + "c/Users/" + "word " * 1200,
     "gitbash-dash-path-no-delimiter": "-/c/Users/" + "word " * 2400,
+    # FU-006: drive-root lookahead in the name group, and the span merge.
+    "users-path-one-letter-words": "C:\\Users\\" + "a D " * 3000,
+    "users-path-space-runs-before-letter": "C:\\Users\\a" + (" " * 60 + "D") * 195,
+    "users-path-chained-drive-roots": "C:\\Users\\a D:\\Users\\b " * 500,
+    "users-path-roots-without-separator": "C:\\Users\\a" + " D:x D$y" * 1500,
+    "users-path-then-key": "/c/Users/a b token=" * 630,
+    "overlapping-spans-in-one-line": "Authorization: token " + "q@c.example token=x " * 590,
+    "secret-kv-around-tokens": 'token="' + (_JWT_LIKE + " ") * 300 + '"',
 }
 
 

@@ -5,7 +5,7 @@ import random
 import pytest
 from guardrail_corpus import CONFIG_PATH, CORPUS, corpus_environ
 
-from qa_agent.guardrails.detectors import DetectorKind
+from qa_agent.guardrails.detectors import MARKER_RE, DetectorKind
 from qa_agent.guardrails.sanitizer import Sanitizer
 
 CASES = CORPUS["cases"]
@@ -69,6 +69,17 @@ def test_random_mix_never_leaks(sanitizer, seed):
         for secret in case["secrets"]:
             assert secret not in masked, (seed, case["id"])
     assert sanitizer.detect(masked) == []
+
+
+def test_each_marker_written_counts_once(sanitizer):
+    """FU-006 count rule: overlapping findings become one marker, counted once under
+    the marker's kind, so the reported total equals the markers written."""
+    for case in CASES + KEEP:
+        before = len(MARKER_RE.findall(case["text"]))
+        masked, report = sanitizer.sanitize_text(case["text"])
+        assert report.mask_count == len(MARKER_RE.findall(masked)) - before, case["id"]
+        for kind, n in report.mask_counts.items():
+            assert masked.count(f"[MASKED:{kind}]") >= n, case["id"]
 
 
 def test_sanitizing_is_idempotent(sanitizer):

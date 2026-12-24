@@ -228,8 +228,12 @@ def _strings(node: Any) -> list[str]:
 def _mask_output(
     output: TriageOutput, detectors: Sequence[Detector]
 ) -> tuple[TriageOutput | None, Mapping[str, int], str | None]:
-    """Mask every string of the output. Returns (output, mask counts, failure reason)."""
-    sanitizer = Sanitizer(detectors)
+    """Mask every string of the output. Returns (output, mask counts, failure reason).
+
+    One masking pass (FU-006): if the markers leave or create a finding, the answer is
+    rejected (PROVIDER_INVALID, one retry) rather than masked again. The input Sanitizer
+    repeats passes instead, because a blocked pack would block again on every retry."""
+    sanitizer = Sanitizer(detectors, max_passes=1)
     counts: dict[str, int] = {}
 
     def walk(node: Any) -> Any:

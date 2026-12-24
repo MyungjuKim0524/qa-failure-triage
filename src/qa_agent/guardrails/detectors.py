@@ -169,16 +169,28 @@ _EMAIL = re.compile(
 # (at most 64 characters). When no delimiter is found within that range the end of the
 # name is unknown, so the first three words are masked (ambiguous -> mask more; names
 # have at most three parts in practice).
+# Neither form of the name runs into a following drive root (" D:\", " d$\", ".D:/"):
+# a letter, ':' or '$' and a separator, at the same boundary where this detector starts
+# a drive path (no letter or digit before it). A name has no such part, and taking the
+# letter would hide the next user path from this detector ("C:\Users\<a> D:\Users\<b>",
+# "C:\Users\<a>...D:\Users\<b>"; FU-006). Spaces before the root stay outside the name.
+# The lazy form looks ahead for the root. In the three-word form no word starts at a
+# root and no word holds a space (_NAME_WORD), so the words also stop before " D:\".
 # The Git Bash form starts after any character but a letter or digit, like the drive
-# form: '-' (diff removed line "-/c/Users/..."), '.' ("./c/Users", "../c/Users"), '/'
-# (Docker "-v //c/Users/...", "file:///c/Users/...") and '_' all begin a user path in
-# practice (FU-005; ambiguous -> mask more, DEC-021). A letter or digit before it means
-# a deeper path segment ("/srv/app/c/Users", "a/c/users") and is left alone.
+# form: '-' (diff removed line "-/c/Users/..."), '.' ("./c/Users", "../c/Users") and '/'
+# (Docker "-v //c/Users/...", "file:///c/Users/...") begin a user path in practice.
+# '_' is included so the boundary matches the drive form (FU-005; ambiguous -> mask
+# more, DEC-021). A letter or digit before it means a deeper path segment
+# ("/srv/app/c/Users", "a/c/users") and is left alone.
+_NAME_STOP = r"[\\/\r\n\t\"'<>|:*?\[\];,=]"
+_DRIVE_ROOT = r"(?<![A-Za-z0-9])[A-Za-z][:$](?:\\|/)"
+_DRIVE_ROOT_AHEAD = r"[ ]*+" + _DRIVE_ROOT
+_NAME_WORD = r"(?:(?!" + _DRIVE_ROOT + r")[^\\/\s\"'<>|:*?\[\];,=])++"
 _WINDOWS_USER_PATH = re.compile(
     r"(?i:(?<![A-Za-z0-9])[a-z][:$]|/mnt/[a-z]|(?<![A-Za-z0-9])/[a-z])"
     r"(?:\\+|/)(?i:users)(?:\\+|/)"
-    r"([^\\/\r\n\t\"'<>|:*?\[\];,=]{1,64}?(?=[\\/\r\n\t\"'<>|:*?\[\];,=]|$)"
-    r"|[^\\/\s\"'<>|:*?\[\];,=]++(?:[ ]++[^\\/\s\"'<>|:*?\[\];,=]++){0,2})"
+    rf"([^\\/\r\n\t\"'<>|:*?\[\];,=]{{1,64}}?(?={_NAME_STOP}|$|{_DRIVE_ROOT_AHEAD})"
+    rf"|{_NAME_WORD}(?:[ ]++{_NAME_WORD}){{0,2}})"
 )
 
 # Korean resident registration number format: YYMMDD-GNNNNNN (hyphen optional).
@@ -234,8 +246,30 @@ _SECRET_KV = re.compile(
 )
 
 
-def _email_not_reserved(m: re.Match[str]) -> bool:
-    return _RESERVED_EMAIL_DOMAIN.search(m.group(1).lower()) is None
+# How far back the URL userinfo check looks for the scheme. A longer userinfo is not
+# recognised, so the email is kept and masked with its domain (more, not less).
+_USERINFO_LOOKBACK = 512
+
+
+def _ends_url_userinfo(text: str, at: int) -> bool:
+    """True if the '@' at ``at`` ends the userinfo of a URL_CREDENTIALS match.
+
+    ``endpos`` makes the greedy password stop at this '@'; lookbehinds still see the
+    text before ``pos``, so a match here is a match of the full-text detector."""
+    window = _URL_CREDENTIALS.finditer(text, max(0, at - _USERINFO_LOOKBACK), at + 1)
+    return any(m.end() == at + 1 for m in window)
+
+
+def _email_accepted(m: re.Match[str]) -> bool:
+    """Not a reserved domain, and not the password of ``scheme://user:pass@host``.
+
+    In ``postgresql://u:pw@db.example`` the "email" ``pw@db.example`` is URL userinfo:
+    URL_CREDENTIALS masks ``u:pw`` and the host stays readable. Every detector scans
+    the original text (FU-006), so this is decided here rather than by detector order.
+    """
+    if _RESERVED_EMAIL_DOMAIN.search(m.group(1).lower()) is not None:
+        return False
+    return not _ends_url_userinfo(m.string, m.start(1) - 1)
 
 
 def secret_value_variants(value: str) -> set[str]:
@@ -284,8 +318,10 @@ def secret_env_detector(values: Iterable[str]) -> Detector | None:
     return Detector(DetectorKind.SECRET_ENV_VALUE, re.compile(alternation))
 
 
-# Order matters for sanitizing: exact secrets first, then specific token formats,
-# then structural patterns, and the generic key=value rule last.
+# Every detector scans the original text and overlapping spans are masked once
+# (Sanitizer, FU-006). The order only names a merged span when two findings are equally
+# long: exact secrets first, then specific token formats, then structural patterns,
+# and the generic key=value rule last.
 BUILTIN_DETECTORS: tuple[Detector, ...] = (
     Detector(DetectorKind.JWT, _JWT),
     Detector(DetectorKind.GITHUB_TOKEN, _GITHUB_TOKEN),
@@ -293,7 +329,7 @@ BUILTIN_DETECTORS: tuple[Detector, ...] = (
     Detector(DetectorKind.AUTH_HEADER, _AUTH_HEADER, group=1),
     Detector(DetectorKind.BEARER, _BEARER, group=1),
     Detector(DetectorKind.URL_CREDENTIALS, _URL_CREDENTIALS, group=1),
-    Detector(DetectorKind.EMAIL, _EMAIL, accept=_email_not_reserved),
+    Detector(DetectorKind.EMAIL, _EMAIL, accept=_email_accepted),
     Detector(DetectorKind.WINDOWS_USER_PATH, _WINDOWS_USER_PATH, group=1),
     Detector(DetectorKind.RRN, _RRN),
     Detector(DetectorKind.PHONE, _PHONE),

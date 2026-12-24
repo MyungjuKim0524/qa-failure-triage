@@ -239,6 +239,58 @@ def test_gitbash_user_paths_after_dash_or_dot_are_masked_before_sending(pack01, 
     assert "fixture-gb16" not in wire and "fixture-gb17" not in wire
 
 
+# FU-006 (S-1): a user name that runs over a following secret key or drive letter.
+SWALLOW_LINES = {
+    "space-export": (
+        "cd /c/Users/fixture-sw01 && export TOKEN=SYNTHswallow0001",
+        ["fixture-sw01", "SYNTHswallow0001"],
+    ),
+    "prefix-eq": (
+        "--prefix=/c/Users/fixture-sw02 --token=SYNTHswallow0002",
+        ["fixture-sw02", "SYNTHswallow0002"],
+    ),
+    "dash-token": (
+        "-/c/Users/fixture-sw03 token=SYNTHswallow0003",
+        ["fixture-sw03", "SYNTHswallow0003"],
+    ),
+    "dot-export": (
+        "cd ./c/Users/fixture-sw04 && export TOKEN=SYNTHswallow0004",
+        ["fixture-sw04", "SYNTHswallow0004"],
+    ),
+    "drive-drive": (
+        "C:\\Users\\fixture-sw05 D:\\Users\\fixture-sw06\\x",
+        ["fixture-sw05", "fixture-sw06"],
+    ),
+}
+
+
+@pytest.mark.parametrize("label", sorted(SWALLOW_LINES))
+def test_value_after_a_user_name_never_reaches_the_wire(pack01, tmp_path, label):
+    line, values = SWALLOW_LINES[label]
+    data = pack01.model_dump(mode="json")
+    data["evidence"][0]["text"] += "\n" + line
+    pack = EvidencePack.model_validate(data)
+    result, transport, _ = _run(pack, Sanitizer.from_config(CONFIG_PATH, ENVIRON), tmp_path)
+    assert len(transport.requests) == 1 and result.audit.residual_count == 0
+    wire = transport.requests[0].content.decode("utf-8")
+    for value in values:
+        assert value not in wire, (label, value)
+    assert result.audit.mask_count == 2
+
+
+def test_marker_label_read_as_a_key_does_not_block_the_pack(pack01, tmp_path):
+    # FU-006: the Sanitizer masks what its own markers make detectable (next pass), so
+    # this pack is sent with every value masked instead of blocked on every retry.
+    data = pack01.model_dump(mode="json")
+    data["evidence"][0]["text"] += "\n-/c/Users/fixture-sw03 token=SYNTHswallow0003 :: x"
+    pack = EvidencePack.model_validate(data)
+    result, transport, _ = _run(pack, Sanitizer.from_config(CONFIG_PATH, ENVIRON), tmp_path)
+    assert len(transport.requests) == 1 and result.audit.residual_count == 0
+    wire = transport.requests[0].content.decode("utf-8")
+    assert "fixture-sw03" not in wire and "SYNTHswallow0003" not in wire
+    assert result.audit.mask_counts == {"SECRET_KV": 2, "WINDOWS_USER_PATH": 1}
+
+
 # ------------------------------------------------------------------ AC-037
 def test_audit_record_has_hash_size_masks_release_and_no_body(pack01, tmp_path):
     dirty = _dirty(pack01)
