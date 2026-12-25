@@ -103,7 +103,12 @@
     {"id": "mixed-swallow-unc-drive-after-name", "kind": "MIXED", "variant": "variant", "text": "C:\\Users\\fixture-sw17 d$\\Users\\fixture-sw18\\x", "secrets": ["fixture-sw17", "fixture-sw18"]},
     {"id": "mixed-swallow-undelimited-words-then-drive", "kind": "MIXED", "variant": "variant", "text": "C:\\Users\\Fixtureswallowlongfirstwordnineteenaa Fixtureswallowlongsecondword19 D:\\Users\\fixture-sw20\\x tail", "secrets": ["Fixtureswallowlongfirstwordnineteenaa", "Fixtureswallowlongsecondword19", "fixture-sw20"]},
     {"id": "mixed-swallow-drive-root-after-punctuation", "kind": "MIXED", "variant": "variant", "text": "copy C:\\Users\\fixture-sw22...D:\\Users\\fixture-sw23\\x and C:\\Users\\fixture-sw24.d$\\Users\\fixture-sw25\\y", "secrets": ["fixture-sw22", "fixture-sw23", "fixture-sw24", "fixture-sw25"]},
-    {"id": "windows-path-variant-diff-removed-drive", "kind": "WINDOWS_USER_PATH", "variant": "variant", "text": "-C:\\Users\\fixture-sw21\\proj\\a.py", "secrets": ["fixture-sw21"]}
+    {"id": "windows-path-variant-diff-removed-drive", "kind": "WINDOWS_USER_PATH", "variant": "variant", "text": "-C:\\Users\\fixture-sw21\\proj\\a.py", "secrets": ["fixture-sw21"]},
+    {"id": "secret-kv-variant-bare-value-then-dot-key-colon-quoted", "kind": "SECRET_KV", "variant": "variant", "text": "password=SYNTHfu9crA01.token: \"SYNTHfu9crB01\"", "secrets": ["SYNTHfu9crA01", "SYNTHfu9crB01"]},
+    {"id": "secret-kv-variant-bare-value-then-paren-key-single-quoted", "kind": "SECRET_KV", "variant": "variant", "text": "API_KEY=SYNTHfu9crA02)token='SYNTHfu9crB02'", "secrets": ["SYNTHfu9crA02", "SYNTHfu9crB02"]},
+    {"id": "secret-kv-variant-bare-value-then-pipe-key-quoted-space", "kind": "SECRET_KV", "variant": "variant", "text": "user=bob|password=SYNTHfu9crA03|token=\"SYNTHfu9crB03 x\"", "secrets": ["SYNTHfu9crA03", "SYNTHfu9crB03"]},
+    {"id": "secret-kv-variant-bare-value-then-dot-key-equals-quoted", "kind": "SECRET_KV", "variant": "variant", "text": "password=SYNTHfu9crA04.token=\"SYNTHfu9crB04\"", "secrets": ["SYNTHfu9crA04", "SYNTHfu9crB04"]},
+    {"id": "secret-kv-variant-bare-value-then-dash-key-colon-quoted", "kind": "SECRET_KV", "variant": "variant", "text": "password=SYNTHfu9crA05-token: \"SYNTHfu9crB05\"", "secrets": ["SYNTHfu9crA05", "SYNTHfu9crB05"]}
   ],
   "keep": [
     {"id": "keep-reserved-emails", "text": "users: a@example.com, b@ci.example.org, c@example.net, d@host.invalid, e@svc.test, f@app.localhost"},

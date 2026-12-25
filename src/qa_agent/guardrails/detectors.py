@@ -87,6 +87,12 @@ class Detector:
     # Sensitive group; with alternatives, the first group that took part in the match.
     group: int | tuple[int, ...] = 0
     accept: Callable[[re.Match[str]], bool] | None = None
+    # A second pattern of the same rule, with the same groups (FU-009). Only its findings
+    # that no finding of ``pattern`` contains are added, so within one pass it never
+    # masks less (later passes see different text, so this is not kept across passes).
+    # A finding that contains findings of ``pattern`` is kept with them: one marker after
+    # merging, but two residual findings.
+    extra: re.Pattern[str] | None = None
 
     def _span(self, m: re.Match[str]) -> tuple[int, int]:
         if isinstance(self.group, int):
@@ -96,17 +102,29 @@ class Detector:
                 return m.span(g)
         return (0, 0)
 
-    def find(self, text: str) -> list[Finding]:
-        spans = marker_spans(text)
+    def _scan(
+        self, pattern: re.Pattern[str], text: str, markers: Sequence[tuple[int, int]]
+    ) -> list[Finding]:
         found: list[Finding] = []
-        for m in self.pattern.finditer(text):
+        for m in pattern.finditer(text):
             if self.accept is not None and not self.accept(m):
                 continue
             start, end = self._span(m)
-            if start == end or _covered(start, end, spans):
+            if start == end or _covered(start, end, markers):
                 continue
             found.append(Finding(self.kind, start, end))
         return found
+
+    def find(self, text: str) -> list[Finding]:
+        markers = marker_spans(text)
+        found = self._scan(self.pattern, text, markers)
+        if self.extra is None:
+            return found
+        own = [(f.start, f.end) for f in found]  # sorted and disjoint (one finditer)
+        more = [
+            f for f in self._scan(self.extra, text, markers) if not _covered(f.start, f.end, own)
+        ]
+        return sorted(found + more, key=lambda f: (f.start, f.end)) if more else found
 
 
 # ------------------------------------------------------------------ patterns
@@ -171,8 +189,10 @@ _EMAIL = re.compile(
 # have at most three parts in practice).
 # Neither form of the name runs into a following user path root (" D:\Users\",
 # " d$\Users\", ".D:/users/"): a letter, ':' or '$', a separator, "Users" in any case and
-# a separator, at the same boundary and with the same separators ('\' one or more times,
-# or '/') as this detector's drive start (no letter or digit before it). Taking the
+# a separator, at the same boundary, with the same letter class and with the same
+# separators ('\' one or more times, or '/') as this detector's drive start (no ASCII
+# letter or digit before it; the letter is matched case-insensitively like the start,
+# which also takes the non-ASCII letters that fold to a-z such as U+212A, FU-009). Taking the
 # letter would hide the next user path from this detector ("C:\Users\<a> D:\Users\<b>",
 # "C:\Users\<a>...D:\Users\<b>"; FU-006). That is the only purpose of the stop, so any
 # other drive root ("<a> J$\Documents", "<a> J:/x", "<a> D:\tmp") stays part of the name
@@ -187,7 +207,7 @@ _EMAIL = re.compile(
 # more, DEC-021). A letter or digit before it means a deeper path segment
 # ("/srv/app/c/Users", "a/c/users") and is left alone.
 _NAME_STOP = r"[\\/\r\n\t\"'<>|:*?\[\];,=]"
-_USER_ROOT = r"(?<![A-Za-z0-9])[A-Za-z][:$](?:\\+|/)(?i:users)(?:\\+|/)"
+_USER_ROOT = r"(?<![A-Za-z0-9])(?i:[a-z])[:$](?:\\+|/)(?i:users)(?:\\+|/)"
 _USER_ROOT_AHEAD = r"[ ]*+" + _USER_ROOT
 _NAME_WORD = r"(?:(?!" + _USER_ROOT + r")[^\\/\s\"'<>|:*?\[\];,=])++"
 _WINDOWS_USER_PATH = re.compile(
@@ -236,17 +256,58 @@ _SECRET_KEY_WORDS = (
     r"password|passwd|passphrase|(?<![A-Za-z])pass(?![A-Za-z])|pwd|secret|token"
     r"|api[_-]?key|apikey|access[_-]?key|private[_-]?key|credential|authorization"
 )
-_SECRET_KV = re.compile(
+_SECRET_KEY = (
     r"(?<![A-Za-z0-9_.-])(?=[A-Za-z0-9_.-]*?(?i:" + _SECRET_KEY_WORDS + r"))"
     r"[A-Za-z0-9_.-]++"
-    r"(?:\\?[\"'])?\]?\s*+[:=]\s*+"
-    r"(?:\"((?:\\.|[^\"\\\r\n])*+)\"?"  # "double quoted"
+)
+_SECRET_SEPARATOR = r"(?:\\?[\"'])?\]?\s*+[:=]"
+_SECRET_QUOTED_VALUE = (
+    r"\"((?:\\.|[^\"\\\r\n])*+)\"?"  # "double quoted"
     r"|'((?:\\.|[^'\\\r\n])*+)'?"  # 'single quoted'
     # \"JSON-escaped quotes\": tokens are an escaped original escape (\\ + X),
     # a JSON escape other than \", or a plain character.
     r"|\\\"((?:\\\\(?:\\.|[^\\])|\\[^\"\\]|[^\\\"\r\n])*+)(?:\\\")?"
     r"|\\'((?:\\[^']|[^\\'\r\n])*+)(?:\\')?"  # \'shell-escaped quotes\'
-    r"|((?:[^\s\"'&,;\\]|\\(?![\"']))++))"  # bare value
+)
+_BARE_VALUE_CHAR = r"(?:[^\s\"'&,;\\]|\\(?![\"']))"
+
+
+def _secret_kv(bare_value: str, key: str = _SECRET_KEY) -> str:
+    """key, separator, then a quoted value or ``bare_value`` (groups 1-4 quoted, 5 bare)."""
+    return key + _SECRET_SEPARATOR + r"\s*+(?:" + _SECRET_QUOTED_VALUE + r"|(" + bare_value + r"))"
+
+
+_SECRET_KV = re.compile(_secret_kv(_BARE_VALUE_CHAR + r"++"))
+
+# A bare value has no end marker, so it also takes a secret key written right after it
+# without a space ("password=<A>.token: ", "API_KEY=<A>)token=", "pass=<A>|token=").
+# The value of that key, after its quote or space, was then left in the text (FU-009).
+# _SECRET_KV_NEXT_KEY is the same key=value rule, except that its bare value stops
+# before a following secret key: a key that starts at a key boundary and holds a secret
+# keyword (_SECRET_KEY, the key rule above), then the separator (_SECRET_SEPARATOR).
+# It may stop at the value start: in "password=<A>.token: ..." the key "<A>.token" is
+# one token from the value start on, so the next match takes it and masks the value
+# after "token:". It runs as the SECRET_KV detector's ``extra`` pattern: its findings are
+# added to those of _SECRET_KV and the spans are merged (Sanitizer, FU-006), so the whole
+# bare value that _SECRET_KV finds stays masked, key-like parts included
+# ("token=a.secret=b", "secret=AbC+dEpwd9=="). The stop adds the next value and never
+# masks less in that pass (ambiguous -> mask more, DEC-021). Later passes see different
+# text, so values found only through a marker read as a key are not guaranteed
+# (DEC-031). Stopping _SECRET_KV itself would leave such parts, or the first value,
+# outside the marker. The separator after the stop key keeps the next value whole when
+# that value holds a keyword itself ("password=<A>.token: <B>.token"). The stop is tried
+# only at a key boundary and the key is possessive, so each key run is scanned a
+# constant number of times (linear). A marker label ("[MASKED:SECRET_KV] :x") is not a
+# key for this pattern: it is our own text, not the next key, and reading it inside a
+# bare value only made the one-pass output re-scan reject answers whose values were all
+# masked. Only the marker shape counts as a label ("[MASKED:" + A-Z and "_" + "]"), so
+# "[MASKED:" written before a key ("<A>[MASKED:token: ...") does not skip the stop.
+_NEXT_SECRET_KEY = r"(?!(?<=\[MASKED:)[A-Z_]++\])" + _SECRET_KEY
+_SECRET_KV_NEXT_KEY = re.compile(
+    _secret_kv(
+        r"(?:(?!" + _NEXT_SECRET_KEY + _SECRET_SEPARATOR + r")" + _BARE_VALUE_CHAR + r")*+",
+        key=_NEXT_SECRET_KEY,
+    )
 )
 
 
@@ -337,7 +398,7 @@ BUILTIN_DETECTORS: tuple[Detector, ...] = (
     Detector(DetectorKind.WINDOWS_USER_PATH, _WINDOWS_USER_PATH, group=1),
     Detector(DetectorKind.RRN, _RRN),
     Detector(DetectorKind.PHONE, _PHONE),
-    Detector(DetectorKind.SECRET_KV, _SECRET_KV, group=(1, 2, 3, 4, 5)),
+    Detector(DetectorKind.SECRET_KV, _SECRET_KV, group=(1, 2, 3, 4, 5), extra=_SECRET_KV_NEXT_KEY),
 )
 
 
