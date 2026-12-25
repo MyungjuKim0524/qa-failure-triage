@@ -651,6 +651,37 @@ def test_quoted_next_value_holding_a_pair_is_not_stored_from_the_output():
     assert validation.mask_counts == {"SECRET_KV": 4}
 
 
+_FU10_GH = "ghp_" + "SYNTHfu10out" * 3
+_FU10_PAT = "github_pat_" + "SYNTHfu10outPAT" * 4
+_FU10_JWT = "eyJ" + "SYNTHfu10outH." + "SYNTHfu10outB." + "SYNTHfu10outS"
+_FU10_SK = "sk-" + "SYNTHfu10outSK" * 2
+TOKEN_BOUNDARY_TEXTS = {
+    "dash": (f"x-{_FU10_GH}", "x-[MASKED:GITHUB_TOKEN]", "GITHUB_TOKEN"),
+    "option-dash": (f"run -{_FU10_GH} 재실행", "run -[MASKED:GITHUB_TOKEN] 재실행", "GITHUB_TOKEN"),
+    "underscore": (f"x_{_FU10_GH}", "x_[MASKED:GITHUB_TOKEN]", "GITHUB_TOKEN"),
+    "double-dash-pat": (f"--{_FU10_PAT}", "--[MASKED:GITHUB_TOKEN]", "GITHUB_TOKEN"),
+    "equals-dash-pat": (f"ARGS=-{_FU10_PAT}", "ARGS=-[MASKED:GITHUB_TOKEN]", "GITHUB_TOKEN"),
+    "jwt-dash": (f"cookie x-{_FU10_JWT}", "cookie x-[MASKED:JWT]", "JWT"),
+    "jwt-underscore": (f"id_{_FU10_JWT}", "id_[MASKED:JWT]", "JWT"),
+    "api-dash": (f"llm x-{_FU10_SK}", "llm x-[MASKED:API_TOKEN]", "API_TOKEN"),
+    "api-underscore": (f"cfg_{_FU10_SK}", "cfg_[MASKED:API_TOKEN]", "API_TOKEN"),
+}
+
+
+@pytest.mark.parametrize("label", sorted(TOKEN_BOUNDARY_TEXTS))
+def test_token_after_a_dash_or_underscore_is_not_stored_from_the_output(label):
+    """FU-010 (BL-011): the one-pass re-scan masks a token right after '-' or '_', so the
+    token is not stored and the answer is not rejected."""
+    text, expected, kind = TOKEN_BOUNDARY_TEXTS[label]
+    validation = run(base01(hypothesis=f"근거 {text} 참조(E1)", next_check=f"{text} 확인"))
+    assert validation.outcome is AnalysisOutcome.ACCEPTED
+    for value in output_strings(validation):
+        for t in (_FU10_GH, _FU10_PAT, _FU10_JWT, _FU10_SK):
+            assert t not in value and t[4:20] not in value
+    assert validation.output.next_check == f"{expected} 확인"
+    assert validation.mask_counts == {kind: 2}
+
+
 def test_marker_label_inside_a_bare_value_is_no_next_key():
     """FU-009: the stop before a following key does not read a marker label as that key.
     After one pass "password=[MASKED:SECRET_KV] :c$\\Users\\[MASKED:...]" holds no
@@ -680,6 +711,30 @@ def test_marker_label_read_as_a_key_rejects_the_answer():
     label "SECRET_KV" read as a key before " :: x"), the answer is rejected and retried,
     not masked again (the input Sanitizer repeats passes instead)."""
     text = "-/c/Users/fixture-sw03 token=SYNTHswallow0003 :: x"
+    validation = run(base01(next_check=f"{text} 확인"))
+    assert validation.outcome is AnalysisOutcome.PROVIDER_INVALID
+    assert validation.reason == OUTPUT_PII_RESIDUAL
+    assert validation.output is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"run -{_FU10_GH}: /c/Users/fixture-lc1/a.py",
+        f"x_{_FU10_GH}=C:\\Users\\fixture-lc2",
+        f"llm x-{_FU10_SK} = value-lc3",
+        # The marker also starts a Git Bash user path that a digit blocked before
+        # ("...5/c/Users/<name>"; DEC-031 4: a marker makes text detectable).
+        f"run -{_FU10_GH}5/c/Users/fixture-lc4/a.py",
+    ],
+    ids=["github-colon", "github-equals", "api-spaced-equals", "github-then-user-path"],
+)
+def test_token_after_a_dash_before_a_separator_rejects_the_answer(text):
+    """FU-010 (Main decision, fail closed): the token is now found, and its label
+    ("GITHUB_TOKEN", "API_TOKEN") before ':' or '=' is read as a SECRET_KV key by the
+    one-pass re-scan (the DEC-031 label chain, as for a token after a space), or the
+    marker starts a user path. The answer is rejected and retried instead of being stored
+    with the token, as before FU-010."""
     validation = run(base01(next_check=f"{text} 확인"))
     assert validation.outcome is AnalysisOutcome.PROVIDER_INVALID
     assert validation.reason == OUTPUT_PII_RESIDUAL

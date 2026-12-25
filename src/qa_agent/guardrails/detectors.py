@@ -87,11 +87,12 @@ class Detector:
     # Sensitive group; with alternatives, the first group that took part in the match.
     group: int | tuple[int, ...] = 0
     accept: Callable[[re.Match[str]], bool] | None = None
-    # A second pattern of the same rule, with the same groups (FU-009). Only its findings
-    # that no finding of ``pattern`` contains are added, so within one pass it never
-    # masks less (later passes see different text, so this is not kept across passes).
-    # A finding that contains findings of ``pattern`` is kept with them: one marker after
-    # merging, but two residual findings.
+    # A second pattern of the same rule, with the same groups (SECRET_KV FU-009, JWT
+    # FU-010). Only its findings that no finding of ``pattern`` contains are added, so
+    # within one pass it never masks less (later passes see different text, so this is
+    # not kept across passes). A finding that contains or only overlaps findings of
+    # ``pattern`` is kept with them: one marker after merging, but as many residual
+    # findings as overlap (two or more).
     extra: re.Pattern[str] | None = None
 
     def _span(self, m: re.Match[str]) -> tuple[int, int]:
@@ -131,14 +132,44 @@ class Detector:
 _NOT_ALNUM = r"(?<![A-Za-z0-9])"
 _NOT_TOKEN_CHAR = r"(?<![A-Za-z0-9_-])"
 
-_JWT = re.compile(_NOT_TOKEN_CHAR + r"eyJ[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]*")
+# Token start (FU-010, BL-011): a token prefix ("eyJ", "ghp_", "github_pat_", "sk-",
+# "AKIA", ...) starts a token unless an ASCII letter or digit is right before it. '-' and
+# '_' do not block it: "x-ghp_...", "run -ghp_...", "x_ghp_..." and "id_eyJ..." are
+# tokens in practice (options, joined names, diff lines). The earlier start boundary
+# blocked every token character (_NOT_TOKEN_CHAR), so those tokens were sent as they
+# are (ambiguous -> mask more, DEC-021). A letter or digit right before the prefix still
+# blocks it ("xghp_...", "9eyJ..."): the prefix is then part of a word or encoded string.
+# Each detector keeps its body; what the new start needs per detector is noted below.
+_TOKEN_START = _NOT_ALNUM
 
+# A JWT body holds '.', which ends a token run, so a start that the old boundary did not
+# allow can take text from a later match it allowed ("x-eyJa1.eyJb2.eyJc3.d4": a start
+# at the first "eyJ" ends before "d4", which the match at "eyJb2" masked). So _JWT keeps
+# the old boundary and _JWT_AFTER_DASH is its extra pattern (Detector.extra): within one
+# pass every old finding stays and the new start only adds. The first segment holds '-'
+# and '_' and needs a '.' after it, so a start at every "-eyJ" of a token run would rescan
+# the run to its end (quadratic on "-eyJ" * n). The extra pattern starts only at a token
+# run start and skips atomically to the run's first "eyJ" that no letter or digit
+# precedes. A later "eyJ" in that run is never needed: its first segment ends at the
+# same '.' and is shorter, so it matches only when the first one does, inside that
+# match. Each run is scanned a constant number of times (linear).
+_JWT_BODY = r"(eyJ[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]*)"
+_JWT = re.compile(_NOT_TOKEN_CHAR + _JWT_BODY)
+_JWT_AFTER_DASH = re.compile(
+    _NOT_TOKEN_CHAR + r"(?>[A-Za-z0-9_-]*?" + _TOKEN_START + r"(?=eyJ))" + _JWT_BODY
+)
+
+# The GitHub and API token bodies hold only token characters ([A-Za-z0-9_-]), so a
+# match never runs over a position that the old boundary allowed (such a position
+# follows a character that is no token character); the old matches are all found and the
+# new start only adds. A start either fails within the body's minimum length or
+# matches to the end of its body run, which the scan then skips (linear).
 _GITHUB_TOKEN = re.compile(
-    _NOT_TOKEN_CHAR + r"(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})"
+    _TOKEN_START + r"(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})"
 )
 
 _API_TOKEN = re.compile(
-    _NOT_TOKEN_CHAR
+    _TOKEN_START
     + r"(?:sk-[A-Za-z0-9_-]{20,}"  # OpenAI / Anthropic style
     + r"|(?:AKIA|ASIA)[0-9A-Z]{16}"  # AWS access key id
     + r"|AIza[0-9A-Za-z_-]{35}"  # Google API key
@@ -388,7 +419,7 @@ def secret_env_detector(values: Iterable[str]) -> Detector | None:
 # long: exact secrets first, then specific token formats, then structural patterns,
 # and the generic key=value rule last.
 BUILTIN_DETECTORS: tuple[Detector, ...] = (
-    Detector(DetectorKind.JWT, _JWT),
+    Detector(DetectorKind.JWT, _JWT, group=1, extra=_JWT_AFTER_DASH),
     Detector(DetectorKind.GITHUB_TOKEN, _GITHUB_TOKEN),
     Detector(DetectorKind.API_TOKEN, _API_TOKEN),
     Detector(DetectorKind.AUTH_HEADER, _AUTH_HEADER, group=1),

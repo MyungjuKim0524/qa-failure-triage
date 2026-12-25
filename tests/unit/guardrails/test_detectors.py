@@ -188,6 +188,15 @@ FU009_MORE_FORMS = {
     # [R05] the stop separator allows "]" after the key.
     "next-key-closing-bracket": ('password={A}.token]: "{B}"', 'password={K} "{K}"'),
     "next-key-in-brackets": ("password={A}|headers[token]: {B}", "password={K} {K}"),
+    # [N1f, REV-018 N-1] an upper-case key in brackets is a key: only "[MASKED:" right
+    # before the run makes it a marker label.
+    "next-key-upper-case-in-brackets": ("password={A}|headers[TOKEN]: {B}", "password={K} {K}"),
+    "next-key-upper-case-in-brackets-quoted": (
+        'password={A}.env[API_KEY]: "{B}"',
+        'password={K} "{K}"',
+    ),
+    # [R12, REV-018 N-5] "pass" is a stop keyword only as a whole word part.
+    "next-value-ends-with-a-pass-word": ("password={A}|token: {B}bypass: x", "password={K} {K} x"),
     # [R01] an extra finding that contains a finding of the main pattern (a pair inside
     # the quoted next value) is kept, not dropped for overlapping it.
     "next-value-holds-a-pair-quoted": (
@@ -220,17 +229,40 @@ def test_bare_value_does_not_hide_the_value_of_a_following_secret_key(text, expe
     assert report.mask_counts == {"SECRET_KV": 2}
 
 
-@pytest.mark.parametrize("key", ["token", "TOKEN"])
+@pytest.mark.parametrize(
+    "key",
+    [
+        "[MASKED:token",
+        "[MASKED:TOKEN",
+        # REV-018 N-1: what is almost the marker shape is no label either (mutations
+        # N1c case-insensitive run, N1d digits in the run, N1e no "[" before "MASKED:").
+        "[MASKED:Token]",
+        "[MASKED:TOKEN1]",
+        "MASKED:TOKEN]",
+    ],
+)
 @pytest.mark.parametrize("passes", [MAX_PASSES, 1], ids=["input", "one-pass"])
 def test_marker_prefix_that_is_no_marker_does_not_skip_the_stop(passes, key):
     """FU-009 REVISE (REV-017 N-1): only the marker shape is not a key. "[MASKED:" written
     before the next key ("<A>[MASKED:token: ...") is text, so that key's value is masked.
-    An upper-case key there is no marker either: no "]" closes it."""
-    text = _fu009("password={A}[MASKED:" + key + ': "{B}"')
+    An upper-case key there is no marker either: no "]" closes it. Nor is a run that is
+    not only A-Z and "_", or one without the "[" of a marker."""
+    text = _fu009("password={A}" + key + ': "{B}"')
     masked, report = Sanitizer(BUILTIN_DETECTORS, max_passes=passes).sanitize_text(text)
     assert masked == _fu009('password={K} "{K}"')
     assert _FU9_A not in masked and _FU9_B not in masked
     assert report.mask_counts == {"SECRET_KV": 2}
+
+
+@pytest.mark.parametrize("passes", [MAX_PASSES, 1], ids=["input", "one-pass"])
+def test_whole_marker_and_separator_before_a_quoted_pair_is_no_first_key(passes):
+    """REV-018 N-5 (mutation R03): a marker written in the text before '=' is not the
+    first key of the stop pattern either, so the pair inside the quoted value is found."""
+    text = _fu009('x [MASKED:SECRET_KV]="a token: "{B}" pwd: "{C}"')
+    masked, report = Sanitizer(BUILTIN_DETECTORS, max_passes=passes).sanitize_text(text)
+    assert masked == _fu009('x {K}="{K}"{K}" pwd: "{K}"')
+    assert _FU9_B not in masked and _FU9_C not in masked
+    assert report.mask_counts == {"SECRET_KV": 3}
 
 
 def test_bare_values_followed_by_keys_are_masked_along_a_whole_line(sanitizer):
@@ -676,6 +708,169 @@ def test_quoted_secret_value_around_a_token_takes_the_secret_kv_kind(sanitizer):
     assert report.mask_counts == {"SECRET_KV": 1}
 
 
+# ---------------------------------------------------------------- FU-010 (BL-011)
+# A token right after '-' or '_' ("x-ghp_...", "run -ghp_...", "x_ghp_...") was not found:
+# the start boundary blocked every token character, so the token was sent as it is.
+# Before a token prefix only an ASCII letter or digit now blocks the start. Synthetic
+# values only (FAKE filler, SYNTH JWT segments).
+_FU10_JWT = "eyJ" + "SYNTHfu10hdr." + "SYNTHfu10body." + "SYNTHfu10sig"  # JWT-shaped
+FU010_TOKENS = {
+    "ghp": (DetectorKind.GITHUB_TOKEN, expand("{{FAKE:ghp_:36}}")),
+    "gho": (DetectorKind.GITHUB_TOKEN, expand("{{FAKE:gho_:36}}")),
+    "ghu": (DetectorKind.GITHUB_TOKEN, expand("{{FAKE:ghu_:36}}")),
+    "ghs": (DetectorKind.GITHUB_TOKEN, expand("{{FAKE:ghs_:36}}")),
+    "ghr": (DetectorKind.GITHUB_TOKEN, expand("{{FAKE:ghr_:36}}")),
+    "github-pat": (DetectorKind.GITHUB_TOKEN, expand("{{FAKE:github_pat_:82}}")),
+    "jwt": (DetectorKind.JWT, _FU10_JWT),
+    "sk": (DetectorKind.API_TOKEN, expand("{{FAKE:sk-ant-:40}}")),
+    "akia": (DetectorKind.API_TOKEN, expand("{{FAKE:AKIA:16}}")),
+    "asia": (DetectorKind.API_TOKEN, expand("{{FAKE:ASIA:16}}")),
+    "aiza": (DetectorKind.API_TOKEN, expand("{{FAKE:AIza:35}}")),
+    "xoxb": (DetectorKind.API_TOKEN, expand("{{FAKE:xoxb-:24}}")),
+    "glpat": (DetectorKind.API_TOKEN, expand("{{FAKE:glpat-:20}}")),
+}
+FU010_PREFIXES = ["-", "_", "--", "__", "=-", "x-", "x_", "run -", "-_", "_-", "a.b-", "키_"]
+
+
+@pytest.mark.parametrize("prefix", FU010_PREFIXES)
+@pytest.mark.parametrize("name", sorted(FU010_TOKENS))
+@pytest.mark.parametrize("passes", [MAX_PASSES, 1], ids=["input", "one-pass"])
+def test_token_right_after_a_dash_or_underscore_is_masked(passes, name, prefix):
+    """FU-010: input (3 passes) and the output re-scan setting (1 pass)."""
+    kind, token = FU010_TOKENS[name]
+    text = f"{prefix}{token} end"
+    masked, report = Sanitizer(BUILTIN_DETECTORS, max_passes=passes).sanitize_text(text)
+    assert masked == f"{prefix}{marker(kind)} end"
+    assert token not in masked
+    assert report.mask_counts == {kind.value: 1}
+
+
+@pytest.mark.parametrize("name", sorted(FU010_TOKENS))
+def test_tokens_after_dashes_and_underscores_along_a_line_are_each_masked(sanitizer, name):
+    kind, token = FU010_TOKENS[name]
+    text = f"git x-{token} | run -{token} --{token}; cfg_{token}, -{token}."
+    masked, report = sanitizer.sanitize_text(text)
+    k = marker(kind)
+    assert masked == f"git x-{k} | run -{k} --{k}; cfg_{k}, -{k}."
+    assert report.mask_counts == {kind.value: 5}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # FU-010 ④: a token prefix inside an identifier, or too short for the token
+        # format, is no token (no change in false positives for these shapes).
+        "test_ghp_case passed; run-ghp_fix and my_github_pat_v2",
+        "x-eyJab y_eyJabc.d -eyJab.cd z_eyJa.b.c",
+        "run-sk-short --sk-flag task-sk-x1 disk-usage risk-sk-9",
+        "Accept-Language: en-US,sk-SK;q=0.9",
+        "flask-sqlalchemy pre-commit-hooks x_AKIA_y -ASIA1 my-AIza-key -xoxb- -glpat-x",
+        # A letter or digit right before the prefix still blocks the start, as before.
+        "xghp_short 9eyJab.cd.ef",
+    ],
+)
+def test_token_prefixes_inside_identifiers_or_too_short_are_not_masked(sanitizer, text):
+    assert sanitizer.detect(text) == []
+
+
+@pytest.mark.parametrize(
+    "text, expected, counts",
+    [
+        # FU-010 ④: a token after '-'/'_' that another detector already masked keeps
+        # the same marker (the longer span names it, DEC-031).
+        ("token=x-{T}", "token={K}", {"SECRET_KV": 1}),
+        ('token="x-{T} more"', 'token="{K}"', {"SECRET_KV": 1}),
+        ("password: run_{T}", "password: {K}", {"SECRET_KV": 1}),
+        (
+            "https://u1:x-{T}@git.internal.example/r",
+            "https://{U}@git.internal.example/r",
+            {"URL_CREDENTIALS": 1},
+        ),
+        ("Authorization: token -{T}", "Authorization: {A}", {"AUTH_HEADER": 1}),
+        ("C:\\Users\\x_{T}\\a.py", "C:\\Users\\{W}\\a.py", {"WINDOWS_USER_PATH": 1}),
+    ],
+)
+def test_token_after_a_dash_inside_another_finding_keeps_that_marker(
+    sanitizer, text, expected, counts
+):
+    token = expand("{{FAKE:ghp_:36}}")
+    masked, report = sanitizer.sanitize_text(text.format(T=token))
+    assert masked == expected.format(
+        K=marker("SECRET_KV"),
+        U=marker("URL_CREDENTIALS"),
+        A=marker("AUTH_HEADER"),
+        W=marker("WINDOWS_USER_PATH"),
+    )
+    assert token not in masked
+    assert report.mask_counts == counts
+
+
+@pytest.mark.parametrize(
+    "text, expected, counts",
+    [
+        (
+            "run -{G}: /c/Users/fixture-lc1/a.py",
+            "run -{T}: {K}",
+            {"GITHUB_TOKEN": 1, "SECRET_KV": 1},
+        ),
+        ("x_{G}=C:\\Users\\fixture-lc2", "x_{T}={K}", {"GITHUB_TOKEN": 1, "SECRET_KV": 1}),
+        (
+            "run -{G}5/c/Users/fixture-lc4/a.py",
+            "run -{T}/c/Users/{W}/a.py",
+            {"GITHUB_TOKEN": 1, "WINDOWS_USER_PATH": 1},
+        ),
+    ],
+)
+def test_token_label_before_a_separator_is_masked_on_input(sanitizer, text, expected, counts):
+    """FU-010: the label chain (and the user path a marker starts) that rejects such an
+    answer on output (one pass) is masked by the input passes; nothing is left for the
+    residual check."""
+    token = expand("{{FAKE:ghp_:36}}")
+    masked, report = sanitizer.sanitize_text(text.format(G=token))
+    assert masked == expected.format(
+        T=marker("GITHUB_TOKEN"), K=marker("SECRET_KV"), W=marker("WINDOWS_USER_PATH")
+    )
+    assert token not in masked and "fixture-lc" not in masked
+    assert sanitizer.detect(masked) == []
+    assert report.mask_counts == counts
+
+
+@pytest.mark.parametrize("passes", [MAX_PASSES, 1], ids=["input", "one-pass"])
+def test_jwt_start_after_a_dash_does_not_drop_a_later_jwt_match(passes):
+    """FU-010: a start at the first "eyJ" would end before "SYNTHd4", which the match
+    at "eyJSb2" (after '.') masks; the old pattern stays and the new start only adds."""
+    text = "x-eyJSa1.eyJSb2.eyJSc3.SYNTHd4 end"
+    masked, report = Sanitizer(BUILTIN_DETECTORS, max_passes=passes).sanitize_text(text)
+    assert masked == f"x-{marker('JWT')} end"
+    assert report.mask_counts == {"JWT": 1}
+
+
+@pytest.mark.parametrize("unit", ["-eyJ", "_eyJ", "-eyJa"])
+def test_jwt_detector_scans_a_token_run_once(unit):
+    """FU-010: linear, not only under the 2.0 s pack limit. Measured at 12,000 chars:
+    about 0.3 ms; a start at every "-eyJ", or a seek that backtracks to the next "eyJ",
+    rescans the run (quadratic, about 37 ms), which the pack limit does not catch."""
+    import time
+
+    jwt = next(d for d in BUILTIN_DETECTORS if d.kind is DetectorKind.JWT)
+    text = unit * (12000 // len(unit))
+    best = float("inf")
+    for _ in range(3):
+        start = time.perf_counter()
+        assert jwt.find(text) == []
+        best = min(best, time.perf_counter() - start)
+    assert best < 0.01
+
+
+def test_jwt_after_a_dash_inside_a_longer_token_run_is_found_once(sanitizer):
+    """FU-010: the JWT start skips to the first "eyJ" of a token run that no letter or
+    digit precedes; a later "eyJ" in the same run is never a new start (linear time)."""
+    text = f"id-x-{_FU10_JWT}-eyJtail other_eyJ{_FU10_JWT[3:]}"
+    masked, report = sanitizer.sanitize_text(text)
+    assert masked == f"id-x-{marker('JWT')} other_{marker('JWT')}"
+    assert report.mask_counts == {"JWT": 2}
+
+
 ADVERSARIAL = {
     "repeated-keyword-token": "x_token_" * 1500,
     "underscore-run": "a_" * 6000,
@@ -728,6 +923,20 @@ ADVERSARIAL = {
     # (or after every '_'), these took 15 s and 7 s.
     "secret-kv-bare-long-key-char-run": "password=" + "a" * 11990,
     "secret-kv-bare-underscore-run": "password=" + "a_" * 5995,
+    # FU-009 REVISE (REV-018 N-2): the marker-shape check reads one upper-case run after
+    # "[MASKED:"; a nested quantifier there was exponential on an unclosed run.
+    "secret-kv-masked-prefix-upper-run": "password=x[MASKED:" + "A" * 11982,
+    # FU-010: token starts after '-' and '_'. A JWT start inside a token run that rescans
+    # the run to its end was quadratic.
+    "token-prefix-dash-jwt-run": "-eyJ" * 3000,
+    "token-prefix-underscore-jwt-run": "_eyJ" * 3000,
+    "token-prefix-jwt-run-then-dot": "x" + "-eyJa" * 2399 + ".",
+    "token-prefix-jwt-dotted-segments": "-eyJab." * 1714,
+    "token-prefix-dash-github-run": "-ghp_" * 2400,
+    "token-prefix-underscore-github-pat-run": "_github_pat_" * 1000,
+    "token-prefix-dash-sk-run": "-sk-" * 3000,
+    "token-prefix-dash-underscore-run": "-_" * 6000,
+    "token-prefix-short-tokens-run": "-ghp_" + "A" * 29 + "-sk-" + "a" * 19 + "_eyJa." * 1990,
 }
 
 
