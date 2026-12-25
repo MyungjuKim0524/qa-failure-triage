@@ -25,6 +25,7 @@
 | REV-016 | FU-006 REVISE 1회차 재검수 | B | L3 | PASS(nit 4) | PR #47, `83fd320` |
 | REV-017 | FU-009 SECRET_KV bare 값 삼킴 수정 | B | L3 | REVISE(블로커 0) → 수정 | PR #51, `94dd1a5` |
 | REV-018 | FU-009 REVISE 1회차 재검수 | B | L3 | PASS(nit 5) | PR #51, `94dd1a5` |
+| REV-019 | T-111 Markdown 리포트 | A | L1 + 비신뢰 문자열 표시 | REVISE(블로커 0) → 수정 | (병합 전) |
 | MEAS-001 | T-108 스파이크 측정(v0.2) | U + 분석 세션 | L2 | 측정 완료, 미측정 항목 있음 | N/A(문서 기록) |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
 
@@ -879,6 +880,59 @@
   - 1차 검수 적대 문법 16만 건 재실행(BASE 대비 수치는 REV-017 인용)
   - 후속 테스트 초안의 저장소 검증
 - **병합(Main, 2026-12-26)**: PR #51 CI run `51816347527` success, 추가 301줄 비밀·금지 문구 스캔 0건. 병합 `94dd1a5`. `main`에서 ruff 통과, pytest **2003 passed**, push CI `51816496288` success. nit N-1·N-2(정규식 변이 테스트, 성능 입력)와 N-4 주석은 BL-011 착수 때 넣는다(REV-016 N-2와 같은 처리).
+
+## REV-019 T-111 Markdown 리포트 독립 검수: 이스케이프·링크·판정 불변 통과, 정적 import 검사 보강 필요 (AC-026, DEC-001·DEC-026·DEC-029, AC-024, L1 + 비신뢰 문자열 표시)
+> 전체 근거는 저장소 밖 검수 보고 `D:\dev-tmp\review-a-111\REVIEW-report.md`에 있다. 아래는 그 요약이다.
+
+- **대상**: 브랜치 `s-a/t-111-report`, `f40a100`(1커밋, 13파일 +1920), 기준 `fad7a67`
+  - 브랜치 CI run `51820549343` success(Main 확인)
+  - 검수 worktree `review-a-111`(detached), 전용 venv의 `qa_agent.__file__`가 worktree `src`인 것을 확인했다
+- **diff**
+  - `src/qa_agent/report/{markdown,text,__init__}.py`와 `tests/unit/report/**`(골든 3종, 자체 오라클 `md_oracle.py`, builder, 테스트 5개)
+  - 허용 경로 밖 변경, pyproject·config·docs 변경, 새 의존성은 없다. src는 표준 라이브러리와 `domain`·`rules`·`report`만 import한다
+- **실행 결과**
+  - ruff 통과, `ruff format --check`(report) 13 files
+  - pytest **2168 passed**(기준 2003 + 165)
+  - 추가 줄 비밀·개인정보 스캔 실제 값 0건(합성 `evil.example`만)
+- **탐침**(저장소 밖, 합성 값)
+  - 오라클: 검수자가 따로 만든 CommonMark 인라인 오라클(백슬래시 이스케이프, 코드 스팬·자동링크·raw HTML의 동등 우선순위)
+    - `code()`: 고정 적대값 60종 + 위험 문자 무작위 60,000건. 모두 스팬 1개, 해독 내용 = `visible(value)`, 숨은 문자·여러 줄 0
+    - 리포트 전 슬롯(BLOCKED·N/A reason, 플레이키 check_id, 보류 클러스터 pack 이름 포함): 적대값 75종 × 골격이 무해 쌍둥이와 같음. 스팬 밖 HTML은 리포트 앵커뿐이고 GFM 자동링크는 0
+  - 링크 16종: 없는 ref, 대소문자, 전각, 아랍 숫자, `E1)`, 공백, `E01`, 줄바꿈, 링크 문법 주입, 클러스터 간 섞기 모두 링크 0. 앵커 `c1-e4`/`c11-e1` 충돌 없음
+  - pack이 있으면 원래 `cluster.test_key`는 나오지 않는다
+  - 결정성: 매핑 순서를 뒤집어도, `PYTHONHASHSEED` 3종에서도 byte 동일
+- **변이** 13종 중 9 검출
+  - 살아남은 2종은 실제 빈틈이다(상대 import, `from qa_agent import llm` → SF-1)
+  - 다른 2종은 결과가 같은 변이다(pack ref `match`는 pydantic 패턴이 먼저 막음, 값이 같은 첨자 쓰기)
+- **판정 REVISE**(블로커 0, should-fix 1, nit 8)
+  - **SF-1** `test_report_readonly.py` `_imported`가 `ImportFrom`의 `module`만 본다. 상대 import와 `from qa_agent import <adapter>`가 검사를 지나간다. 지금 코드에는 이런 import가 없다. 판정 불변의 정적 근거를 보강하는 테스트 수정이다
+  - nit
+    - N-1 깨진 `CheckResult.status`·`RunVerdict.reasons`에서 예외
+    - N-2 숫자 슬롯이 f-string에 그대로 들어감(값은 결정적 코드에서 옴)
+    - N-3 근거 50개 초과 시 대상 없는 링크
+    - N-4 600자 컷은 `{U+XXXX}` 확장 전 기준
+    - N-5 적대 `build()`의 빠진 슬롯
+    - N-6 `_RANGE_END`의 `$`
+    - N-7 미실행 검사 목록 상한 없음
+    - N-8 골든 C3 가설 복사
+- **이탈 판정**
+  - (a) `ClusterAnalysisLike` Protocol: 수용. `ClusterAnalysis`는 어댑터 `llm`에 있어 import하면 의존 방향을 어긴다. 테스트는 실제 `ClusterAnalysis`를 쓴다
+  - (b) 문서 안 앵커 링크: T-111 범위에서는 수용(AC-026, TASKS ④ 충족). AC-027("원본 위치로 이동")과는 맞지 않으므로 T-112 시작 전에 오너가 정한다. 안은 신뢰된 run 메타데이터로 URL 생성, 또는 AC-027 재해석이다
+  - (c) templates 미사용: 수용. ARCHITECTURE 소스 구조를 갱신한다
+- **인계**
+  - T-112
+    - AC-027 링크 대상 결정
+    - PackBuilder `notes`·`changed_files_count` 0 표시
+    - 역방향 import 검사를 SF-1 형태까지 넓힘
+  - T-405: pack이 없는 클러스터·플레이키 `test_key`·`verdict.reasons`는 마스킹되지 않은 Judge 값이다. 공개 job summary 전에 표시 마스킹 여부를 정한다
+  - T-30x: HTML 화면은 같은 숨은 문자 규칙과 HTML 이스케이프를 쓴다. `<a id>` 앵커는 HTML을 허용하는 렌더러가 필요하다
+- **미실시**
+  - GitHub 실물 렌더링(외부 전송·패키지 설치 금지)
+  - 실제 `classify()`·실제 pack·실제 5건(T-112)
+  - unicodedata 버전 차이
+- **검수자**: 구현 세션과 분리된 Orca 워커(Claude Opus 5.5, high), 읽기 전용, detached worktree `D:\QA_agent_wt\review-a-111`(`f40a100`)의 별도 venv. 변이는 한 번에 하나씩 적용하고 되돌렸으며 끝난 뒤 worktree `git status`는 깨끗하다.
+- **Main 판정(2026-12-26)**: REVISE를 같은 브랜치에서 고친다(국소 수정). SF-1은 필수, nit N-1~N-8도 허용 경로 안의 작은 수정이라 같은 회차에 넣는다. 범위의 원본은 TASKS T-111 행 "REVISE 1회차 범위"다. 이탈 (a)·(c)는 수용한다. (b)는 T-111 범위에서 수용하고, AC-027 링크 대상은 T-112 시작 전에 오너가 정한다(TASKS T-112 행 인계). 커밋 `f40a100`의 끝줄 모델 표기(Opus)는 지시 문구를 따른 것이고 실제 구현 세션은 Sonnet 5.5다. 이 기록을 정정 근거로 둔다.
+
 
 ## 병렬 실행 지표 (DEC-014, 줄기 A·B·C 첫 Task)
 시각은 2026-12-21 KST이고 GitHub PR 기록 기준이다. 줄기 세션의 시작 시각은 기록하지 않아 구현 소요 시간은 미정이다.
