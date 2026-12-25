@@ -28,6 +28,7 @@
 | REV-019 | T-111 Markdown 리포트 | A | L1 + 비신뢰 문자열 표시 | REVISE(블로커 0) → 수정 | PR #56, `fa4f98e` |
 | REV-020 | T-111 Markdown 리포트 REVISE 1회차 재검수 | A | L1 + 비신뢰 문자열 표시 | PASS(블로커 0, should-fix 0, nit 3) | PR #56, `fa4f98e` |
 | REV-021 | FU-010 토큰 앞 경계 `-`·`_` | B | L3 | PASS(nit 5), Main 판정 A 확인 | PR #59, `9d48913` |
+| REV-022 | T-109b 녹화·재생, 실제 호출 CLI | B | L2 + 외부 전송 경로 | REVISE(블로커 0) → 수정 | (병합 전) |
 | MEAS-001 | T-108 스파이크 측정(v0.2) | U + 분석 세션 | L2 | 측정 완료, 미측정 항목 있음 | N/A(문서 기록) |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
 
@@ -1071,6 +1072,33 @@
   - 구현 보고의 kebab·snake 2만 건 FP 세트 재실행(검수 FP 세트로 대신함)
   - 후속 테스트의 저장소 반영
 - **병합(Main, 2026-12-26)**: PR #59 병합 `9d48913`(PR CI `51831530782` success). `main`에서 ruff 통과, pytest **2671 passed**, push CI `51831727724` success. DEC-036을 기록하고 DEC-031·DEC-032를 갱신했다. nit N-1·N-2 테스트(검수 보고 부록 A)는 BL-017, N-3 주석은 BL-017에 함께, N-4 CI 시간 한도는 BL-018로 넘긴다. 실제 데이터 pack 외부 전송 조건(DEC-033 2번)을 충족했고, DEC-033 갱신의 사전 승인에 따라 T-109b·T-112를 시작한다.
+
+## REV-022 T-109b 녹화·재생 Provider, 플랫폼 guardrail 처리, 실제 호출 CLI (AC-025·AC-048, L2 + 외부 전송 경로)
+
+> 전체 근거는 저장소 밖 검수 보고 `D:\dev-tmp\review-b-t109b\REVIEW-report.md`에 있다. 아래는 그 요약이다.
+
+- **대상**: `28951aa` → `2b90a0f`(22파일 +2,215/−17, 브랜치 `s-b/t-109b-replay`, 브랜치 CI `51834779716` success)
+- **검수**: 새 세션(Opus, REVIEW, 읽기 전용). worktree `review-b-fu006`(detached `2b90a0f`, 전용 venv에서 `qa_agent.__file__` 확인). 실제 be-myagent 호출은 없었다. 네트워크는 MockTransport와 소켓 차단만 썼고 값은 모두 합성이다.
+- **판정**: **REVISE**(blocker 0, should-fix 4, nit 8)
+- **확인한 것**
+  - 범위: 허용 경로 밖 변경 0. guardrails·pyproject·docs 변경 없음. 테스트 삭제 0. 공개 서명은 추가만 있다(T-112와 충돌 없음).
+  - INC-001: 본문은 3필드 순수 str이다(바이트 비교). 헤더는 허용 집합 안이다. str 하위 클래스·bytes·dict는 요청 0건이다.
+  - 단일 전송 경로: `qa-agent llm call` → TriageAnalyzer → guarded_send. `test_single_send_path`는 새 모듈을 포함해 유효하다.
+  - 플랫폼 guardrail: blocked → PROVIDER_INVALID이고 재시도 없음. 읽을 수 없으면 INVALID로 1회 재시도. **없으면 허용**은 ARCHITECTURE("플랫폼 검사는 이 프로젝트의 가드레일을 대체하지 않는다")와 맞다. 출력 가드레일이 항상 돌기 때문에 실패 닫힘은 필요 없다고 판단했다. blocked 답이 쓰이는 경로는 없다.
+  - 재생: 키 = 전송 payload SHA-256 = `input_hash`. 미등록은 명시적 오류. 녹화본은 엄격하게 검사한다. 소켓 차단이 실제로 동작한다.
+  - 녹화본 7개: `data/spike` 정본 텍스트와 바이트 동일, 시각 일치, 응답 전체·pack·id·checksum·경로 없음, c5 제외. probe는 인젝션 문구 2곳만 뺐다.
+  - `session_id` 미전송은 MEAS-001·ARCHITECTURE·DEPLOYMENT 10-1과 맞다.
+- **should-fix**
+  - SF-1 결과 파일 `attempts[].text`에 JSON 중복 키의 앞 값(출력 가드레일 미검사)이 남는다. 합성 메일·비밀값으로 재현했다(`cli.py:149-166`).
+  - SF-2 exit 3(누출 검사 실패)이어도 같은 값이 `logs/analysis.jsonl`에 이미 기록돼 있다. 드라이브 경로·PC 이름·host로 재현했다(`cli.py:243-289`).
+  - SF-3 키·URL·host 누출 검사와 마스킹된 답 원문 미보존을 잡는 테스트가 없다(변이 M5·M7·M14 생존).
+  - SF-4 오너용 PowerShell 블록: 3단계가 계정·PC 이름을 보지 않는다. 호출 1이 실패해도 2·3이 계속 나간다. 0단계를 다시 돌리면 exit 2가 난다. 판정 표 보완 5건(수정안 전문은 검수 보고 §4).
+- **nit**: host 대소문자·JSON 이스케이프 비교(N-1), `--out` 기준이 cwd라 하위 폴더에서 추적 경로에 기록 가능(N-2), LIVE의 `--sanitizer-config` 제한(N-3), `_KEY_OK.fullmatch`(N-4), observer 예외 전파(N-5), 예외 traceback 경로(N-6), 2xx 본문 상한 없이 읽기(N-7, 기존), 소켓 차단 범위(N-8, 조치 불필요)
+- **실행 결과**: ruff check 통과, format --check(llm) 26 files 통과, pytest 전체 **2782 passed**, `tests/unit/llm` 세션 전체 소켓 차단 **340 passed**(네트워크 시도 0), 추가 줄·녹화본 스캔은 합성 표본만 걸림(계정·PC 이름 0, `examples/replay` 0). 변이 **16/19 KILLED**(생존 M5·M7·M14, 모두 CLI 누출 검사). PowerShell 5.1 `Select-String -SimpleMatch -Quiet`: 없으면 False, 대소문자 무시, 빈 패턴·`$null`은 오류.
+- **범위 밖·백로그 제안**: 출력 가드레일이 JSON 중복 키를 받는다(마지막 값 사용, L3로 따로 결정). 2xx 본문 상한(기존). `blocked=false`·`action≠allow` 처리(측정 뒤).
+- **미검증**: 실제 호출(오너 실행 대기), 플랫폼 차단 응답 구조, PowerShell 블록 실행, 리포트 REPLAY 표시(AC-048, T-112·T-402)
+- **다음 행동**: 줄기 B가 REVISE 1회차(검수 보고 부록 A)를 처리한 뒤 재검수(새 세션)한다. Main은 DEPLOYMENT 10-2에 수정한 오너 블록을 반영한다.
+- **Main 판정(2026-12-26)**: REVISE를 같은 브랜치에서 고친다. 범위의 원본은 TASKS T-109b 행 "REVISE 1회차 범위"다. 출력 가드레일의 JSON 중복 키 수용은 BL-020(가드레일 L3), 2xx 본문 상한은 BL-021로 넘긴다. 오너용 PowerShell 블록은 검수 수정안을 바탕으로 병합 기록 때 DEPLOYMENT 10-2에 넣는다.
 
 ## 병렬 실행 지표 (DEC-014, 줄기 A·B·C 첫 Task)
 시각은 2026-12-21 KST이고 GitHub PR 기록 기준이다. 줄기 세션의 시작 시각은 기록하지 않아 구현 소요 시간은 미정이다.
