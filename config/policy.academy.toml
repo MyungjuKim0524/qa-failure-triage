@@ -16,11 +16,16 @@
 #   started"). Without `test_step` that rule is not applied to the check.
 # - `non_environment_steps`: parts of step names whose failure is a code or quality finding even
 #   though it comes before the tests (lint, generated-doc check). It is not environment.
+# PackBuilder setting (T-107; no effect on any status or verdict; the file changed, so the
+# version is academy-3):
+# - `source_root`: repository directory the tool runs in. JUnit class names are relative to it
+#   (pytest `tests.test_x`, Vitest `src/a/B.test.tsx`, Playwright `a.spec.ts`), so the PackBuilder
+#   joins it to get the repository path of the test file (`backend/tests/test_x.py`).
 # A step that is itself the test step of any check in the job is never read as environment by
 # position. Step names change between workflow versions, so the match is by substring.
 
 [policy]
-version = "academy-2"
+version = "academy-3"
 workflow = "CI"
 
 [[check]]
@@ -31,6 +36,7 @@ artifact = "junit-backend"
 file = "pytest-unit.xml"
 required = true
 test_step = "unit tests"
+source_root = "backend"
 non_environment_steps = ["lint", "Generated API and ERD docs"]
 
 [[check]]
@@ -45,6 +51,7 @@ required_modules = [
   "tests/test_postgres_integration.py",
 ]
 test_step = "integration tests"
+source_root = "backend"
 non_environment_steps = ["lint", "Generated API and ERD docs"]
 
 [[check]]
@@ -55,6 +62,7 @@ artifact = "junit-frontend"
 file = "vitest.xml"
 required = true
 test_step = "Vitest"
+source_root = "frontend"
 non_environment_steps = ["lint"]
 
 [[check]]
@@ -65,3 +73,4 @@ artifact = "junit-e2e"
 file = "playwright.xml"
 required = true
 test_step = "Playwright E2E"
+source_root = "frontend/e2e"

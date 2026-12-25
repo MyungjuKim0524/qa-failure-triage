@@ -26,7 +26,7 @@ required = true
 
 def test_shipped_policy_describes_the_four_required_checks() -> None:
     policy = load_policy(POLICY_FILE)
-    assert policy.version == "academy-2"
+    assert policy.version == "academy-3"
     assert [c.id for c in policy.checks] == [
         "pytest-unit",
         "pytest-postgres",
@@ -147,3 +147,28 @@ def test_module_matching(tool: Tool, key: str, module: str, expected: bool) -> N
     check = parse_policy(BASE).checks[0]
     check = type(check)(**{**check.__dict__, "tool": tool})
     assert check.module_matches(key, module) is expected
+
+
+def test_source_root_defaults_to_the_repository_root_and_parses() -> None:
+    assert parse_policy(BASE).checks[0].source_root == ""
+    text = BASE.replace("required = true", 'required = true\nsource_root = "frontend/e2e"')
+    assert parse_policy(text).checks[0].source_root == "frontend/e2e"
+
+
+def test_shipped_policy_roots_match_where_each_tool_runs() -> None:
+    policy = load_policy(Path(__file__).resolve().parents[3] / "config" / "policy.academy.toml")
+    assert {c.id: c.source_root for c in policy.checks} == {
+        "pytest-unit": "backend",
+        "pytest-postgres": "backend",
+        "vitest": "frontend",
+        "playwright": "frontend/e2e",
+    }
+
+
+@pytest.mark.parametrize(
+    "value",
+    ['"../x"', '"/abs"', '"a//b"', '"a/./b"', '"a/"', '"a b"', '"C:\\\\x"', "3", '"a/../b"'],
+)
+def test_unsafe_source_roots_are_rejected(value: str) -> None:
+    with pytest.raises(PolicyError, match="source_root"):
+        parse_policy(BASE.replace("required = true", f"required = true\nsource_root = {value}"))

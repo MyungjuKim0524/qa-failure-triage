@@ -17,6 +17,11 @@
 | REV-008 | T-207a 데이터셋·채점기 | C | L2 | REVISE → 재검수 REVISE(경미 1건) → 재확인 PASS | PR #25, `7987db6` |
 | REV-009 | T-104 정책 TOML + Judge | A | L2 | REVISE → 재검수 PASS | PR #30, `a4590c8` |
 | REV-010 | T-202 독립 설계 9건 실현 가능성 | C+U | L2 | PASS 6, PASS_WITH_NOTE 3, RETURN 0 | PR #29, `c3d666a` |
+| REV-011 | T-110 출력 가드레일 | B | L3 | REVISE → 재검수 PASS | PR #35, `5d27053` |
+| REV-012 | T-105 Classifier | A | L2 | REVISE → 재검수 PASS | PR #37, `b139a99` |
+| REV-013 | FU-005 입력 가드레일 후속 수정 | B | L3 | ASK → 오너 결정(병합, S-1은 FU-006) | PR #41, `37c2285` |
+| REV-014 | T-107 PackBuilder | A | L2 | REVISE → REVISE → PASS | PR #44, `896ac6f` |
+| REV-015 | FU-006 입력 가드레일 S-1 수정 | B | L3 | REVISE(블로커 0), 오너 결정 완료(DEC-030), 수정·재검수 진행 | 병합 전 |
 | MEAS-001 | T-108 스파이크 측정(v0.2) | U + 분석 세션 | L2 | 측정 완료, 미측정 항목 있음 | N/A(문서 기록) |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
 
@@ -518,6 +523,119 @@
 - **검수자**: 1차·재검수 모두 구현 세션과 분리된 Orca 워커(Claude Opus 5.5, high)이고 서로 다른 세션이다. 읽기 전용이었고 detached worktree `D:\QA_agent_wt\review-a-104`의 별도 venv로 확인했다. 구현 세션은 Orca 워커(Claude Sonnet 5.5)다.
 - **병합(Main, 2026-12-23)**: PR #37(`b139a99`). PR CI success. 병합 전 확인: 변경 21개 파일 모두 줄기 A 허용 경로, 커밋 작성자 noreply, 추가 줄 비밀·개인정보·금지 문구 스캔 0건.
 - **병합 후**: `main` `b139a99`에서 ruff 통과, pytest 1397 passed(메인 venv, `qa_agent.__file__` 확인). push CI run `51312814501`.
+
+## REV-013 FU-005 입력 가드레일 후속 수정: Git Bash 사용자 경로 경계 (T-110 REV-011 범위 밖 X1, AC-034·AC-035·AC-036, L3)
+- **대상**: 기준 `7868c47` → `bb02275`(1개 커밋, 5개 파일, +112/−3). 브랜치 `s-b/fu-005-dash-user-path`. 브랜치 CI run `51309539742` success(Main 확인).
+- **diff**: `_WINDOWS_USER_PATH`의 Git Bash 대안 lookbehind만 `(?<![A-Za-z0-9./_-])` → `(?<![A-Za-z0-9])`로 바뀌었다. 나머지는 주석, 테스트, 코퍼스 추가다. 기존 코퍼스·테스트는 삭제되거나 약해지지 않았다. 변경 경로는 모두 줄기 B 허용 경로 안이다.
+- **실행 결과**: ruff 통과, `ruff format --check`(guardrails) 통과, pytest 1393 passed, llm→guardrails·guardrails→llm 순서 바꾼 실행 모두 968 passed.
+- **판정 ASK**(FU-005 diff에는 블로커 없음)
+  - X1 수정 확인: `-/c/Users/…`, `./`, `../`, `//c/Users`(Docker `-v`), `file:///c/Users`, 헝크 안 삭제 줄, 대소문자, 공백 든 이름, 이름 길이 1~200자가 입력 Sanitizer, 잔여 검사, 출력 재검사(`validate_output`) 세 곳에서 모두 가려진다.
+  - 누출 탐침 85종: 수정 39, 원래 가림 29, 원래부터 남음 17. 형태 단위 회귀 0. 입력·출력 재검사 결과 85/85 일치.
+  - **ASK-1(S-1, 기존 결함)**: 사용자 이름 그룹이 lazy로 다음 구분자까지 가면서 같은 줄에 뒤따르는 비밀 키(`token=`, `password:`)나 다음 경로의 드라이브 문자(`D:`)를 삼킨다. 그러면 SECRET_KV, 잔여 검사, 출력 재검사가 값을 보지 못한다.
+    - `main`(`7868c47`)에서도 `guarded_send` 실행으로 재현된다: `cd /c/Users/<합성> && export TOKEN=<합성>`, `--prefix=/c/Users/<합성> --token=<합성>`에서 토큰이 전송됐다.
+    - FU-005 뒤에는 `cd ./c/Users/<합성> && export TOKEN=<합성>`, `-/c/Users/<합성> token=<합성>`에서 결과가 바뀐다. 전에는 이름이 전송됐고 지금은 토큰이 전송된다(입력 단위 회귀, 원인은 기존 결함).
+    - 합성 퍼징 2만 건: 이름 누출 9,644 → 4,355, 비밀값 누출 863 → 917, 잔여 차단 텍스트 336 → 162.
+    - 실제 데이터(SUT `9170637` 285만 자, evidence-archive 2,399만 자)에는 Windows 사용자 경로가 0건이다.
+    - 고친 방향 시뮬레이션(탐침 안, 저장소 테스트 미검증): 모든 탐지기를 원문에 돌려 구간 합집합을 마스킹(C)하고 이름이 드라이브 루트 앞에서 멈추면(B) 삼킴 사례 13건이 모두 해결되고 비밀값 누출은 442였다.
+  - 과마스킹: 새로 가려지는 모양은 `<-./_>/<한 글자>/users/<구간>`뿐이다(`__tests__/e/users/x.ts` 등). 실제 데이터에서 새로 가려진 것은 0건. 가려진 경로는 suspected_files로 인용할 수 없다(REJECTED_UNGROUNDED, T-112에서 영향 확인).
+  - `/`·`_` 해석: 넓은 해석 유지를 추천한다. `/`는 실제 누출 형태(`-v //c/Users`, `file:///c/Users`)를 막는다(좁은 해석 변이는 37개 테스트 실패). `_`는 드라이브 형식과 같은 경계 규칙으로 정리된다.
+  - 성능: 정규식 단독 시간은 이전과 같다(12,000자 적대 입력 48종 ≤0.0007초). 전체 파이프라인 최악 0.046초, 입력 ×8에서 ×7.8~8.2로 선형.
+  - 변이 24종 중 16종 검출, 동치 1종. 생존 7종은 원래부터 테스트가 없던 경계 문자(`:` `=` `@` `(` `\` 탭, drive 형식의 `-`)이며 nit N1·N2로 FU-006에 넣었다.
+  - nit: N1 경계 시험 prefix 보강, N2 코퍼스에 `-C:\Users\<합성>` 추가, N3 `_` 근거 주석. 모두 FU-006에서 처리한다.
+  - 보안 검사(추가 112줄): 토큰 형식 0, 실제 식별자 0, 사용자 이름은 합성 값만. evidence-archive MANIFEST 검수 전후 OK.
+  - 백로그 후보(원래부터 있던 한계): BL-007.
+- **오너 결정(2026-12-23, DEC-028)**: 검수자 추천 ①. FU-005를 병합하고 S-1은 FU-006(L3)으로 바로 고친다. FU-006 병합 전에는 실제 데이터로 만든 pack을 외부로 보내지 않는다.
+- **검수자**: 구현 세션과 분리된 Orca 워커(Claude Opus 5.5, xhigh). 읽기 전용, detached worktree `D:\QA_agent_wt\review-b-fu005`의 별도 venv(`qa_agent.__file__` 확인). 탐침·변이는 저장소 밖에서 합성 데이터로만 했다. 구현 세션은 Orca 워커(Claude Opus 5.5, high)다.
+- **미실시**: 실제 be-myagent 전송, 실제 Windows 로컬 로그에서의 재현율, S-1 대안의 저장소 테스트 스위트 검증.
+- **병합(Main, 2026-12-23)**: PR #41(`37c2285`). PR CI success. 병합 전 확인: 변경 5개 파일 모두 줄기 B 허용 경로, 커밋 작성자 noreply, 추가 줄 비밀·개인정보·금지 문구 스캔 0건.
+- **병합 후**: `main` `37c2285`에서 ruff 통과, pytest 1554 passed(메인 venv, `qa_agent.__file__` 확인). push CI run `51319754946` success.
+
+## REV-014 T-107 PackBuilder: 허용 필드, ref 부여, 크기 상한 (AC-019·AC-020, AC-023·DEC-026 연계, L2)
+- **대상**: 기준 `37c2285` → 구현 `d28f72a` → 정책 버전 `e759ec5` → 수정 1 `2c0f254` → 수정 2 `a3c9fbf`. 브랜치 `s-a/t-107-pack-builder`. 브랜치 CI run `51324662441`(`e759ec5`), `51649984946`(`2c0f254`), `51657756507`(`a3c9fbf`) 모두 success(검수자가 직접 확인).
+- **최종 판정 PASS**(`a3c9fbf`, 수정 루프 2회 뒤). 1차 REVISE → 재검수 REVISE → 2차 재검수 PASS. 남은 nit은 병합 뒤 FU·기록으로 넘긴다.
+- **1차 판정 REVISE**(`e759ec5`, blocker 1, should-fix 2, nit 8)
+  - ruff check 통과, pytest 1632 passed. 보관본 무효 경로에서 1622 passed, 10 skipped(사유 표시). guardrails·evidence 순서를 바꿔도 818 passed. `ruff format --check`의 6개 파일은 기준 커밋에도 같은 파일로 있는 기존 문제다(collect/ 전용). CI는 format을 검사하지 않는다.
+  - 오너 결정(2026-12-23) 구현 일치: 대안 A(parser 키 유지, pack만 `tool::file::<parser키>`), `source_root` 4개 검사와 경로 이탈 거부, 정책 `academy-3`, head 실재 확인 실패 시 빈 구간(`tool::::…`)과 이유(`notes`), step 키 `step::job::step`. 유도 file을 실제 `file_segment_of_test_key`가 인정한다. 지어낸 경로는 들어갈 수 없다.
+  - 골든: 두 골든 파일 모두 `policy_version` 줄만 바뀌었다. 보관본 골든 테스트가 통과해 20개 run의 판정·클러스터는 불변이다.
+  - DEC-001·AC-024: facts는 Judge·Classifier 결과에서만 온다. `pack_builder` import 시 `qa_agent.llm.*`은 로드되지 않는다. guardrails·rules → evidence·llm import는 0건이다.
+  - 실제 실패 5건(+FLAKY 참고 1건) pack: GitHub API GET만 써서 보고 표를 숫자까지 재현했다(최종 4,256~10,422자, 6건 ALLOWED·잔여 0, file 구간 6/6). 외부 전송은 없다(DEC-028).
+  - 변이: 등가 2종을 뺀 24종 중 21종 검출. 생존 N4(`message_hash` 매칭), N10(diff 경로 검사), N14(자른 뒤 재마스킹 루프).
+  - blocker B-1: JUnit `source`의 테스트 이름을 마스킹 전에 160자로 잘라 비밀값 조각이 남고 잔여 검사도 통과한다(합성 토큰 30/30 lead, `pack_builder.py:499`).
+  - should-fix S-1: 잘린 log_excerpt·test_source의 `#L…-L…` 범위가 text보다 넓다(실제 50130672035·50690726798, 30줄 주장 / 21줄). S-2: 재마스킹 루프를 고정하는 테스트가 없다(자르기로 새 탐지가 생기는 사례는 실제로 있다).
+  - nit: 표식 앞부분 `[MASKED` 잔존, test_key·log source 미정리와 U+061C·U+2028 미제거, log·source 창의 intake 미적용(2M자 1.5~3.1초), 비테스트 파일 test_source, 테스트 공백(N4·N10), base·DiffSource 없음일 때 `changed_files_count` 0, lone CR 줄 번호, SGR 잔재 제거가 코드에도 적용됨.
+  - 인계 평가: `mask_report` 감사 연결(T-112 호출 쪽), PR base 정의(직전 성공 run head 추천, 5건 중 3건이 첫 부모 기준 문서 변경뿐), `classify-1` 등 규칙 버전 기록(T-111·T-112), `step_logs` 캐럿 ANSI(FU 후보 L1), 러너 절대 경로는 채점 쪽 접두 제거 규칙 사전 등록.
+  - 변경 경로는 줄기 A 허용 범위 안이다. domain·pyproject·docs 변경은 0이다. 추가된 줄의 비밀·개인정보 실히트는 0건이다. MANIFEST는 검수 전후 145개 OK다.
+  - 기록: `D:\dev-tmp\review-a-107\REVIEW-report.md`(저장소 밖 탐침·변이·재현 스크립트 포함)
+- **수정 1회**: `e759ec5` → `4c8a478`(origin/main `514e9ad` merge, 충돌 없음) → `2c0f254`(B-1 방식 (a), S-1·S-2·N-1·N-2·N-3·N-5 수정. Main 결정 2026-12-25). 브랜치 CI run `51649984946`(`2c0f254`) success(검수자가 직접 확인).
+- **재검수 판정 REVISE**(`2c0f254`, 새 세션, blocker 1, should-fix 1, nit 3)
+  - merge 커밋은 origin/main 내용만 가져왔다(`git merge-tree` 트리 일치, 양방향 patch-id 일치). 수정 경로는 `pack_builder.py`·`test_pack_builder.py`뿐이다. pyproject 변경 0, 테스트 삭제 줄 0, 골든 변경 0(`37c2285` 대비 `policy_version` 줄뿐).
+  - ruff check 통과, pytest 1667 passed. 보관본 무효 경로에서 1657 passed, 10 skipped(사유 표시). guardrails·evidence 순서를 바꿔도 853 passed. MANIFEST는 검수 전후 145개 OK다.
+  - B-1 해소: 테스트 이름의 비밀 7종 × 420개 위치에서 값 조각 누출 0, 160자 넘는 JUnit source 0, 표식 반쪽 0. 마스킹 전 줄 안 자르기는 파일 전체에서 남아 있지 않다(SHA `[:7]` 제외).
+  - blocker B-2(수정으로 새로 생김): 마스킹된 source를 자른 끝 `token=...`을 SECRET_KV가 다시 값으로 마스킹하고, 다시 자르면 같은 문자열로 돌아와 `_fit`이 끝나지 않는다. `token=`·`password: `·`api_key=`·`secret="…"`·`Authorization: Bearer`·`case[token=…]`이 이름 앞 약 108~133자에 있을 때 재현된다(lead 15~18개씩). 누출은 없고 pack 생성이 멈춘다.
+  - should-fix S-1 잔여: 마지막 줄이 빈 줄인 log·test_source 창은 잘려도 범위가 그대로다(합성 30줄 주장 / 17~20줄). `_recut`의 줄 수 비교가 빈 끝 줄을 세지 않아 "마스킹이 줄을 합침"으로 오판한다. 실제 6건은 범위가 있는 11개 항목이 모두 일치했다.
+  - 해석 평가: (가) 매핑이 없으면 원래 범위 유지는 수용하되, FU-006 여러 줄 탐지기는 PackBuilder의 마스킹 전 줄 단위 창 경계에서 잘린 조각도 탐지하는지 시험하는 조건을 인계한다. (나) 줄 중간 자르기에서 그 줄을 세는 방식은 수용하고, ARCHITECTURE에 "마지막 줄은 일부일 수 있음"을 적는다. pack key 정리는 Validator의 file 구간 대조와 판정·클러스터에 영향이 없다. intake 긴 줄 치환은 줄 전체 치환이라 마스킹 우회가 없다. `...` 표식은 Validator가 `rstrip(".")`로 처리한다. T-111·T-112는 source의 이름 부분을 파싱하지 않는다.
+  - 변이: 19종 중 18종 검출(1차 생존 N4·N10·N14 모두 검출). 생존은 자른 source의 재마스킹 생략(N-9, 경로는 실제로 쓰임).
+  - 실제 pack 6건: GitHub API GET만 써서 다시 만들었다. 크기 4,256/9,322/8,577/10,422/8,987/3,651자, 6건 모두 `guarded_send` 건조 실행 ALLOWED·잔여 0이다. 범위 항목은 9개이고 모두 맞다(보고 당시 11개로 적은 것은 잘못 센 것이며, 2차 재검수에서 정정). 50130672035 log는 `#L183-L203`, 50690726798 test_source는 `#L171-L191`이고 둘 다 21줄 text와 맞는다. 외부 전송은 없다(DEC-028).
+  - nit: N-9 재마스킹 테스트 공백, N-10 soft cap이 창 앞부분을 남겨 실패 줄이 빠질 수 있음(기존), N-11 test file 경로의 양방향 문자(기존). 1차 N-4·N-6·N-7·N-8은 기록만 한다(Main 결정).
+  - 기록: `D:\dev-tmp\review-a-107\REVIEW-recheck.md`(수정 지시 초안과 문서 반영 제안 포함, 스크립트 `recheck\`)
+- **수정 2회**: `2c0f254` → `a3c9fbf`(main merge 없음). B-2 종료 보장, S-1 잔여, N-9 테스트(Main 결정 2026-12-25). 변경 경로는 `pack_builder.py`(+72/−11)·`test_pack_builder.py`(+218/−3)뿐이다. 테스트 삭제 줄 3줄은 보조 함수 `lines_left`의 본문이다. 새 본문은 자른 text에서 값이 같고, 빈 끝 줄만 한 줄로 더 센다(약화 없음).
+- **2차 재검수 판정 PASS**(`a3c9fbf`, 새 세션, blocker 0, should-fix 0, nit 5)
+  - ruff check 통과, pytest 1693 passed. 보관본 무효 경로에서 1683 passed, 10 skipped(사유 표시). guardrails·evidence 순서를 바꿔도 879 passed. 골든은 `37c2285` 대비 `policy_version` 줄뿐이다. 추가 줄 290줄의 비밀·개인정보 실히트는 0건이다(합성 값만). MANIFEST는 검수 전후 145개 OK다.
+  - B-2 해소: source 후보는 많아야 9개다. 모두 마스킹이 끝난 값의 앞부분 + `...`이거나 상수 `junit:...`이고, 160자 이하다. 그중 "다시 마스킹해도 그대로"인 첫 후보를 쓴다. `sanitize_pack`은 문자열마다 따로 마스킹하므로(main·FU-006 모두), 다시 자르기는 많아야 1라운드다. 비밀 14종(key=value 6종, 여러 key=value, 공백 없는 이름 포함) × lead 300개 = 4,200개 build와 특수 이름 9종(빈 이름, 표식만, 공백만 등), 긴 `check.file` 4종에서 반복 0이다(최대 `_mask` 3회). 같은 범위에서 값 조각 누출, 160자 초과, 표식 반쪽, 재마스킹 변화, `size_chars` 불일치도 모두 0이다.
+  - 안정 점검과 pack 안 마스킹이 다르면 문맥 Sanitizer로 시험했다. 고정 형식을 키우지 않는 경우는 `junit:<file>#...`로 끝난다. 고정 형식까지 160자 넘게 키우는 Sanitizer는 끝나지 않는다. `SOURCE_PASSES`는 후보 제한이지 루프 상한이 아니다. 실제 Sanitizer 구조에서는 생기지 않는 경우라 nit N-13(전제 문서화, 선택 하드 상한)으로 둔다.
+  - S-1 잔여 해소: 원본 줄 내용까지 대조하는 오라클로 확인했다. 빈 끝 줄·빈 끝 줄 둘·파일 끝·빈 줄 덩어리·긴 줄 + 빈 끝 줄 × log/test_source × 자르지 않음·soft cap·size limit·intake 설정에서 1,017개 항목 불일치 0이다. 마지막 줄이 글자 그대로 `[TRUNCATED]`인 창만 범위가 넓게 남는다(N-12, 기존, 기록만).
+  - 변이 34종 중 28종 검출(B-2·S-1 잔여·N-9 되돌림, 1차 B-1·S-1·S-2·N-1·N-2·N-3·N-5 되돌림 모두 검출, 길이 조건 제거는 멈춤으로 검출). 생존 6종 중 3종은 등가다. 나머지는 `SOURCE_PASSES = 0`(잘린 source가 모두 이름 없는 고정 형식이 되는 근거 품질 공백, N-14)과 긴 `check.file` 고정 형식 경로 2종(N-15)이다.
+  - 실제 pack 6건: 크기와 내용이 `2c0f254` pack과 같다. 6건 모두 ALLOWED·잔여 0이고, 범위 항목 9/9가 맞다. 외부 전송은 없다(DEC-028).
+  - FU-006 호환: 검수 worktree에서 `origin/s-b/fu-006-name-swallow`(`0446cd8`)를 임시 merge했다(충돌 없음). ruff 통과, evidence+guardrails 1071 passed, 전체 1885 passed였다. B-2 탐침·범위 오라클·실제 pack 6건 결과는 같았다. 확인 뒤 `git merge --abort`로 되돌렸다. FU-006 판정은 별도 L3 검수 몫이다.
+  - nit(병합 뒤 FU·기록): N-12 `[TRUNCATED]` 글자 줄, N-13 종료 전제 문서화·선택 하드 상한, N-14 자르기 정보량 단정, N-15 긴 `check.file` 테스트, N-16 길이 조건 변이가 실패가 아니라 멈춤으로 드러남. N-10·N-11·`_search_term`·1차 N-4·N-6·N-7·N-8은 기록만 한다.
+  - 기록: `D:\dev-tmp\review-a-107\REVIEW-recheck2.md`(문서 반영 제안 최신본 포함, 스크립트 `recheck2\`)
+- **검수자**: 구현 세션과 분리된 Orca 워커 3세션(Claude Opus 5.5, high). 매번 새 세션, 읽기 전용, detached worktree `D:\QA_agent_wt\review-a-104`의 별도 venv(`qa_agent.__file__` 확인). 탐침·변이·실제 pack 재현은 저장소 밖에서 했고 pack은 외부로 보내지 않았다. 구현 세션은 Orca 워커(Claude Sonnet 5.5, high, 구현·수정 1·수정 2 각각 새 세션)다.
+- **미실시**: 실제 LLM 응답에서의 근거 유효율(DEC-028로 전송 금지), 실제 보관본에 없는 형태(비밀값이 든 테스트 이름, key=value 이름)는 합성 값으로만 검증했다.
+- **병합(Main, 2026-12-25)**: PR #44(`896ac6f`). PR CI success(run `51663776470`). 병합 전 확인: 브랜치가 `main` `514e9ad`를 포함, 변경 9개 파일 모두 줄기 A 허용 경로, 추가 줄 비밀·개인정보·금지 문구 스캔 0건.
+- **병합 후**: `main` `896ac6f`에서 ruff 통과, pytest 1693 passed(메인 venv, `qa_agent.__file__` 확인). push CI run `51663980994` success.
+
+## REV-015 FU-006 입력 가드레일 S-1 수정: 합집합 마스킹과 이름의 드라이브 루트 정지 (FU-005 REV-013 ASK-1, AC-034~037, L3)
+> 전체 근거는 저장소 밖 검수 보고에 있다. 아래는 그 요약이다.
+
+- **대상**: 기준 `37c2285` → `0446cd8`(1개 커밋, 8개 파일, +574/−35). 브랜치 `s-b/fu-006-name-swallow`. 브랜치 CI run `51652099100` success(Main 확인).
+- **diff**
+  - `sanitizer.py`: 탐지기 순차 마스킹을 패스별 합집합 마스킹으로 바꿨다(`merge_findings`, `_apply_markers`, 입력 `MAX_PASSES=3`).
+  - `validator.py`: 출력 재검사는 `max_passes=1`이다.
+  - `detectors.py`: 이름 그룹이 뒤따르는 드라이브 루트 앞에서 멈춘다(`_DRIVE_ROOT`, `_DRIVE_ROOT_AHEAD`, `_NAME_WORD`). EMAIL이 URL userinfo의 비밀번호를 잡지 않는다(`_email_accepted`). N3 주석을 고쳤다.
+  - 테스트와 코퍼스는 추가만 했다. 기존 코퍼스 97건(86 + keep 11)은 삭제·변경이 없고 BASE와 결과·건수가 같다. 변경 경로는 모두 줄기 B 허용 경로 안이다. pyproject는 바뀌지 않았다.
+- **실행 결과**: ruff 통과, `ruff format --check`(guardrails) 14 files, pytest **1746 passed**, llm→guardrails·guardrails→llm 각 1160 passed.
+- **판정 REVISE**(블로커 없음)
+  - S-1 수정 확인: 1차 삼킴 13종 + 재현 5종에서 `main`은 17/18 누출, FU-006은 입력·출력 재검사 모두 0이다.
+  - 합집합 마스킹: 독립 오라클(겹침 그래프 연결 요소)과 무작위 12만 건 × 패스 1~4에서 결과·건수 불일치 0, 잘린 표지 0이다. 오라클은 일부러 망가뜨린 변형 5종을 모두 잡았다.
+  - 다중 패스: 입력은 3패스 뒤 잔여가 있으면 차단, 출력은 1패스 뒤 잔여가 있으면 PROVIDER_INVALID다. 잔여 검사를 통과한 결과는 고정점이라, 패스 한도를 넘는 연쇄가 통과해 나가는 경로가 없다. 라벨이 키로 읽히는 연쇄는 2패스에서 멈추고, 증가는 선형이다.
+  - EMAIL 규칙: 성질 시험 70만 건에서 userinfo로 제외된 이메일 35,688건 모두 로컬 부분이 URL_CREDENTIALS 구간 안이다.
+  - 회귀 분석: 구현 보고의 입력 5건·출력 39건을 같은 시드로 정확히 재현했다.
+    - 4건은 `main`에도 있는 SECRET_KV bare 값 결함이다(같은 텍스트에서 `main`은 다른 비밀값을 누출, 값 단위 맞바꿈).
+    - 1건은 설계상 미검출(영숫자 뒤 루트)을 표지 라벨이 우연히 가린 경우다.
+    - 독립 생성기(2만 건)에서도 같은 기전만 나왔다. 비밀값 전송 누출은 2,773 → 2,496, 이름 2,978 → 2,692, 입력 차단 38 → 0이다. 새 누출 경로는 없다.
+  - **should-fix SF-1**(이번 diff가 만든 덜 가리는 변화)
+    - 이름이 사용자 경로가 아닌 드라이브 루트 앞에서도 멈춘다. 그래서 이름 끝의 한 글자 단어 뒤에 `$`·`:`와 구분자가 오면 그 글자가 남는다(`C:\Users\Kim J$\Documents` → `J$`, `/c/Users/Kim Q$/repo` → `Q$`).
+    - 정지 루트를 사용자 경로 루트(`X:`/`X$` + 구분자 + `Users` + 구분자)로 좁히면 해결된다. 탐침 시뮬레이션에서 삼킴 수정과 퍼징 결과는 그대로였다.
+  - nit
+    - N1: EMAIL 제외 조건을 넓히는 변이가 살아남는다. 누출은 없고 출력 거부만 늘어난다.
+    - N2: 다음 패스 구간에 접한 표지의 건수 변이가 살아남는다. 감사 건수에만 영향이 있다.
+    - N3: 보고의 코퍼스 건수 98은 실제로 97이다.
+    - N4(T-107 인계): 4개 이상 연쇄에서는 최종 pack이 Sanitizer 고정점이 아닐 수 있다.
+  - 출력 Validator 패스 수(ASK 후보): **1패스 유지 추천**.
+    - 1패스가 받아들인 답은 3패스에서도 같은 내용으로 저장된다(포함 관계, 위반 0/36,000).
+    - 마스킹된 pack을 인용한 답 30,000건에서는 두 설정 모두 거부 0이다.
+    - 원문 PII가 든 답에서 1패스 거부는 1.1~1.5%이고, 저장된 누출 값은 더 적다(948 vs 957, 2,168 vs 2,196).
+    - 패스 수는 분석 결과만 바꾸고 판정 경로에는 닿지 않는다(DEC-001, AC-024).
+  - 성능: 12,000자 최악은 FU-006 약 0.10초, `main` 약 0.08초다(공유 기계, 벽시계 9회 중 최소). ×1~×8에서 글자당 시간이 일정하다.
+  - 변이 31종 중 26종 검출. 생존 5종은 동치 2, 누출 없는 테스트 공백 2(N1·N2), SF-1과 같은 미고정 동작 1이다. 구현 세션 변이 16종의 실패 수는 보고와 같다.
+  - T-107 통합: `2c0f254`와 no-commit 병합 시 충돌 0, evidence+guardrails 1,045 passed, 전체 1,859 passed. PackBuilder 합성 빌드 9종은 `main` 방식과 pack이 같았다. S-1 줄을 넣은 빌드에서 `main` 방식은 토큰·이름을 pack과 JUnit source에 남겼고 FU-006은 0이었다.
+  - 보안 검사(추가 574줄): 실제 값 0, 사용자 이름·비밀값은 합성 값만 썼다.
+  - 범위 밖(오너 결정 후보 Q-2): SECRET_KV bare 값이 공백 없이 이어지는 다음 비밀 키를 삼킨다(`user=bob|password=<A>|token="<B> x"`에서 `<B>` 남음). `main`과 같은 결과다. 새 FU(L3)로 열고, 실제 데이터 pack 외부 전송 순서 조건(DEC-028)에 넣을지 정한다.
+- **검수자**: 구현 세션과 분리된 Orca 워커(Claude Opus 5.5, xhigh). 읽기 전용, detached worktree `D:\QA_agent_wt\review-b-fu005`의 별도 venv(`qa_agent.__file__` 확인). 비교 기준은 `37c2285` 사본, 탐침·변이는 저장소 밖에서 합성 데이터로만 했다. 끝난 뒤 worktree와 `D:\QA_agent`의 `git status`는 깨끗하다. 구현 세션은 Orca 워커(Claude Opus 5.5, high, 사용량 한도로 중단 후 재개)다.
+- **미실시**: 브랜치 CI 직접 확인(Main), 금지 문구 스캔(Main), 실제 be-myagent 전송, 실제 Windows 로컬 로그 발생률, SF-1 수정안의 저장소 검증(탐침·변이로만 확인).
+- **상태(Main, 2026-12-25)**: 병합 전. SF-1 수정(같은 브랜치)과 재검수, 오너 결정 Q-1(출력 재검사 패스 수)·Q-2(SECRET_KV bare 값 삼킴, BL-009) 대기. 사용자 지시로 수정 세션은 아직 시작하지 않았다. DEC-028의 외부 전송 제약은 유지된다.
+- **오너 결정(2026-12-25, DEC-030)**: SF-1은 같은 브랜치에서 고친다(정지 루트를 사용자 경로 루트로 좁힘). 출력 재검사는 1패스를 유지한다. Q-2는 FU-009(L3)로 열고 실제 데이터 pack 외부 전송 조건에 넣는다. 수정 범위는 TASKS FU-006 행이 원본이다. 수정 뒤 새 세션 L3 재검수를 한다.
+- **검수 작업 공간 정리(2026-12-25)**: 이 검수와 REV-014 검수에 쓴 detached worktree(`review-b-fu005` @`0446cd8`, `review-a-104` @`a3c9fbf`)는 변경 없이 깨끗한 상태로 삭제한다. 판정과 근거 요약은 이 문서(REV-014·REV-015)에 있다. 전체 검수 보고·탐침 스크립트·출력은 worktree 밖 저장소 외부 작업 폴더에 남는다(합성 데이터만). 재검수는 새 detached worktree에서 한다.
 
 ## 병렬 실행 지표 (DEC-014, 줄기 A·B·C 첫 Task)
 시각은 2026-12-21 KST이고 GitHub PR 기록 기준이다. 줄기 세션의 시작 시각은 기록하지 않아 구현 소요 시간은 미정이다.

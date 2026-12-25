@@ -31,6 +31,7 @@ _CHECK_KEYS = frozenset(
         "required_modules",
         "test_step",
         "non_environment_steps",
+        "source_root",
     }
 )
 _CHECK_REQUIRED_KEYS = frozenset({"id", "job", "tool", "artifact", "file", "required"})
@@ -56,6 +57,10 @@ class CheckPolicy:
     # Both are matched as case-insensitive substrings of the CI step name.
     test_step: str | None = None
     non_environment_steps: tuple[str, ...] = ()
+    # PackBuilder only (T-107): the repository directory the test tool runs in (``backend``,
+    # ``frontend``, ``frontend/e2e``). JUnit class names are relative to it, so it turns them
+    # into repository paths. ``""`` = the repository root. No effect on any status or verdict.
+    source_root: str = ""
 
     def module_matches(self, test_key: str, module: str) -> bool:
         """Whether a test key (``<classname>::<name>``) belongs to a policy module.
@@ -139,6 +144,16 @@ def _check(raw: Any, index: int) -> CheckPolicy:
         or len(set(quality)) != len(quality)
     ):
         raise PolicyError(f"{where}: 'non_environment_steps' must be a list of distinct strings")
+    source_root = raw.get("source_root", "")
+    if not isinstance(source_root, str) or (
+        source_root
+        and (
+            not _MODULE.fullmatch(source_root)
+            or source_root.endswith("/")
+            or {"", ".", ".."} & set(source_root.split("/"))
+        )
+    ):
+        raise PolicyError(f"{where}: 'source_root' must be a safe relative directory")
     return CheckPolicy(
         id=check_id,
         job=_text(raw, "job", where),
@@ -149,6 +164,7 @@ def _check(raw: Any, index: int) -> CheckPolicy:
         required_modules=tuple(modules),
         test_step=test_step,
         non_environment_steps=tuple(quality),
+        source_root=source_root,
     )
 
 
