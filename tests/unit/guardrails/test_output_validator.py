@@ -636,6 +636,21 @@ def test_value_after_a_bare_secret_value_is_not_stored_from_the_output(label):
     assert validation.mask_counts == {"SECRET_KV": 4}
 
 
+def test_quoted_next_value_holding_a_pair_is_not_stored_from_the_output():
+    """FU-009 REVISE (REV-017 SF-1, mutation R01): the next key's quoted value holds a
+    pair of its own; the one-pass re-scan masks the whole quoted value, so no value is
+    stored and the answer is not rejected."""
+    a, b, c = "SYNTHfu9outA2", "SYNTHfu9outB2", "SYNTHfu9outC2"
+    text = f'password={a}|token": "{b} access_key: {c}"'
+    validation = run(base01(hypothesis=f"근거 {text} 참조(E1)", next_check=f"{text} 확인"))
+    assert validation.outcome is AnalysisOutcome.ACCEPTED
+    for value in output_strings(validation):
+        assert a not in value and b not in value and c not in value
+    k = "[MASKED:SECRET_KV]"
+    assert validation.output.next_check == f'password={k}": "{k}" 확인'
+    assert validation.mask_counts == {"SECRET_KV": 4}
+
+
 def test_marker_label_inside_a_bare_value_is_no_next_key():
     """FU-009: the stop before a following key does not read a marker label as that key.
     After one pass "password=[MASKED:SECRET_KV] :c$\\Users\\[MASKED:...]" holds no

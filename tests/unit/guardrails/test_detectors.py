@@ -174,11 +174,36 @@ FU009_MORE_FORMS = {
     "json-escaped-quote": ('password={A}.token=\\"{B}\\"', 'password={K}\\"{K}\\"'),
     # The key that follows may be the whole first value (it holds a keyword itself).
     "value-holds-a-keyword": ('password=SYNTHtoken9: "{B}"', 'password={K} "{K}"'),
+    # FU-009 REVISE (REV-017 SF-1): the shape of the next value. Each form leaks a value
+    # when one condition of the stop is changed (mutation in brackets).
+    # [F08] the stop needs the separator: the next value holds a keyword itself.
+    "next-value-holds-a-keyword": ("password={A}.token: {B}.token", "password={K} {K}"),
+    "next-value-ends-with-a-keyword": ("password={A}|secret: {B}-pwd", "password={K} {K}"),
+    # [R08] the stop key holds a keyword: "{B}==" is no key before "=".
+    "next-value-base64-padding": ("password={A}.token: {B}==", "password={K} {K}"),
+    # [R10] the next bare value takes a backslash.
+    "next-value-backslash": ("password={A}.token: {B}\\{C}", "password={K} {K}"),
+    # [R08, R10] a Windows path as the next value ("C:" is no key, "\\" is a value char).
+    "next-value-windows-path": ("password={A}|token: C:\\tmp\\{B}", "password={K} {K}"),
+    # [R05] the stop separator allows "]" after the key.
+    "next-key-closing-bracket": ('password={A}.token]: "{B}"', 'password={K} "{K}"'),
+    "next-key-in-brackets": ("password={A}|headers[token]: {B}", "password={K} {K}"),
+    # [R01] an extra finding that contains a finding of the main pattern (a pair inside
+    # the quoted next value) is kept, not dropped for overlapping it.
+    "next-value-holds-a-pair-quoted": (
+        'password={A}|token": "{B} access_key: {C}"',
+        'password={K}": "{K}"',
+    ),
+    "next-value-holds-a-pair-single-quoted": (
+        "password={A}|token='{B} pwd={C}'",
+        "password={K}'{K}'",
+    ),
 }
+_FU9_C = "SYNTHfu9scC03"
 
 
 def _fu009(text: str) -> str:
-    return text.format(A=_FU9_A, B=_FU9_B, K=marker("SECRET_KV"))
+    return text.format(A=_FU9_A, B=_FU9_B, C=_FU9_C, K=marker("SECRET_KV"))
 
 
 @pytest.mark.parametrize(
@@ -191,6 +216,19 @@ def test_bare_value_does_not_hide_the_value_of_a_following_secret_key(text, expe
     """FU-009: both values are masked, in one pass too (the output re-scan setting)."""
     masked, report = Sanitizer(BUILTIN_DETECTORS, max_passes=passes).sanitize_text(_fu009(text))
     assert masked == _fu009(expected)
+    assert _FU9_A not in masked and _FU9_B not in masked and _FU9_C not in masked
+    assert report.mask_counts == {"SECRET_KV": 2}
+
+
+@pytest.mark.parametrize("key", ["token", "TOKEN"])
+@pytest.mark.parametrize("passes", [MAX_PASSES, 1], ids=["input", "one-pass"])
+def test_marker_prefix_that_is_no_marker_does_not_skip_the_stop(passes, key):
+    """FU-009 REVISE (REV-017 N-1): only the marker shape is not a key. "[MASKED:" written
+    before the next key ("<A>[MASKED:token: ...") is text, so that key's value is masked.
+    An upper-case key there is no marker either: no "]" closes it."""
+    text = _fu009("password={A}[MASKED:" + key + ': "{B}"')
+    masked, report = Sanitizer(BUILTIN_DETECTORS, max_passes=passes).sanitize_text(text)
+    assert masked == _fu009('password={K} "{K}"')
     assert _FU9_A not in masked and _FU9_B not in masked
     assert report.mask_counts == {"SECRET_KV": 2}
 

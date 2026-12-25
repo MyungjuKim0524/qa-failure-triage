@@ -88,8 +88,10 @@ class Detector:
     group: int | tuple[int, ...] = 0
     accept: Callable[[re.Match[str]], bool] | None = None
     # A second pattern of the same rule, with the same groups (FU-009). Only its findings
-    # that no finding of ``pattern`` contains are added, so it can only add masking and
-    # a value both patterns find is still one finding (residual counts stay the same).
+    # that no finding of ``pattern`` contains are added, so within one pass it never
+    # masks less (later passes see different text, so this is not kept across passes).
+    # A finding that contains findings of ``pattern`` is kept with them: one marker after
+    # merging, but two residual findings.
     extra: re.Pattern[str] | None = None
 
     def _span(self, m: re.Match[str]) -> tuple[int, int]:
@@ -289,13 +291,18 @@ _SECRET_KV = re.compile(_secret_kv(_BARE_VALUE_CHAR + r"++"))
 # added to those of _SECRET_KV and the spans are merged (Sanitizer, FU-006), so the whole
 # bare value that _SECRET_KV finds stays masked, key-like parts included
 # ("token=a.secret=b", "secret=AbC+dEpwd9=="). The stop adds the next value and never
-# masks less (ambiguous -> mask more, DEC-021); stopping _SECRET_KV itself would leave
-# such parts, or the first value, outside the marker. The stop is tried only at a key
-# boundary and the key is possessive, so each key run is scanned a constant number of
-# times (linear). A marker label ("[MASKED:SECRET_KV] :x") is not a key for this
-# pattern: it is our own text, not the next key, and reading it inside a bare value
-# only made the one-pass output re-scan reject answers whose values were all masked.
-_NEXT_SECRET_KEY = r"(?<!\[MASKED:)" + _SECRET_KEY
+# masks less in that pass (ambiguous -> mask more, DEC-021). Later passes see different
+# text, so values found only through a marker read as a key are not guaranteed
+# (DEC-031). Stopping _SECRET_KV itself would leave such parts, or the first value,
+# outside the marker. The separator after the stop key keeps the next value whole when
+# that value holds a keyword itself ("password=<A>.token: <B>.token"). The stop is tried
+# only at a key boundary and the key is possessive, so each key run is scanned a
+# constant number of times (linear). A marker label ("[MASKED:SECRET_KV] :x") is not a
+# key for this pattern: it is our own text, not the next key, and reading it inside a
+# bare value only made the one-pass output re-scan reject answers whose values were all
+# masked. Only the marker shape counts as a label ("[MASKED:" + A-Z and "_" + "]"), so
+# "[MASKED:" written before a key ("<A>[MASKED:token: ...") does not skip the stop.
+_NEXT_SECRET_KEY = r"(?!(?<=\[MASKED:)[A-Z_]++\])" + _SECRET_KEY
 _SECRET_KV_NEXT_KEY = re.compile(
     _secret_kv(
         r"(?:(?!" + _NEXT_SECRET_KEY + _SECRET_SEPARATOR + r")" + _BARE_VALUE_CHAR + r")*+",
