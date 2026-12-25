@@ -592,6 +592,35 @@ def test_value_after_a_user_name_is_not_stored_from_the_output(text, values):
     assert sum(validation.mask_counts.values()) == 4
 
 
+@pytest.mark.parametrize(
+    "path, expected",
+    [
+        ("C:\\Users\\Fixture J$\\Documents", "C:\\Users\\{W}\\Documents"),
+        ("/c/Users/Fixture Q$/repo", "/c/Users/{W}/repo"),
+        ("C:\\Users\\Fixture J:/x", "C:\\Users\\{W}:/x"),
+    ],
+)
+def test_one_letter_last_name_word_before_a_drive_root_is_not_stored(path, expected):
+    """FU-006 REVISE (SF-1): the name stops only before a user path root, so the last
+    word of the name ("J", "Q") is masked with it, not stored next to the marker."""
+    validation = run(base01(next_check=f"{path} 확인"))
+    assert validation.outcome is AnalysisOutcome.ACCEPTED
+    w = "[MASKED:WINDOWS_USER_PATH]"
+    assert validation.output.next_check == expected.format(W=w) + " 확인"
+    assert validation.mask_counts == {"WINDOWS_USER_PATH": 1}
+
+
+def test_email_after_a_url_with_userinfo_is_accepted_and_masked():
+    """FU-006 REVISE (N1): the userinfo exclusion is only for the '@' that ends it, so
+    the one-pass re-scan masks the later email and does not reject the answer."""
+    text = "postgresql://u1:fixture-pw-n1@db.internal.example/app owner fixture.n1@corp.example"
+    validation = run(base01(next_check=f"{text} 확인"))
+    assert validation.outcome is AnalysisOutcome.ACCEPTED
+    assert "fixture.n1" not in validation.output.next_check
+    assert "fixture-pw-n1" not in validation.output.next_check
+    assert validation.mask_counts == {"URL_CREDENTIALS": 1, "EMAIL": 1}
+
+
 def test_marker_label_read_as_a_key_rejects_the_answer():
     """FU-006: the re-scan masks in one pass. When its markers create a finding (the
     label "SECRET_KV" read as a key before " :: x"), the answer is rejected and retried,

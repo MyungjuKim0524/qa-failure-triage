@@ -169,13 +169,17 @@ _EMAIL = re.compile(
 # (at most 64 characters). When no delimiter is found within that range the end of the
 # name is unknown, so the first three words are masked (ambiguous -> mask more; names
 # have at most three parts in practice).
-# Neither form of the name runs into a following drive root (" D:\", " d$\", ".D:/"):
-# a letter, ':' or '$' and a separator, at the same boundary where this detector starts
-# a drive path (no letter or digit before it). A name has no such part, and taking the
+# Neither form of the name runs into a following user path root (" D:\Users\",
+# " d$\Users\", ".D:/users/"): a letter, ':' or '$', a separator, "Users" in any case and
+# a separator, at the same boundary and with the same separators ('\' one or more times,
+# or '/') as this detector's drive start (no letter or digit before it). Taking the
 # letter would hide the next user path from this detector ("C:\Users\<a> D:\Users\<b>",
-# "C:\Users\<a>...D:\Users\<b>"; FU-006). Spaces before the root stay outside the name.
-# The lazy form looks ahead for the root. In the three-word form no word starts at a
-# root and no word holds a space (_NAME_WORD), so the words also stop before " D:\".
+# "C:\Users\<a>...D:\Users\<b>"; FU-006). That is the only purpose of the stop, so any
+# other drive root ("<a> J$\Documents", "<a> J:/x", "<a> D:\tmp") stays part of the name
+# (ambiguous -> mask more, DEC-021): stopping there left a one-letter last name word
+# outside the marker (FU-006 REVISE, SF-1). Spaces before the root stay outside the
+# name. The lazy form looks ahead for the root. In the three-word form no word starts at
+# a root and no word holds a space (_NAME_WORD), so the words also stop before it.
 # The Git Bash form starts after any character but a letter or digit, like the drive
 # form: '-' (diff removed line "-/c/Users/..."), '.' ("./c/Users", "../c/Users") and '/'
 # (Docker "-v //c/Users/...", "file:///c/Users/...") begin a user path in practice.
@@ -183,13 +187,13 @@ _EMAIL = re.compile(
 # more, DEC-021). A letter or digit before it means a deeper path segment
 # ("/srv/app/c/Users", "a/c/users") and is left alone.
 _NAME_STOP = r"[\\/\r\n\t\"'<>|:*?\[\];,=]"
-_DRIVE_ROOT = r"(?<![A-Za-z0-9])[A-Za-z][:$](?:\\|/)"
-_DRIVE_ROOT_AHEAD = r"[ ]*+" + _DRIVE_ROOT
-_NAME_WORD = r"(?:(?!" + _DRIVE_ROOT + r")[^\\/\s\"'<>|:*?\[\];,=])++"
+_USER_ROOT = r"(?<![A-Za-z0-9])[A-Za-z][:$](?:\\+|/)(?i:users)(?:\\+|/)"
+_USER_ROOT_AHEAD = r"[ ]*+" + _USER_ROOT
+_NAME_WORD = r"(?:(?!" + _USER_ROOT + r")[^\\/\s\"'<>|:*?\[\];,=])++"
 _WINDOWS_USER_PATH = re.compile(
     r"(?i:(?<![A-Za-z0-9])[a-z][:$]|/mnt/[a-z]|(?<![A-Za-z0-9])/[a-z])"
     r"(?:\\+|/)(?i:users)(?:\\+|/)"
-    rf"([^\\/\r\n\t\"'<>|:*?\[\];,=]{{1,64}}?(?={_NAME_STOP}|$|{_DRIVE_ROOT_AHEAD})"
+    rf"([^\\/\r\n\t\"'<>|:*?\[\];,=]{{1,64}}?(?={_NAME_STOP}|$|{_USER_ROOT_AHEAD})"
     rf"|{_NAME_WORD}(?:[ ]++{_NAME_WORD}){{0,2}})"
 )
 

@@ -316,6 +316,52 @@ def test_user_name_stops_before_a_drive_root_after_punctuation(sanitizer, text, 
     assert masked == expected.format(W=marker("WINDOWS_USER_PATH"))
 
 
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        # FU-006 REVISE (SF-1): the name stops only before a following user path root.
+        # Any other drive root ("J$\", "Q$/", "J:/", "D:\tmp") is part of the name
+        # (ambiguous -> mask more), so a one-letter last word is not left outside.
+        ("C:\\Users\\Fixture J$\\Documents", "C:\\Users\\{W}\\Documents"),
+        ("/c/Users/Fixture Q$/repo", "/c/Users/{W}/repo"),
+        ("C:\\Users\\Fixture J:/x", "C:\\Users\\{W}:/x"),
+        ("C:\\Users\\Fixture D:\\tmp\\x", "C:\\Users\\{W}:\\tmp\\x"),
+        ("C:\\Users\\Fixture Sw J$\\x", "C:\\Users\\{W}\\x"),
+        # "Users" must be followed by a separator to be a user path root.
+        ("C:\\Users\\Fixture D:\\Usersfx\\x", "C:\\Users\\{W}:\\Usersfx\\x"),
+        # Undelimited words (three-word fallback): the third word "J$" is no root.
+        (
+            "C:\\Users\\Fixtureswallowlongfirstwordnineteenaa Fixtureswallowlongsecondword19"
+            " J$\\x tail",
+            "C:\\Users\\{W}\\x tail",
+        ),
+    ],
+)
+def test_user_name_runs_over_a_drive_root_that_starts_no_user_path(sanitizer, text, expected):
+    masked, report = sanitizer.sanitize_text(text)
+    assert masked == expected.format(W=marker("WINDOWS_USER_PATH"))
+    assert report.mask_counts == {"WINDOWS_USER_PATH": 1}
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        # The user path root that stops the name is matched like the detector's own
+        # start: any case of "users", one or more '\' (JSON-escaped) or one '/'.
+        ("c:\\users\\fixture-sw24 d:\\users\\fixture-sw25\\x", "c:\\users\\{W} d:\\users\\{W}\\x"),
+        (
+            "C:\\\\Users\\\\fixture-sw24 D:\\\\USERS\\\\fixture-sw25\\\\x",
+            "C:\\\\Users\\\\{W} D:\\\\USERS\\\\{W}\\\\x",
+        ),
+        ("/c/Users/Fixture Sw24 D:/users\\fixture-sw25/x", "/c/Users/{W} D:/users\\{W}/x"),
+    ],
+)
+def test_user_name_stops_before_any_form_of_a_user_path_root(sanitizer, text, expected):
+    masked, report = sanitizer.sanitize_text(text)
+    assert masked == expected.format(W=marker("WINDOWS_USER_PATH"))
+    assert report.mask_counts == {"WINDOWS_USER_PATH": 2}
+
+
 def _custom(*specs: tuple[DetectorKind, str]) -> Sanitizer:
     return Sanitizer([Detector(kind, re.compile(p)) for kind, p in specs])
 
@@ -462,6 +508,28 @@ def test_userinfo_password_shaped_like_an_email_stays_url_credentials(sanitizer)
         masked, report = sanitizer.sanitize_text(text)
         assert report.mask_counts.get("EMAIL") == 1, text
         assert "corp.example" not in masked, text
+
+
+def test_email_after_a_url_with_userinfo_is_found_in_the_same_pass():
+    # FU-006 REVISE (N1): only the '@' that ends the userinfo is excluded from EMAIL, not
+    # every email near a URL_CREDENTIALS match. One pass (the output re-scan setting)
+    # must mask both; a later pass would hide a wider exclusion in the input path.
+    one_pass = Sanitizer(BUILTIN_DETECTORS, max_passes=1)
+    text = "postgresql://u1:fixture-pw-n1@db.internal.example/app owner fixture.n1@corp.example"
+    masked, report = one_pass.sanitize_text(text)
+    assert masked == (
+        f"postgresql://{marker('URL_CREDENTIALS')}@db.internal.example/app owner {marker('EMAIL')}"
+    )
+    assert report.mask_counts == {"URL_CREDENTIALS": 1, "EMAIL": 1}
+
+
+def test_marker_touching_a_next_pass_span_is_still_counted(sanitizer):
+    # FU-006 REVISE (N2): the PHONE marker only touches the user name found in pass 2
+    # (after "]" opens the Git Bash path), so it is kept and counted, not absorbed.
+    text = "fixture.n2@corp-fixture.io/c/Users/fixture-n2+82 10 1234 5678"
+    masked, report = sanitizer.sanitize_text(text)
+    assert masked == (f"{marker('EMAIL')}/c/Users/{marker('WINDOWS_USER_PATH')}{marker('PHONE')}")
+    assert report.mask_counts == {"EMAIL": 1, "PHONE": 1, "WINDOWS_USER_PATH": 1}
 
 
 def test_token_value_of_a_secret_key_takes_the_token_kind_on_a_tie(sanitizer):
