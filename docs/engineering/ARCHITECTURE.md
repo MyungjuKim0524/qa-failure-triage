@@ -133,6 +133,14 @@ tests/         unit/, golden/, fixtures/(백업에서 잘라낸 최소 파일)
 | next_check | str | – | 1~300자, 보이는 문자 1개 이상, 제어 문자 금지 |
 | insufficient_evidence | bool | – | true이면 category는 TO_INVESTIGATE, confidence는 LOW여야 함 |
 
+**입력 가드레일(Sanitizer) 마스킹 규칙** (DEC-021, DEC-031)
+- 한 패스에서 모든 탐지기가 같은 원문을 본다. 겹치는 탐지 구간은 합쳐 한 번에 마스킹하고, 이미 있는 표지는 자르지 않는다.
+- 표지 종류는 합친 구간 안에서 가장 긴 탐지의 종류다(같으면 탐지기 목록 앞쪽). 건수는 결과에 남은 표지 하나당 1이다.
+- 마스킹 결과를 다시 검사한다. 입력은 최대 3패스이고, 그 뒤 남은 탐지는 잔여로 보고 전송을 차단한다.
+- 사용자 이름은 뒤따르는 사용자 경로 루트(`X:`/`X$` + 구분자 + `Users` + 구분자) 앞에서만 멈춘다. 다음 사용자 경로와 같은 줄의 비밀 키를 다른 탐지기가 볼 수 있게 하려는 것이다.
+- URL userinfo로 끝나는 `@`는 이메일로 잡지 않는다(그 부분은 URL_CREDENTIALS가 가린다).
+- `sanitize_pack`은 문자열마다 따로 마스킹한다(PackBuilder 종료 전제, DEC-029).
+
 **출력 가드레일(Validator) 순서** (처음 실패한 단계에서 멈춘다. DEC-026)
 1. 전체 펜스 제거 후 JSON 파싱(실패 또는 안내문 → `PROVIDER_INVALID` `NOT_TRIAGE_JSON`, AC-022)
 2. strict 스키마 검사(7개 필드 필수, 기본값 채우지 않음 → `SCHEMA_STRICT`)
@@ -143,7 +151,7 @@ tests/         unit/, golden/, fixtures/(백업에서 잘라낸 최소 파일)
    - `evidence_refs`·`suspected_files` 중복 금지 → `DUPLICATE_ITEM`(목록 길이가 pack 안으로 묶인다)
 4. 근거 실존 검사(→ `REJECTED_UNGROUNDED` `REF_NOT_IN_PACK`/`FILE_NOT_IN_PACK`, 재시도 없음)
 5. 문자 검사: 모든 문자열(목록 항목 포함)의 C0(탭·LF·CR 제외)·DEL·C1·양방향 제어 문자 → `PROVIDER_INVALID` `CONTROL_CHAR`
-6. 개인정보 재검사(PRIV-003, → `OUTPUT_PII_RESIDUAL`/`OUTPUT_PII_UNMASKABLE`)
+6. 개인정보 재검사(PRIV-003, → `OUTPUT_PII_RESIDUAL`/`OUTPUT_PII_UNMASKABLE`). 1패스 마스킹한 뒤 다시 검사하고, 남으면 저장하지 않는다(DEC-030, DEC-031)
 7. `ACCEPTED`
 
 `PROVIDER_INVALID`는 1회 재시도한다. 중복은 근거 검사 앞, 제어 문자는 근거 검사 뒤에 본다. 근거는 **전송한(마스킹된) pack** 기준이다. 주입한 추가 validator는 1~6을 통과한 뒤에만 실행되고 거부로만 바꿀 수 있다. 표시 쪽(리포트·화면)은 `suspected_files`·텍스트를 비신뢰 문자열로 다루고 남은 보이지 않는 문자·줄 구분자(U+2028 등)를 이스케이프한다.
@@ -235,7 +243,7 @@ analysis        (id, failure_cluster_id, provider, release_version, prompt_versi
   - 로컬 API → 127.0.0.1, 읽기 전용
 - **잔여 위험**
   - be-myagent의 데이터 보관과 처리 위치를 알 수 없다 → 합성 데이터 + 최소 전송으로 수용(DEC-006)
-  - 정규식 탐지기는 미탐(false negative)이 생길 수 있다 → 잔여 탐지 + 허용 필드 구조로 보완하고, 미탐 사례는 코퍼스에 추가한다
+  - 정규식 탐지기는 미탐(false negative)이 생길 수 있다 → 잔여 탐지 + 허용 필드 구조로 보완하고, 미탐 사례는 코퍼스에 추가한다(알려진 한계: 이름 64자 상한·세 단어 방식과 SECRET_KV bare 값, DEC-031·FU-009·BL-010)
   - 플랫폼 쪽 "Guardrail 차단"은 우리 가드레일을 대신하지 않는다
 
 ## 주요 결정 ID / 미정 사항 / 승인
