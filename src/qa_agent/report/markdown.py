@@ -26,15 +26,18 @@ Rules
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from enum import Enum
 from typing import Protocol
 
 from qa_agent.domain.models import (
     AnalysisOutcome,
+    AttemptFact,
     Category,
     CheckResult,
     CheckStatus,
+    EvidenceItem,
     EvidencePack,
     TriageOutput,
 )
@@ -54,7 +57,7 @@ SECTION_TITLES = (
 )
 
 _REF = re.compile(r"E([0-9]+)", re.ASCII)
-_RANGE_END = re.compile(r"#L[0-9]+-L[0-9]+$", re.ASCII)
+_RANGE_END = re.compile(r"#L[0-9]+-L[0-9]+\Z", re.ASCII)
 _MAX_ITEMS = 50  # a list longer than this is cut (the count is stated)
 
 _REASON_GLOSS = {
@@ -121,25 +124,38 @@ def _name(value: object) -> str:
     return str(value.value) if isinstance(value, Enum) else code(value)
 
 
+def _num(value: object) -> str:
+    """A count shown plainly only when it is a real ``int``; anything else (a malformed
+    dataclass or model) goes through :func:`code` like every other untrusted slot."""
+    return str(value) if type(value) is int else code(value)
+
+
 def _counts(check: CheckResult) -> str:
     c = check.counts
     if c is None:
         return ""
     return (
-        f" · 케이스 {c.total}: 통과 {c.passed} / 실패 {c.failed}"
-        f" / 오류 {c.errors} / 건너뜀 {c.skipped}"
+        f" · 케이스 {_num(c.total)}: 통과 {_num(c.passed)} / 실패 {_num(c.failed)}"
+        f" / 오류 {_num(c.errors)} / 건너뜀 {_num(c.skipped)}"
     )
 
 
-def _reason_code(reason: str) -> str | None:
+def _attempts(attempts: Sequence[AttemptFact]) -> str:
+    return ", ".join(f"{_num(a.n)}회차 {_name(a.status)}" for a in attempts)
+
+
+def _reason_code(reason: object) -> str | None:
     """The code token of a Judge reason (``check:<id>:<code>…``, ``run:<code>…``,
-    ``job:<name>:<code>…``). Only used to pick a gloss; the full reason is always shown."""
+    ``job:<name>:<code>…``). Only used to pick a gloss; the full reason is always shown.
+    A reason that is not a string (a malformed model) has no code."""
+    if not isinstance(reason, str):
+        return None
     parts = reason.split(":")
     index = 1 if parts[0] == "run" else 2
     return parts[index] if len(parts) > index else None
 
 
-def _gloss(reason: str) -> str:
+def _gloss(reason: object) -> str:
     text = _REASON_GLOSS.get(_reason_code(reason) or "")
     return f" — {text}" if text else ""
 
@@ -158,16 +174,25 @@ def _source_notes(source: str) -> str:
     return f" ({'; '.join(notes)})" if notes else ""
 
 
-def _valid_refs(pack: EvidencePack | None) -> dict[str, str]:
-    """ref -> digits, for the refs of the pack that have the ``E<digits>`` form."""
-    if pack is None:
-        return {}
-    out: dict[str, str] = {}
-    for item in pack.evidence:
+def _shown_evidence(pack: EvidencePack, cited: Sequence[str]) -> list[EvidenceItem]:
+    """The pack items the report lists: the first ``_MAX_ITEMS`` plus any later item that
+    the candidate cites, so a cited ref always has its anchor."""
+    wanted = set(cited)
+    return [
+        item for index, item in enumerate(pack.evidence) if index < _MAX_ITEMS or item.ref in wanted
+    ]
+
+
+def _valid_refs(shown: Sequence[EvidenceItem]) -> dict[str, str]:
+    """ref -> digits, for the listed items whose ref has the ``E<digits>`` form. Links are
+    made only to these (they are also the only items that get an anchor), so a link target
+    is always an anchor of this report."""
+    pairs: list[tuple[str, str]] = []
+    for item in shown:
         m = _REF.fullmatch(item.ref)
         if m:
-            out[item.ref] = m.group(1)
-    return out
+            pairs.append((item.ref, m.group(1)))
+    return dict(pairs)
 
 
 def _anchor(n: int, digits: str) -> str:
@@ -182,9 +207,7 @@ def _cluster_name(cluster: FailureCluster, pack: EvidencePack | None) -> str:
 # ----------------------------------------------------------------- sections 1 to 3
 def _verdict_section(judged: JudgeResult, run_id: int | None) -> list[str]:
     verdict = judged.verdict
-    tally: dict[str, int] = {}
-    for check in judged.checks:
-        tally[check.status.value] = tally.get(check.status.value, 0) + 1
+    tally = Counter(_name(check.status) for check in judged.checks)
     summary = " · ".join(f"{k} {v}" for k, v in tally.items()) or "검사 없음"
     lines = []
     if run_id is not None:
@@ -203,12 +226,14 @@ def _not_run_section(judged: JudgeResult) -> list[str]:
     skipped = [c for c in judged.checks if c.status in (CheckStatus.NOT_RUN, CheckStatus.NA)]
     if skipped:
         lines.append("**실행되지 않은 검사**")
-        for check in skipped:
+        for check in skipped[:_MAX_ITEMS]:
             need = "필수" if check.required else "선택"
             lines.append(
                 f"- {code(check.check_id)} ({need}): {_enum(check.status)}"
                 f" · 사유 {code(check.reason)}{_gloss(f'check:{check.check_id}:{check.reason}')}"
             )
+        if len(skipped) > _MAX_ITEMS:
+            lines.append(f"- (외 {len(skipped) - _MAX_ITEMS}건 생략)")
     others = [r for r in judged.verdict.reasons if _reason_code(r) != judge_rules.FAILED_CASES]
     if others:
         if lines:
@@ -239,7 +264,7 @@ def _facts_section(
         pack = packs.get(cluster.cluster_key)
         lines.append(
             f"- C{n} {_cluster_name(cluster, pack)} · 도구 {_name(cluster.tool)}"
-            f" · 발생 {cluster.occurrences}회 · 종류 {_name(cluster.kind)}"
+            f" · 발생 {_num(cluster.occurrences)}회 · 종류 {_name(cluster.kind)}"
         )
         if cluster.category is not None:
             lines.append(f"  - 규칙 분류: {_enum(cluster.category)} (규칙 {code(cluster.rule)})")
@@ -247,11 +272,11 @@ def _facts_section(
             lines.append("  - 규칙 분류: 없음 (LLM 분석 대상)")
         if pack is not None:
             facts = pack.deterministic_facts
-            tries = ", ".join(f"{a.n}회차 {_name(a.status)}" for a in facts.attempts) or "없음"
+            tries = _attempts(facts.attempts) or "없음"
             base = _name(facts.base_status) if facts.base_status is not None else "없음"
             lines.append(
                 f"  - 사실: 검사 {_name(facts.check_status)} · 시도 {tries}"
-                f" · base {base} · 변경 파일 {facts.changed_files_count}개"
+                f" · base {base} · 변경 파일 {_num(facts.changed_files_count)}개"
             )
     if len(classification.clusters) > _MAX_ITEMS:
         lines.append(f"- (외 {len(classification.clusters) - _MAX_ITEMS}건 생략)")
@@ -259,7 +284,7 @@ def _facts_section(
     if judged.flaky:
         lines += ["", "**재시도 이력 (플레이키 후보, 규칙)**"]
         for flaky in judged.flaky[:_MAX_ITEMS]:
-            tries = ", ".join(f"{a.n}회차 {_name(a.status)}" for a in flaky.attempts)
+            tries = _attempts(flaky.attempts)
             lines.append(f"- {code(flaky.test_key)} · 검사 {code(flaky.check_id)} · {tries}")
     return lines
 
@@ -285,10 +310,12 @@ def _accepted(analysis: ClusterAnalysisLike | None) -> TriageOutput | None:
     return None
 
 
-def _evidence_list(n: int, pack: EvidencePack, cited: set[str]) -> list[str]:
-    refs = _valid_refs(pack)
+def _evidence_list(
+    n: int, pack: EvidencePack, shown: Sequence[EvidenceItem], cited: set[str]
+) -> list[str]:
+    refs = _valid_refs(shown)
     lines = ["  - 근거 목록 (pack)"]
-    for item in pack.evidence[:_MAX_ITEMS]:
+    for item in shown:
         digits = refs.get(item.ref)
         if digits is None:
             head = f"{code(item.ref)} (ref 형식 오류)"
@@ -299,13 +326,13 @@ def _evidence_list(n: int, pack: EvidencePack, cited: set[str]) -> list[str]:
             f"    - {head} · {_name(item.kind)} · {code(item.source)}"
             f"{_source_notes(item.source)}{mark}"
         )
-    if len(pack.evidence) > _MAX_ITEMS:
-        lines.append(f"    - (외 {len(pack.evidence) - _MAX_ITEMS}건 생략)")
+    if len(pack.evidence) > len(shown):
+        lines.append(f"    - (외 {len(pack.evidence) - len(shown)}건 생략)")
     return lines
 
 
-def _candidate_lines(n: int, output: TriageOutput, pack: EvidencePack | None) -> list[str]:
-    refs = _valid_refs(pack)
+def _candidate_lines(n: int, output: TriageOutput, shown: Sequence[EvidenceItem]) -> list[str]:
+    refs = _valid_refs(shown)
     links: list[str] = []
     for ref in output.evidence_refs[:_MAX_ITEMS]:
         digits = refs.get(ref)
@@ -349,11 +376,12 @@ def _llm_section(
             f"- 대상: {_cluster_name(cluster, pack)}",
             f"- 상태: {_status_line(analysis)}",
         ]
+        cited = list(output.evidence_refs[:_MAX_ITEMS]) if output is not None else []
+        shown = _shown_evidence(pack, cited) if pack is not None else []
         if output is not None:
-            lines += _candidate_lines(n, output, pack)
+            lines += _candidate_lines(n, output, shown)
         if pack is not None:
-            cited = set(output.evidence_refs) if output is not None else set()
-            lines += _evidence_list(n, pack, cited)
+            lines += _evidence_list(n, pack, shown, set(cited))
         elif output is not None:
             lines.append("  - 근거 목록: 이 클러스터의 pack이 전달되지 않아 링크를 만들 수 없다")
     if len(targets) > _MAX_ITEMS:

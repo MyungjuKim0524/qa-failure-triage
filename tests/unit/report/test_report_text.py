@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+import re
 
 import pytest
 from md_oracle import HOSTILE, PLACEHOLDER, hidden_chars, split_spans
@@ -93,3 +94,43 @@ def test_fuzz_never_leaves_the_span() -> None:
             continue
         outside, found = split_spans(out)
         assert outside == PLACEHOLDER and len(found) == 1, repr(text)
+
+
+# ---------------------------------------------- REVISE 1 (REV-019 N-4): cut on shown length
+_TOKEN = re.compile(r"\{U\+[0-9A-F]{4,6}\}")
+
+
+def test_cut_counts_shown_characters_after_hidden_ones_are_expanded() -> None:
+    out = code("\u200b" * 700)
+    (inner,) = split_spans(out)[1]
+    assert len(inner) <= 600
+    assert inner == "{U+200B}" * 75  # whole tokens only: 75 * 8 = 600
+    assert out.endswith(" (+625자 생략)")  # 700 characters in, 75 shown
+
+
+def test_a_hidden_character_token_is_never_split_by_the_cut() -> None:
+    text = "ab" + "\U000e0100" * 100  # {U+E0100} is 9 characters
+    inner = split_spans(code(text, limit=20))[1][0]
+    assert inner == "ab{U+E0100}{U+E0100}"  # 2 + 9 + 9 = 20; a third token would not fit
+    assert _TOKEN.sub("", inner.replace("ab", "")) == ""
+
+
+@pytest.mark.parametrize(
+    "char", ["\u200b", "\u2028", "\u0085", "\u202e", "\ud800", "\U000e0100", "\u3000", "a"]
+)
+def test_span_is_bounded_and_is_exactly_the_longest_prefix_that_fits(char: str) -> None:
+    text = char * 3000
+    out = code(text)
+    outside, found = split_spans(out)
+    assert len(found) == 1 and len(found[0]) <= 600
+    assert outside.startswith(PLACEHOLDER)
+    used = 3000 - int(re.search(r"\(\+([0-9]+)자 생략\)$", out).group(1))  # type: ignore[union-attr]
+    assert found[0] == visible(text[:used])
+    assert len(visible(text[: used + 1])) > 600  # one more input character would not fit
+
+
+def test_crlf_is_one_break_and_counts_once() -> None:
+    assert visible("a\r\nb") == "a b"
+    out = code("x" * 598 + "\r\n" + "y" * 10, limit=600)
+    assert split_spans(out)[1] == ["x" * 598 + " y"]
+    assert out.endswith(" (+9자 생략)")  # "\r\n" used 2 input characters, "y" used 1

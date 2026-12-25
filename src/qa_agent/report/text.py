@@ -13,6 +13,9 @@ literally). The text is made safe before it is wrapped:
 - the fence is one backtick longer than the longest backtick run inside the text, with
   padding when the text starts or ends with a backtick or a space.
 
+The span is cut at 600 *shown* characters (a hidden character counts as its ``{U+XXXX}``
+form), so one value cannot make a line more than about 600 characters long.
+
 A span is never used inside a table cell, and untrusted text never appears in a heading or
 at the start of a line, so the surrounding Markdown stays the report's own.
 """
@@ -38,31 +41,52 @@ EMPTY = "(빈 값)"
 BLANK = "(공백만)"
 
 
+def _piece(ch: str) -> str:
+    """How one character is shown: itself, a space for a line break, or ``{U+XXXX}``."""
+    if ch in _LINE_BREAKS:
+        return " "
+    o = ord(ch)
+    if (
+        o in _INVISIBLE
+        or unicodedata.category(ch) in _HIDDEN_CATEGORIES
+        or (ch != " " and unicodedata.category(ch) == "Zs")
+    ):
+        return f"{{U+{o:04X}}}"
+    return ch
+
+
+def _shown_prefix(text: str, limit: int | None) -> tuple[str, int]:
+    """The one-line form of the longest prefix of ``text`` whose *shown* length (after
+    ``{U+XXXX}`` expansion) is at most ``limit``, and how many input characters it used.
+    A ``{U+XXXX}`` is never split. ``limit=None`` means no limit."""
+    out: list[str] = []
+    size = 0
+    used = 0
+    for i, ch in enumerate(text):
+        if ch == "\r" and text[i + 1 : i + 2] == "\n":  # CRLF is one line break
+            used += 1
+            continue
+        piece = _piece(ch)
+        if limit is not None and size + len(piece) > limit:
+            break
+        out.append(piece)
+        size += len(piece)
+        used += 1
+    return "".join(out), used
+
+
 def visible(text: str) -> str:
     """One-line form of ``text`` with hidden characters shown as ``{U+XXXX}``."""
-    out: list[str] = []
-    for ch in text.replace("\r\n", "\n"):
-        if ch in _LINE_BREAKS:
-            out.append(" ")
-            continue
-        o = ord(ch)
-        if (
-            o in _INVISIBLE
-            or unicodedata.category(ch) in _HIDDEN_CATEGORIES
-            or (ch != " " and unicodedata.category(ch) == "Zs")
-        ):
-            out.append(f"{{U+{o:04X}}}")
-        else:
-            out.append(ch)
-    return "".join(out)
+    return _shown_prefix(text, None)[0]
 
 
 def code(value: object, *, limit: int = DEFAULT_LIMIT) -> str:
-    """``value`` as one inline code span (see module doc). Longer text is cut to ``limit``
-    characters and the cut is stated after the span."""
+    """``value`` as one inline code span (see module doc). The span shows at most ``limit``
+    characters, counted after hidden characters are expanded to ``{U+XXXX}``; the number of
+    input characters left out is stated after the span."""
     text = value if isinstance(value, str) else str(value)
-    cut = len(text) - limit if len(text) > limit else 0
-    shown = visible(text[:limit])
+    shown, used = _shown_prefix(text, limit)
+    cut = len(text) - used
     if not shown:
         return EMPTY
     if not shown.strip(" "):

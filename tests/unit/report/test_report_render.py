@@ -275,3 +275,190 @@ def test_render_is_deterministic(tmp_path: Path) -> None:
     first = render_report(args[0], args[1], packs=args[2], analyses=args[3])
     second = render_report(args[0], args[1], packs=args[2], analyses=args[3])
     assert first == second
+
+
+# ------------------------------------------------- REVISE 1 (REV-019): robustness nits
+def _pack_with(refs: list[str], base_name: str = "pack-04-insufficient.json") -> EvidencePack:
+    base = b.load_pack(base_name)
+    return EvidencePack(
+        cluster=base.cluster,
+        deterministic_facts=base.deterministic_facts,
+        evidence=[
+            EvidenceItem(
+                ref=r, kind=EvidenceKind.LOG_EXCERPT, source=f"log:j/s#L{i}-L{i}", text="t"
+            )
+            for i, r in enumerate(refs, start=1)
+        ],
+        allowed_categories=base.allowed_categories,
+    )
+
+
+def _accepted(refs: list[str]) -> ClusterAnalysis:
+    out = TriageOutput(
+        category=Category.PRODUCT_DEFECT,
+        hypothesis="h",
+        evidence_refs=refs,
+        confidence=Confidence.LOW,
+        next_check="n",
+        insufficient_evidence=False,
+    )
+    return ClusterAnalysis(AnalysisOutcome.ACCEPTED, out, (b.record(AnalysisOutcome.ACCEPTED),))
+
+
+def test_malformed_check_status_and_reasons_do_not_raise() -> None:
+    """N-1: a broken status or a non-string reason is shown as safe code, not an exception."""
+    from qa_agent.domain.models import CheckResult, RunVerdict
+    from qa_agent.rules.judge import JudgeResult
+
+    bad_check = CheckResult.model_construct(
+        check_id="c", required=True, status="<img src=x>\n# h", counts=None, reason=None
+    )
+    verdict = RunVerdict.model_construct(
+        verdict=Verdict.FAIL,
+        reasons=[None, 5, ["x"], "check:c:failed_cases"],
+        policy_version="p",
+        rule_version="r",
+    )
+    judged = JudgeResult(checks=(bad_check,), flaky=(), verdict=verdict)
+    report = render_report(judged, b.classification())
+    assert "\n# h" not in report
+    assert "<img" not in re.sub(r"`[^`]*`", "", report)
+    assert "`<img src=x> # h`" in report  # shown as code, in the tally and in section 3
+    assert "`None`" in report and "`5`" in report
+
+
+def test_number_slots_are_plain_only_for_real_ints() -> None:
+    """N-2: counts, occurrences, attempt numbers and the changed-file count are printed as
+    they are only when ``type(v) is int``; anything else is a code span."""
+    import dataclasses
+
+    from qa_agent.domain.models import AttemptFact, CheckResult, TestStatus
+
+    pack = b.load_pack("pack-01-product-defect.json")
+    cluster = b.cluster(pack.cluster.test_key)
+    hostile = "9\n# occ"
+    bad_cluster = dataclasses.replace(cluster, occurrences=hostile)
+    bad_counts = Counts.model_construct(total=hostile, passed=True, failed=1.5, errors=0, skipped=0)
+    bad_facts = pack.deterministic_facts.model_copy(
+        update={
+            "attempts": [AttemptFact.model_construct(n=hostile, status=TestStatus.FAILED)],
+            "changed_files_count": hostile,
+        }
+    )
+    bad_pack = pack.model_copy(update={"deterministic_facts": bad_facts})
+    flaky = b.flaky("t")
+    bad_flaky = dataclasses.replace(
+        flaky, attempts=(AttemptFact.model_construct(n=hostile, status=TestStatus.FAILED),)
+    )
+    judged = b.judged(
+        Verdict.FAIL,
+        (
+            CheckResult.model_construct(
+                check_id="c",
+                required=True,
+                status=CheckStatus.FAIL,
+                counts=bad_counts,
+                reason=None,
+            ),
+        ),
+        [],
+        flaky=(bad_flaky,),
+    )
+    report = render_report(
+        judged, b.classification(bad_cluster), packs={bad_cluster.cluster_key: bad_pack}
+    )
+    assert "\n# occ" not in report
+    assert report.count("`9 # occ`") == 5  # total, occurrences, attempt (pack), count, flaky
+    assert "통과 `True`" in report and "실패 `1.5`" in report
+    # a plain int is still printed plainly
+    plain = render_report(
+        b.judged(
+            Verdict.FAIL,
+            (
+                b.check(
+                    "c",
+                    CheckStatus.FAIL,
+                    counts=Counts(total=3, passed=1, failed=1, errors=1, skipped=0),
+                ),
+            ),
+            [],
+        ),
+        b.classification(b.cluster("k", occurrences=7)),
+    )
+    assert "케이스 3: 통과 1 / 실패 1 / 오류 1 / 건너뜀 0" in plain and "발생 7회" in plain
+
+
+def test_a_cited_ref_beyond_the_listed_fifty_still_has_its_anchor() -> None:
+    """N-3: links are made only to refs that have an anchor in the evidence list."""
+    pack = _pack_with([f"E{i}" for i in range(1, 61)])
+    c1 = b.cluster(pack.cluster.test_key)
+    report = render_report(
+        b.judged(Verdict.FAIL, (), []),
+        b.classification(c1),
+        packs={c1.cluster_key: pack},
+        analyses={c1.cluster_key: _accepted(["E60", "E1"])},
+    )
+    anchors = set(re.findall(r'<a id="(c[0-9]+-e[0-9]+)"></a>', report))
+    targets = {t for _, t in _LINK.findall(report)}
+    assert targets == {"c1-e60", "c1-e1"} and targets <= anchors
+    assert len(anchors) == 51  # the first fifty plus the cited E60
+    assert "(외 9건 생략)" in report
+    assert "(pack에 없음, 링크 없음)" not in report
+
+
+def test_link_targets_are_always_anchors_whatever_is_cited() -> None:
+    import random
+
+    rng = random.Random(111)
+    refs = [f"E{i}" for i in range(1, 121)]
+    pack = _pack_with(refs)
+    c1 = b.cluster(pack.cluster.test_key)
+    for _ in range(25):
+        cited = rng.sample(refs + ["E999", "e5", "E1 "], k=rng.randint(1, 30))
+        report = render_report(
+            b.judged(Verdict.FAIL, (), []),
+            b.classification(c1),
+            packs={c1.cluster_key: pack},
+            analyses={c1.cluster_key: _accepted(cited)},
+        )
+        anchors = set(re.findall(r'<a id="(c[0-9]+-e[0-9]+)"></a>', report))
+        targets = {t for _, t in _LINK.findall(report)}
+        assert targets <= anchors
+        assert len(targets) == len({r for r in cited if r in refs})
+
+
+def test_a_trailing_line_break_does_not_make_a_source_a_line_range() -> None:
+    """N-6: ``$`` matched before a final newline; the range note needs a real range end."""
+    pack = _pack_with(["E1", "E2"])
+    items = [
+        pack.evidence[0].model_copy(update={"source": "log:j/s#L1-L2\n"}),
+        pack.evidence[1].model_copy(update={"source": "log:j/s#L1-L2"}),
+    ]
+    pack = pack.model_copy(update={"evidence": items})
+    c1 = b.cluster(pack.cluster.test_key)
+    report = render_report(
+        b.judged(Verdict.FAIL, (), []), b.classification(c1), packs={c1.cluster_key: pack}
+    )
+    e1 = next(ln for ln in report.splitlines() if "**E1**" in ln)
+    e2 = next(ln for ln in report.splitlines() if "**E2**" in ln)
+    assert "일부일 수 있음" not in e1
+    assert "일부일 수 있음" in e2
+
+
+def test_not_run_list_is_cut_like_the_other_lists() -> None:
+    """N-7: section 2 states how many NOT_RUN checks it left out, and never lists > 50."""
+    checks = tuple(
+        b.check(f"check-{i}", CheckStatus.NOT_RUN, required=False, reason="job_missing")
+        for i in range(60)
+    )
+    judged = b.judged(Verdict.PASS, checks, [])
+    second = sections(render_report(judged, b.classification()))["2. 미실행·불안정"]
+    assert second.count("**NOT_RUN**") == 50
+    assert "- (외 10건 생략)" in second
+    many = tuple(
+        b.check(f"c{i}", CheckStatus.NA, required=False, reason="job_skipped") for i in range(2000)
+    )
+    second = sections(render_report(b.judged(Verdict.PASS, many, []), b.classification()))[
+        "2. 미실행·불안정"
+    ]
+    assert second.count("**N/A**") == 50 and "(외 1950건 생략)" in second

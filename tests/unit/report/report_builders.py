@@ -181,9 +181,9 @@ def classification(*clusters: FailureCluster) -> Classification:
     return Classification(clusters=tuple(clusters))
 
 
-def flaky(test_key: str) -> FlakyCandidate:
+def flaky(test_key: str, check_id: str = "backend-unit") -> FlakyCandidate:
     return FlakyCandidate(
-        check_id="backend-unit",
+        check_id=check_id,
         test_key=test_key,
         tool=Tool.PYTEST,
         attempts=(
@@ -278,6 +278,11 @@ def run_llm_not_accepted(tmp_path: Path):
                         **VALID_ANSWER,
                         "category": "TO_INVESTIGATE",
                         "confidence": "LOW",
+                        # C3's pack holds only E1 (a Playwright failure message): the text
+                        # must not talk about evidence or files that pack does not have
+                        "hypothesis": "E1 shows the weekly class was not created; the pack"
+                        " has nothing else to tell why.",
+                        "next_check": "Collect the Playwright trace and rerun the schedule spec.",
                         "evidence_refs": ["E1"],
                         "suspected_files": [],
                         "insufficient_evidence": True,

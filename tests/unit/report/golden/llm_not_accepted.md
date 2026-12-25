@@ -61,10 +61,10 @@
 - 대상: `playwright::e2e/schedule.spec.ts::schedule::creates a weekly class`
 - 상태: LLM 분석 **ACCEPTED** — 검증 통과 · 시도 1회
   - 분류 후보: **TO_INVESTIGATE** (후보, 확인되지 않음) · 신뢰도 **LOW** (LLM 자체 평가)
-  - 가설 (후보): `E3 stops after the first placeholder, so {course} stays unreplaced (E1).`
+  - 가설 (후보): `E1 shows the weekly class was not created; the pack has nothing else to tell why.`
   - 의심 파일 (후보): 없음
   - 근거 ref: [E1](#c3-e1)
-  - 다음 확인 (후보): `Remove the break in E3 and rerun the template test.`
+  - 다음 확인 (후보): `Collect the Playwright trace and rerun the schedule spec.`
   - 근거 부족: LLM이 근거가 부족하다고 표시했다
   - 근거 목록 (pack)
     - <a id="c3-e1"></a>**E1** · failure_message · `junit:e2e.xml#schedule > creates a weekly class` ← 후보가 인용

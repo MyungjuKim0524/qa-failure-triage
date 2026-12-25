@@ -4,7 +4,10 @@
    verdict change, injections), sections 1 to 3 are byte-identical to the report without LLM
    results, and the inputs are not modified.
 2. Static (a heuristic AST check, not a proof): the report package imports no LLM, guardrail,
-   collection or I/O module, never builds a verdict or check model, and has no I/O call.
+   collection, store, API or I/O module (relative imports and ``from pkg import name`` are
+   resolved to absolute names), never builds a verdict or check model, has no I/O call, and
+   writes no attribute or item and deletes none. The checker is itself tested on synthetic
+   sources, so a weakened checker fails here.
 """
 
 from __future__ import annotations
@@ -107,6 +110,7 @@ def test_inputs_are_not_modified(tmp_path: Path) -> None:
 
 
 # ------------------------------------------------------------------------- static
+PACKAGE = "qa_agent.report"
 FORBIDDEN_IMPORTS = (
     "qa_agent.llm",
     "qa_agent.guardrails",
@@ -115,6 +119,9 @@ FORBIDDEN_IMPORTS = (
     "qa_agent.eval",
     "qa_agent.parsers",
     "qa_agent.cli",
+    "qa_agent.store",
+    "qa_agent.api",
+    "qa_agent.web",
     "os",
     "sys",
     "io",
@@ -138,20 +145,75 @@ FORBIDDEN_IMPORTS = (
 )
 FORBIDDEN_CALLS = {"open", "print", "exec", "eval", "compile", "setattr", "delattr", "__import__"}
 FORBIDDEN_NAMES = {"RunVerdict", "CheckResult", "TestCaseResult", "model_construct", "model_copy"}
+FORBIDDEN_ATTRS = FORBIDDEN_NAMES | {"__setattr__", "__delattr__"}
 
 
 def _modules() -> list[Path]:
     return sorted(REPORT_DIR.glob("*.py"))
 
 
-def _imported(tree: ast.AST) -> list[str]:
+def imported_names(tree: ast.AST, package: str = PACKAGE) -> list[str]:
+    """Every absolute module name a source imports. A relative import is resolved against
+    ``package`` (the package the file sits in), and ``from m import n`` also yields
+    ``m.n``, because ``n`` may be a submodule (``from qa_agent import llm``)."""
     names: list[str] = []
+    parts = package.split(".")
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             names += [a.name for a in node.names]
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            names.append(node.module)
+        elif isinstance(node, ast.ImportFrom):
+            base = ".".join(parts[: max(0, len(parts) - (node.level - 1))]) if node.level else ""
+            module = ".".join(x for x in (base, node.module) if x)
+            names += [module] if module else []
+            names += [".".join(x for x in (module, a.name) if x) for a in node.names]
     return names
+
+
+def import_violations(tree: ast.AST, package: str = PACKAGE) -> list[str]:
+    found = [
+        f"import {name}"
+        for name in imported_names(tree, package)
+        for banned in FORBIDDEN_IMPORTS
+        if name == banned or name.startswith(banned + ".")
+    ]
+    found += [
+        "star import"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and any(a.name == "*" for a in node.names)
+    ]
+    return found
+
+
+def call_violations(tree: ast.AST) -> list[str]:
+    found: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            func = node.func
+            if isinstance(func, ast.Name):  # builtins and class constructors by bare name
+                if func.id in FORBIDDEN_CALLS | FORBIDDEN_NAMES:
+                    found.append(f"{func.id}()")
+            elif isinstance(func, ast.Attribute) and func.attr in FORBIDDEN_ATTRS:
+                found.append(f".{func.attr}()")  # e.g. re.compile is fine, x.model_copy is not
+        if isinstance(node, ast.Attribute) and node.attr in FORBIDDEN_ATTRS:
+            found.append(f".{node.attr}")
+    return found
+
+
+def write_violations(tree: ast.AST) -> list[str]:
+    """Attribute and item writes and deletes, in every form (assignment, augmented, tuple
+    target, ``for`` target, ``with ... as``, ``del``): the report only reads its inputs."""
+    return [
+        f"{'attribute' if isinstance(node, ast.Attribute) else 'item'} "
+        f"{'delete' if isinstance(node.ctx, ast.Del) else 'write'}"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute | ast.Subscript)
+        and isinstance(node.ctx, ast.Store | ast.Del)
+    ]
+
+
+def static_violations(source: str, package: str = PACKAGE) -> list[str]:
+    tree = ast.parse(source)
+    return import_violations(tree, package) + call_violations(tree) + write_violations(tree)
 
 
 def test_report_package_has_the_expected_modules() -> None:
@@ -161,27 +223,148 @@ def test_report_package_has_the_expected_modules() -> None:
 @pytest.mark.parametrize("path", _modules(), ids=lambda p: p.name)
 def test_report_modules_import_no_adapter_or_io_module(path: Path) -> None:
     tree = ast.parse(path.read_text(encoding="utf-8"))
-    for name in _imported(tree):
-        for banned in FORBIDDEN_IMPORTS:
-            assert name != banned and not name.startswith(banned + "."), f"{path.name}: {name}"
+    assert import_violations(tree) == [], path.name
 
 
 @pytest.mark.parametrize("path", _modules(), ids=lambda p: p.name)
 def test_report_modules_have_no_io_call_and_build_no_verdict(path: Path) -> None:
     tree = ast.parse(path.read_text(encoding="utf-8"))
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call):
-            func = node.func
-            if isinstance(func, ast.Name):  # builtins and class constructors by bare name
-                assert func.id not in FORBIDDEN_CALLS | FORBIDDEN_NAMES, f"{path.name}: {func.id}()"
-            elif isinstance(func, ast.Attribute):  # e.g. re.compile is fine, x.model_copy is not
-                assert func.attr not in FORBIDDEN_NAMES, f"{path.name}: .{func.attr}()"
-        if isinstance(node, ast.Attribute) and node.attr in {"model_construct", "model_copy"}:
-            raise AssertionError(f"{path.name}: {node.attr}")
-        targets = []
-        if isinstance(node, ast.Assign):
-            targets = node.targets
-        elif isinstance(node, ast.AugAssign | ast.AnnAssign):
-            targets = [node.target]
-        for target in targets:
-            assert not isinstance(target, ast.Attribute), f"{path.name}: attribute write"
+    assert call_violations(tree) == [], path.name
+
+
+@pytest.mark.parametrize("path", _modules(), ids=lambda p: p.name)
+def test_report_modules_write_and_delete_nothing(path: Path) -> None:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    assert write_violations(tree) == [], path.name
+
+
+# ------------------------------------------- the checker itself (synthetic sources)
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from ..llm import analysis",  # relative: qa_agent.llm
+        "from ..llm.fake import ok",
+        "from qa_agent import llm",  # the imported name is a package
+        "from qa_agent import llm as x",
+        "import qa_agent.llm as x",
+        "import qa_agent.llm",
+        "from qa_agent.llm.fake import ok",
+        "from qa_agent.llm import analysis",
+        "from .. import llm",
+        "from ..guardrails import check_pack",
+        "from ..store import db",
+        "from qa_agent import store",
+        "from qa_agent.api import app",
+        "from qa_agent.web import page",
+        "import qa_agent.web.views",
+        "from ... import os",  # beyond the top package: resolved to the top-level name
+        "from os import path",
+        "import os.path",
+        "from qa_agent import *",
+    ],
+)
+def test_import_checker_catches(source: str) -> None:
+    assert import_violations(ast.parse(source)) != [], source
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from qa_agent.rules.judge import JudgeResult",
+        "from ..rules.judge import JudgeResult",
+        "from ..domain.models import Verdict",
+        "from . import text",
+        "from .text import code",
+        "from qa_agent import domain",
+        "from qa_agent.report.text import code",
+        "import re",
+        "from collections import Counter",
+        "from enum import Enum",
+    ],
+)
+def test_import_checker_passes_allowed_imports(source: str) -> None:
+    assert import_violations(ast.parse(source)) == [], source
+
+
+def test_relative_imports_are_resolved_against_the_package() -> None:
+    tree = ast.parse("from .x import y\nfrom ..rules import z\nfrom . import w")
+    assert imported_names(tree, "qa_agent.report") == [
+        "qa_agent.report.x",
+        "qa_agent.report.x.y",
+        "qa_agent.rules",
+        "qa_agent.rules.z",
+        "qa_agent.report",
+        "qa_agent.report.w",
+    ]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "object.__setattr__(x, 'a', 1)",
+        "x.__delattr__('a')",
+        "f = object.__setattr__",  # referenced, not called
+        "setattr(x, 'a', 1)",
+        "delattr(x, 'a')",
+        "open('f')",
+        "print(1)",
+        "RunVerdict(verdict=v)",
+        "x.model_copy(update={})",
+        "CheckResult.model_construct(status=s)",
+    ],
+)
+def test_call_checker_catches(source: str) -> None:
+    assert call_violations(ast.parse(source)) != [], source
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "x.a = 1",
+        "x.a += 1",
+        "x.a: int = 1",
+        "x[k] = v",
+        "x[k] += 1",
+        "x.y[k] = v",
+        "x[k].a = v",
+        "a, x[k] = 1, 2",
+        "a, x.b = 1, 2",
+        "[*x[k]] = [1]",
+        "for x[k] in y: pass",
+        "for x.a in y: pass",
+        "with f() as x[k]: pass",
+        "del x[k]",
+        "del x.a",
+        "del x.a, x[k]",
+        "def f(p):\n    p = p or {}\n    p[k] = v",  # the M13 shape: a write into an input
+    ],
+)
+def test_write_checker_catches(source: str) -> None:
+    assert write_violations(ast.parse(source)) != [], source
+
+
+def test_checker_passes_read_only_code() -> None:
+    source = (
+        "import re\n"
+        "from collections import Counter\n"
+        "from qa_agent.rules.judge import JudgeResult\n"
+        "def f(judged: JudgeResult, items):\n"
+        "    pairs = []\n"
+        "    for item in items:\n"
+        "        pairs.append((item.ref, re.compile('x').fullmatch(item.ref)))\n"
+        "    x = judged.verdict.reasons[0]\n"
+        "    del x\n"
+        "    return dict(pairs), Counter(i.a for i in items), {k: v for k, v in pairs}\n"
+    )
+    assert static_violations(source) == []
+
+
+def test_each_mutation_the_review_found_is_reported() -> None:
+    """The review's M11, M12 and M13 mutants: a relative adapter import, ``from qa_agent
+    import llm`` and an item write into an input must each fail the static check."""
+    base = "from qa_agent.report.text import code\n"
+    assert static_violations(base) == []
+    assert static_violations(base + "from ..llm import analysis as _p\n")
+    assert static_violations(base + "from qa_agent import llm as _p\n")
+    write = "def f(packs):\n    packs = packs or {}\n    packs[1] = packs[1]\n"
+    assert static_violations(base + write)
