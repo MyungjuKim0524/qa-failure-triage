@@ -8,13 +8,23 @@
    resolved to absolute names), never builds a verdict or check model, has no I/O call, and
    writes no attribute or item and deletes none. The checker is itself tested on synthetic
    sources, so a weakened checker fails here.
+3. Loaded modules: importing the pure report modules in a fresh interpreter loads no adapter
+   (``sys.modules`` is checked, so an indirect import counts too).
+
+Scope (T-112): the checks apply to the pure modules ``PURE_MODULES``. ``cli.py`` is the
+``qa-agent analyze`` adapter (it reads files and calls the LLM stage) and is the only other
+module allowed in the package; a new module must be added to one of the two lists, and the
+pure modules may not import the adapter.
 """
 
 from __future__ import annotations
 
 import ast
 import copy
+import json
 import random
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -111,7 +121,10 @@ def test_inputs_are_not_modified(tmp_path: Path) -> None:
 
 # ------------------------------------------------------------------------- static
 PACKAGE = "qa_agent.report"
+PURE_MODULES = ("__init__.py", "markdown.py", "text.py")
+ADAPTER_MODULES = ("cli.py",)  # qa-agent analyze (T-112): not checked, not importable from pure
 FORBIDDEN_IMPORTS = (
+    "qa_agent.report.cli",
     "qa_agent.llm",
     "qa_agent.guardrails",
     "qa_agent.collect",
@@ -149,7 +162,8 @@ FORBIDDEN_ATTRS = FORBIDDEN_NAMES | {"__setattr__", "__delattr__"}
 
 
 def _modules() -> list[Path]:
-    return sorted(REPORT_DIR.glob("*.py"))
+    """The pure modules the static checks apply to (named, not globbed)."""
+    return [REPORT_DIR / name for name in PURE_MODULES]
 
 
 def imported_names(tree: ast.AST, package: str = PACKAGE) -> list[str]:
@@ -217,7 +231,74 @@ def static_violations(source: str, package: str = PACKAGE) -> list[str]:
 
 
 def test_report_package_has_the_expected_modules() -> None:
-    assert [p.name for p in _modules()] == ["__init__.py", "markdown.py", "text.py"]
+    """Every module is either pure (checked below) or the named adapter."""
+    found = sorted(p.name for p in REPORT_DIR.glob("*.py"))
+    assert found == sorted(PURE_MODULES + ADAPTER_MODULES)
+    assert not list(REPORT_DIR.glob("*/__init__.py"))  # no sub-package escapes the list
+
+
+# Adapters and I/O-capable packages that importing the pure report must not load. The Judge
+# loads ``qa_agent.parsers`` (byte parsers only): a recorded exception, BL-014.
+NOT_LOADED = (
+    "qa_agent.llm",
+    "qa_agent.guardrails",
+    "qa_agent.collect",
+    "qa_agent.evidence",
+    "qa_agent.eval",
+    "qa_agent.store",
+    "qa_agent.api",
+    "qa_agent.web",
+    "qa_agent.cli",
+    "qa_agent.report.cli",
+    "httpx",
+)
+ALLOWED_LOADED = ("qa_agent.domain", "qa_agent.rules", "qa_agent.report")  # + "qa_agent"
+BL014_EXCEPTION = "qa_agent.parsers"
+
+
+def loaded_after_import(*modules: str) -> list[str]:
+    """Module names in ``sys.modules`` of a fresh, isolated interpreter (same venv) after
+    importing ``modules``; the interpreter must import this work tree's package."""
+    code = (
+        "import importlib, json, sys\n"
+        f"for m in {list(modules)!r}: importlib.import_module(m)\n"
+        "print(json.dumps([sys.modules['qa_agent'].__file__, sorted(sys.modules)]))\n"
+    )
+    out = subprocess.run(
+        [sys.executable, "-I", "-c", code], capture_output=True, text=True, check=True, cwd=b.ROOT
+    )
+    origin, loaded = json.loads(out.stdout)
+    assert Path(origin).resolve().is_relative_to((b.ROOT / "src").resolve())
+    return loaded
+
+
+def _under(name: str, package: str) -> bool:
+    return name == package or name.startswith(package + ".")
+
+
+@pytest.mark.parametrize(
+    "modules",
+    [("qa_agent.report",), ("qa_agent.report.markdown",), ("qa_agent.report.text",)],
+)
+def test_importing_the_pure_report_loads_no_adapter(modules: tuple[str, ...]) -> None:
+    loaded = loaded_after_import(*modules)
+    assert [m for m in loaded for banned in NOT_LOADED if _under(m, banned)] == []
+    ours = [m for m in loaded if _under(m, "qa_agent")]
+    unexpected = [
+        m
+        for m in ours
+        if m != "qa_agent"
+        and not any(_under(m, p) for p in ALLOWED_LOADED)
+        and not _under(m, BL014_EXCEPTION)
+    ]
+    assert unexpected == []
+
+
+def test_the_sys_modules_check_detects_an_adapter() -> None:
+    """The checker itself: importing the adapter does load the LLM package."""
+    loaded = loaded_after_import("qa_agent.report.cli")
+    assert any(_under(m, "qa_agent.llm") for m in loaded)
+    assert any(_under(m, "httpx") for m in loaded)
 
 
 @pytest.mark.parametrize("path", _modules(), ids=lambda p: p.name)
