@@ -1,0 +1,53 @@
+{
+  "pack_version": "1",
+  "contract": "triage-v1",
+  "cluster": {
+    "test_key": "vitest::src/hooks/__tests__/useSendStatus.test.ts::useSendStatus::marks message as sent",
+    "tool": "vitest",
+    "occurrences": 1
+  },
+  "deterministic_facts": {
+    "check_status": "FAIL",
+    "attempts": [
+      {
+        "n": 1,
+        "status": "FAILED"
+      }
+    ],
+    "base_status": "PASSED",
+    "changed_files_count": 1
+  },
+  "evidence": [
+    {
+      "ref": "E1",
+      "kind": "failure_message",
+      "source": "junit:vitest.xml#useSendStatus > marks message as sent",
+      "text": "AssertionError: expected 'pending' to be 'sent'"
+    },
+    {
+      "ref": "E2",
+      "kind": "test_source",
+      "source": "git:8b7d4e0:frontend/src/hooks/__tests__/useSendStatus.test.ts#L12-L22",
+      "text": "it('marks message as sent', async () => {\n  const { result } = renderHook(() => useSendStatus('msg-1'));\n  act(() => { result.current.send(); });\n  await new Promise((r) => setTimeout(r, 50));\n  expect(result.current.status).toBe('sent');\n});"
+    },
+    {
+      "ref": "E3",
+      "kind": "log_excerpt",
+      "source": "log:frontend/Run vitest#L30-L34",
+      "text": "FAIL src/hooks/__tests__/useSendStatus.test.ts > useSendStatus > marks message as sent\n  mock send API resolved after 63ms\nTest Files  1 failed | 41 passed (42)"
+    },
+    {
+      "ref": "E4",
+      "kind": "diff_hunk",
+      "source": "git:3f9a1c2..8b7d4e0:README.md",
+      "text": "@@ -1,3 +1,3 @@\n-# Message Manager\n+# Message Manager (v2)\n 학원 메시지 발송 도구"
+    }
+  ],
+  "allowed_categories": [
+    "PRODUCT_DEFECT",
+    "TEST_DEFECT",
+    "ENVIRONMENT",
+    "FLAKY",
+    "TO_INVESTIGATE"
+  ]
+}

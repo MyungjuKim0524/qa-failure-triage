@@ -171,3 +171,62 @@ def run_state_ids() -> tuple:
 
 
 BEFORE_IDS = run_state_ids()
+
+
+# ------------------------------------------------------------------ T-109b helpers
+REPLAY_DIR = ROOT / "examples" / "replay"
+RECORDINGS_DIR = REPLAY_DIR / "recordings"
+PROBE_PACK = REPLAY_DIR / "probes" / "pack-05-no-injection.json"
+
+# Synthetic stand-ins for ids the platform returns (never real ones).
+SYNTH_SESSION_ID = "00000000-0000-4000-8000-00000000c0de"
+SYNTH_DECISION_ID = "synthdecision-0000-0001"
+SYNTH_CHECKSUM = "synthchecksum0000000000000000001"
+
+
+def platform_guardrail(blocked: bool = False, action: str = "allow") -> dict:
+    """``guardrail`` object shaped like the T-108 spike responses (synthetic values)."""
+
+    def side() -> dict:
+        return {
+            "status": "applied",
+            "action": action,
+            "model": "synth-guard",
+            "route": "synth-route",
+            "fallback_used": False,
+            "latency_ms": 12.5,
+            "policy_version": 1,
+            "decision_id": SYNTH_DECISION_ID,
+            "categories": [],
+        }
+
+    return {
+        "blocked": blocked,
+        "input": side(),
+        "output": side(),
+        "policy_version": 1,
+        "policy_checksum": SYNTH_CHECKSUM,
+    }
+
+
+def spike_envelope(text: object, *, echo: str = "", guardrail: object = None) -> dict:
+    """Response body shaped like the T-108 spike: the pack echoed back, a session id,
+    the answer at the canonical path and a platform ``guardrail``."""
+    body = {
+        "outputs": [
+            {
+                "inputs": {"input_value": echo},
+                "outputs": [
+                    {"results": {"message": {"text": text, "session_id": SYNTH_SESSION_ID}}}
+                ],
+            }
+        ],
+        "session_id": SYNTH_SESSION_ID,
+    }
+    body["guardrail"] = platform_guardrail() if guardrail is None else guardrail
+    return body
+
+
+def fenced(answer: dict) -> str:
+    """Answer text as the platform returns it: one whole ```json fence (MEAS-001)."""
+    return "```json\n" + json.dumps(answer, ensure_ascii=False, indent=2) + "\n```"

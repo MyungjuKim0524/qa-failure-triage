@@ -10,8 +10,15 @@ Answer text: ``outputs[0].outputs[0].results.message.text``.
 - Redirects are not followed (the key would go to another URL); a redirect is FATAL.
 - An HTTP 2xx whose body is not JSON or lacks the answer path is INVALID, not OK: the
   platform answers session-limit and similar notices with HTTP 200 (AC-022).
-- ``session_id`` is not sent; whether to reuse sessions is decided by the T-108 spike
-  (T-109b).
+- The request body has exactly the three documented fields. ``session_id`` is never
+  sent, so every pack gets a new session (T-109b, from MEAS-001: a sent ``session_id``
+  is reused, and evaluation needs independent calls per pack). A payload that is not
+  exactly a ``str`` is not sent (INC-001: hidden attributes must not reach the body).
+- ``guardrail.blocked`` true in a 2xx body is PLATFORM_BLOCKED (PROVIDER_INVALID, not
+  retried); a ``guardrail`` that is present but unreadable is INVALID. A missing
+  ``guardrail`` is accepted: the platform check never replaces this project's guardrails.
+- Replies carry only a summary of ``guardrail`` (status codes) and response
+  diagnostics (content type, server, body size, a short error code), never content.
 """
 
 from __future__ import annotations
@@ -26,13 +33,25 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from qa_agent.llm.provider import PROMPT_VERSION, ProviderReply, ReplyKind
+from qa_agent.llm.provider import (
+    PROMPT_VERSION,
+    PlatformGuardrail,
+    ProviderReply,
+    ReplyKind,
+    ResponseDiagnostics,
+)
 
 URL_ENV = "QA_BEMYAGENT_URL"
 KEY_ENV = "QA_BEMYAGENT_API_KEY"
 RUN_PATH_SUFFIX = "/agent/v1/run"
 DEFAULT_TIMEOUT_S = 120.0  # Playground answers took up to about one minute (T-108)
 MAX_BODY_BYTES = 1_000_000
+MAX_ERROR_BODY_BYTES = 16_384  # error bodies are read only for an error code
+REQUEST_FIELDS = ("input_value", "input_type", "output_type")  # ARCHITECTURE, INC-001
+_WORD = re.compile(r"^[A-Za-z0-9_\-]{1,32}$")
+_CODE = re.compile(r"^[A-Za-z0-9_.:\-]{1,64}$")
+_HEADER_VALUE = re.compile(r"^[A-Za-z0-9 ._/;=+,()\-]{1,100}$")
+_MAX_CATEGORIES = 10
 _KEY_OK = re.compile(r"^[\x21-\x7e]+$")  # printable ASCII, no spaces (header-safe)
 _RETRY_AFTER = re.compile(r"^\s*([0-9]{1,6})(?:\.[0-9]+)?\s*$")
 
@@ -68,6 +87,89 @@ def _answer_text(body: Any) -> str | None:
             return None
         node = node[step]
     return node if isinstance(node, str) else None
+
+
+def _word(value: Any) -> str | None:
+    if value is None:
+        return None
+    return value if isinstance(value, str) and _WORD.fullmatch(value) else "?"
+
+
+def _platform_guardrail(body: Any) -> tuple[bool, PlatformGuardrail | None]:
+    """``(readable, summary)`` of ``body["guardrail"]``: ``(True, None)`` when absent,
+    ``(False, None)`` when present but not an object with a boolean ``blocked``."""
+    if not isinstance(body, dict) or "guardrail" not in body:
+        return True, None
+    node = body["guardrail"]
+    if not isinstance(node, dict) or type(node.get("blocked")) is not bool:
+        return False, None
+    sides = {}
+    for side in ("input", "output"):
+        part = node.get(side)
+        part = part if isinstance(part, dict) else {}
+        sides[side] = (_word(part.get("status")), _word(part.get("action")))
+    categories: list[str] = []
+    for side in ("input", "output"):
+        part = node.get(side)
+        items = part.get("categories") if isinstance(part, dict) else None
+        if isinstance(items, list):
+            categories.extend(_word(item) or "?" for item in items)
+    return True, PlatformGuardrail(
+        blocked=node["blocked"],
+        input_status=sides["input"][0],
+        input_action=sides["input"][1],
+        output_status=sides["output"][0],
+        output_action=sides["output"][1],
+        categories=tuple(categories[:_MAX_CATEGORIES]),
+    )
+
+
+def _header(headers: httpx.Headers, name: str) -> str | None:
+    value = headers.get(name)
+    if value is None:
+        return None
+    return value if _HEADER_VALUE.fullmatch(value) else "?"
+
+
+def _error_code(body: Any) -> str | None:
+    if not isinstance(body, dict):
+        return None
+    for key in ("code", "error_code", "error", "detail", "type"):
+        value = body.get(key)
+        if isinstance(value, dict):
+            value = value.get("code", value.get("type"))
+        if isinstance(value, str) and _CODE.fullmatch(value):
+            return value
+    return None
+
+
+def _diagnostics(
+    response: httpx.Response, body_bytes: int | None = None, error_code: str | None = None
+) -> ResponseDiagnostics:
+    return ResponseDiagnostics(
+        content_type=_header(response.headers, "content-type"),
+        server=_header(response.headers, "server"),
+        body_bytes=body_bytes,
+        error_code=error_code,
+    )
+
+
+def _error_body_diagnostics(response: httpx.Response) -> ResponseDiagnostics:
+    """Reads at most MAX_ERROR_BODY_BYTES of an error body, for its size and code only.
+    A failure while reading never changes how the status is classified."""
+    data = bytearray()
+    try:
+        for chunk in response.iter_bytes():
+            data.extend(chunk)
+            if len(data) > MAX_ERROR_BODY_BYTES:
+                return _diagnostics(response)
+    except httpx.HTTPError:
+        return _diagnostics(response)
+    try:
+        code = _error_code(json.loads(bytes(data))) if data else None
+    except (ValueError, RecursionError):
+        code = None
+    return _diagnostics(response, len(data), code)
 
 
 def _retry_after(headers: httpx.Headers) -> float | None:
@@ -141,6 +243,8 @@ class BeMyAgentProvider:
         self.close()
 
     def transmit(self, payload: str) -> ProviderReply:
+        if type(payload) is not str:  # INC-001: a str subclass may carry hidden attributes
+            return ProviderReply(ReplyKind.FATAL, reason="PAYLOAD_NOT_STR")
         request_body = {"input_value": payload, "input_type": "chat", "output_type": "chat"}
         request = self._client.build_request(
             "POST",
@@ -188,19 +292,58 @@ class BeMyAgentProvider:
                 latency_ms=latency,
                 reason=f"HTTP_{status}",
                 retry_after_s=_retry_after(response.headers),
+                diagnostics=_diagnostics(response),
             )
         if 300 <= status < 400:
-            return ProviderReply(ReplyKind.FATAL, status, latency, reason="REDIRECT_NOT_FOLLOWED")
+            return ProviderReply(
+                ReplyKind.FATAL,
+                status,
+                latency,
+                reason="REDIRECT_NOT_FOLLOWED",
+                diagnostics=_diagnostics(response),
+            )
         if not 200 <= status < 300:
-            return ProviderReply(ReplyKind.FATAL, status, latency, reason=f"HTTP_{status}")
+            return ProviderReply(
+                ReplyKind.FATAL,
+                status,
+                latency,
+                reason=f"HTTP_{status}",
+                diagnostics=_error_body_diagnostics(response),
+            )
         content = response.content
+        diagnostics = _diagnostics(response, len(content))
+
+        def invalid(reason: str, guardrail: PlatformGuardrail | None = None) -> ProviderReply:
+            return ProviderReply(
+                ReplyKind.INVALID,
+                status,
+                latency,
+                reason=reason,
+                guardrail=guardrail,
+                diagnostics=diagnostics,
+            )
+
         if len(content) > MAX_BODY_BYTES:
-            return ProviderReply(ReplyKind.INVALID, status, latency, reason="BODY_TOO_LARGE")
+            return invalid("BODY_TOO_LARGE")
         try:
             body = json.loads(content)
         except (ValueError, RecursionError):  # RecursionError: deeply nested body
-            return ProviderReply(ReplyKind.INVALID, status, latency, reason="BODY_NOT_JSON")
+            return invalid("BODY_NOT_JSON")
+        readable, guardrail = _platform_guardrail(body)
+        if not readable:
+            return invalid("GUARDRAIL_UNREADABLE")
+        if guardrail is not None and guardrail.blocked:
+            return ProviderReply(
+                ReplyKind.PLATFORM_BLOCKED,
+                status,
+                latency,
+                reason="PLATFORM_GUARDRAIL_BLOCKED",
+                guardrail=guardrail,
+                diagnostics=diagnostics,
+            )
         text = _answer_text(body)
         if text is None:
-            return ProviderReply(ReplyKind.INVALID, status, latency, reason="ANSWER_PATH_MISSING")
-        return ProviderReply(ReplyKind.OK, status, latency, text=text)
+            return invalid("ANSWER_PATH_MISSING", guardrail)
+        return ProviderReply(
+            ReplyKind.OK, status, latency, text=text, guardrail=guardrail, diagnostics=diagnostics
+        )

@@ -15,7 +15,8 @@ Retries (ARCHITECTURE "failure handling", SEC-002, AC-022):
 - 429 / 408 / 5xx / connection error: exponential backoff, at most 3 retries,
 - timeout: 1 retry,
 - HTTP 2xx that is not a valid answer (notice, non-JSON, schema violation): 1 retry,
-- guardrail block, other 4xx, redirect, ungrounded answer: no retry.
+- guardrail block, other 4xx, redirect, ungrounded answer: no retry,
+- platform guardrail block (``guardrail.blocked``): PROVIDER_INVALID, no retry (MEAS-001).
 
 When the last attempt is not ACCEPTED the cluster stays ``TO_INVESTIGATE``. Nothing here
 reads or writes check statuses or run verdicts (AC-024); the result is analysis data only.
@@ -103,6 +104,14 @@ class AnalysisSink(Protocol):
     def __call__(self, record: AnalysisRecord) -> None: ...
 
 
+class ReplyObserver(Protocol):
+    """Read-only hook called after each attempt is recorded, with the provider reply
+    (None when the input guardrail blocked the send). It cannot change the record or
+    the outcome; it is for callers that keep reply metadata (``qa-agent llm call``)."""
+
+    def __call__(self, record: AnalysisRecord, reply: ProviderReply | None) -> None: ...
+
+
 class JsonlAnalysisLog:
     """Appends analysis records as JSON lines (``data/logs/analysis.jsonl``)."""
 
@@ -158,6 +167,7 @@ class TriageAnalyzer:
         max_clusters_per_run: int = DEFAULT_MAX_CLUSTERS_PER_RUN,
         clock: Callable[[], str] = _now,
         new_id: Callable[[], str] = _new_id,
+        reply_observer: ReplyObserver | None = None,
     ) -> None:
         if type(max_clusters_per_run) is not int or max_clusters_per_run < 1:
             raise ValueError("max_clusters_per_run must be a positive int")
@@ -176,6 +186,7 @@ class TriageAnalyzer:
         self._clusters = 0
         self._clock = clock
         self._new_id = new_id
+        self._reply_observer = reply_observer
         self._sent_payload: str | None = None  # set by _transmit, read under the lock
 
     @property
@@ -199,8 +210,15 @@ class TriageAnalyzer:
             record, validation, reply = self._attempt(pack, run_id, cluster_ref, len(records) + 1)
             records.append(record)
             self._analysis_log(record)
+            if self._reply_observer is not None:
+                self._reply_observer(record, reply)
 
-            if record.outcome is AnalysisOutcome.PROVIDER_INVALID and invalid < MAX_INVALID_RETRIES:
+            platform_blocked = reply is not None and reply.kind is ReplyKind.PLATFORM_BLOCKED
+            if (
+                record.outcome is AnalysisOutcome.PROVIDER_INVALID
+                and not platform_blocked
+                and invalid < MAX_INVALID_RETRIES
+            ):
                 invalid += 1
                 continue
             if reply is not None and reply.kind is ReplyKind.TRANSIENT:
@@ -243,7 +261,7 @@ class TriageAnalyzer:
         elif reply.kind is ReplyKind.OK:
             validation = self._validate(reply.text or "", sent_payload)
             outcome, reason = validation.outcome, validation.reason
-        elif reply.kind is ReplyKind.INVALID:
+        elif reply.kind in (ReplyKind.INVALID, ReplyKind.PLATFORM_BLOCKED):
             outcome, reason = AnalysisOutcome.PROVIDER_INVALID, reply.reason
         else:
             outcome, reason = AnalysisOutcome.PROVIDER_ERROR, reply.reason
