@@ -610,6 +610,45 @@ def test_one_letter_last_name_word_before_a_drive_root_is_not_stored(path, expec
     assert validation.mask_counts == {"WINDOWS_USER_PATH": 1}
 
 
+BARE_VALUE_TEXTS = {
+    "dot-key-colon-quoted": ('password={A}.token: "{B}"', 'password={K} "{K}"'),
+    "paren-key-single-quoted": ("API_KEY={A})token='{B}'", "API_KEY={K}'{K}'"),
+    "pipe-key-quoted-with-space": (
+        'user=bob|password={A}|token="{B} x"',
+        'user=bob|password={K}"{K}"',
+    ),
+    "dot-key-equals-quoted": ('password={A}.token="{B}"', 'password={K}"{K}"'),
+    "dash-key-colon-quoted": ('password={A}-token: "{B}"', 'password={K} "{K}"'),
+}
+
+
+@pytest.mark.parametrize("label", sorted(BARE_VALUE_TEXTS))
+def test_value_after_a_bare_secret_value_is_not_stored_from_the_output(label):
+    """FU-009 (BL-009): the one-pass re-scan masks the value of a secret key that a bare
+    value runs into, so neither value is stored and the answer is not rejected."""
+    a, b, k = "SYNTHfu9outA1", "SYNTHfu9outB1", "[MASKED:SECRET_KV]"
+    text, expected = (t.format(A=a, B=b, K=k) for t in BARE_VALUE_TEXTS[label])
+    validation = run(base01(hypothesis=f"근거 {text} 참조(E1)", next_check=f"{text} 확인"))
+    assert validation.outcome is AnalysisOutcome.ACCEPTED
+    for value in output_strings(validation):
+        assert a not in value and b not in value
+    assert validation.output.next_check == f"{expected} 확인"
+    assert validation.mask_counts == {"SECRET_KV": 4}
+
+
+def test_marker_label_inside_a_bare_value_is_no_next_key():
+    """FU-009: the stop before a following key does not read a marker label as that key.
+    After one pass "password=[MASKED:SECRET_KV] :c$\\Users\\[MASKED:...]" holds no
+    unmasked value, so the answer is accepted, not rejected as a residual."""
+    text = "password=SYNTHfu9lbA1 :c$\\Users\\fixture-lb1/proj/a.py"
+    validation = run(base01(next_check=f"{text} 확인"))
+    assert validation.outcome is AnalysisOutcome.ACCEPTED
+    assert validation.output.next_check == (
+        "password=[MASKED:SECRET_KV] :c$\\Users\\[MASKED:WINDOWS_USER_PATH]/proj/a.py 확인"
+    )
+    assert validation.mask_counts == {"SECRET_KV": 1, "WINDOWS_USER_PATH": 1}
+
+
 def test_email_after_a_url_with_userinfo_is_accepted_and_masked():
     """FU-006 REVISE (N1): the userinfo exclusion is only for the '@' that ends it, so
     the one-pass re-scan masks the later email and does not reject the answer."""

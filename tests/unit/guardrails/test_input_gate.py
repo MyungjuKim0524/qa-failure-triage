@@ -278,6 +278,31 @@ def test_value_after_a_user_name_never_reaches_the_wire(pack01, tmp_path, label)
     assert result.audit.mask_count == 2
 
 
+# FU-009 (BL-009): a bare value that ran over the next secret key hid that key's value.
+BARE_VALUE_LINES = {
+    "dot-key-colon-quoted": 'password=SYNTHfu9gwA01.token: "SYNTHfu9gwB01"',
+    "paren-key-single-quoted": "API_KEY=SYNTHfu9gwA02)token='SYNTHfu9gwB02'",
+    "pipe-key-quoted-with-space": 'user=bob|password=SYNTHfu9gwA03|token="SYNTHfu9gwB03 x"',
+    "dot-key-equals-quoted": 'password=SYNTHfu9gwA04.token="SYNTHfu9gwB04"',
+    "dash-key-colon-quoted": 'password=SYNTHfu9gwA05-token: "SYNTHfu9gwB05"',
+}
+
+
+@pytest.mark.parametrize("label", sorted(BARE_VALUE_LINES))
+def test_value_after_a_bare_secret_value_never_reaches_the_wire(pack01, tmp_path, label):
+    line = BARE_VALUE_LINES[label]
+    n = line.split("SYNTHfu9gwA", 1)[1][:2]
+    data = pack01.model_dump(mode="json")
+    data["evidence"][0]["text"] += "\n" + line
+    pack = EvidencePack.model_validate(data)
+    result, transport, _ = _run(pack, Sanitizer.from_config(CONFIG_PATH, ENVIRON), tmp_path)
+    assert len(transport.requests) == 1 and result.audit.residual_count == 0
+    wire = transport.requests[0].content.decode("utf-8")
+    for value in (f"SYNTHfu9gwA{n}", f"SYNTHfu9gwB{n}"):
+        assert value not in wire, (label, value)
+    assert result.audit.mask_counts == {"SECRET_KV": 2}
+
+
 def test_marker_label_read_as_a_key_does_not_block_the_pack(pack01, tmp_path):
     # FU-006: the Sanitizer masks what its own markers make detectable (next pass), so
     # this pack is sent with every value masked instead of blocked on every retry.

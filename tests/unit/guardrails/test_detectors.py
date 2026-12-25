@@ -149,6 +149,86 @@ def test_non_secret_key_does_not_hide_a_following_secret_pair(sanitizer):
     assert report.mask_counts == {"SECRET_KV": 2}
 
 
+# FU-009 (BL-009): a bare value ran over the next secret key written without a space
+# ("<A>.token: ", "<A>)token=", "<A>|token="), so the value after that key's quote or
+# space was left in the text. Synthetic values only.
+_FU9_A, _FU9_B = "SYNTHfu9pwA01", "SYNTHfu9tkB02"
+FU009_FORMS = {
+    "dot-key-colon-quoted": ('password={A}.token: "{B}"', 'password={K} "{K}"'),
+    "paren-key-single-quoted": ("API_KEY={A})token='{B}'", "API_KEY={K}'{K}'"),
+    "pipe-key-quoted-with-space": (
+        'user=bob|password={A}|token="{B} x"',
+        'user=bob|password={K}"{K}"',
+    ),
+    "dot-key-equals-quoted": ('password={A}.token="{B}"', 'password={K}"{K}"'),
+    "dash-key-colon-quoted": ('password={A}-token: "{B}"', 'password={K} "{K}"'),
+}
+FU009_MORE_FORMS = {
+    "dot-key-colon-bare": ("password={A}.token: {B}", "password={K} {K}"),
+    "pipe-key-colon-bare": ("password={A}|token: {B}", "password={K} {K}"),
+    "dot-key-space-equals": ('password={A}.token = "{B}"', 'password={K} = "{K}"'),
+    "dot-key-quoted-key": ('password={A}.token": "{B}"', 'password={K}": "{K}"'),
+    "underscore-key": ('password={A}_token: "{B}"', 'password={K} "{K}"'),
+    "slash-key": ('password={A}/token: "{B}"', 'password={K} "{K}"'),
+    "dashed-keyword-key": ('password={A}.api-key: "{B}"', 'password={K} "{K}"'),
+    "json-escaped-quote": ('password={A}.token=\\"{B}\\"', 'password={K}\\"{K}\\"'),
+    # The key that follows may be the whole first value (it holds a keyword itself).
+    "value-holds-a-keyword": ('password=SYNTHtoken9: "{B}"', 'password={K} "{K}"'),
+}
+
+
+def _fu009(text: str) -> str:
+    return text.format(A=_FU9_A, B=_FU9_B, K=marker("SECRET_KV"))
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [*FU009_FORMS.values(), *FU009_MORE_FORMS.values()],
+    ids=[*FU009_FORMS, *FU009_MORE_FORMS],
+)
+@pytest.mark.parametrize("passes", [MAX_PASSES, 1], ids=["input", "one-pass"])
+def test_bare_value_does_not_hide_the_value_of_a_following_secret_key(text, expected, passes):
+    """FU-009: both values are masked, in one pass too (the output re-scan setting)."""
+    masked, report = Sanitizer(BUILTIN_DETECTORS, max_passes=passes).sanitize_text(_fu009(text))
+    assert masked == _fu009(expected)
+    assert _FU9_A not in masked and _FU9_B not in masked
+    assert report.mask_counts == {"SECRET_KV": 2}
+
+
+def test_bare_values_followed_by_keys_are_masked_along_a_whole_line(sanitizer):
+    text = _fu009(
+        'a=1|password={A}.token: "{B}" secret={A}x-pwd: "{B}y" token={A}z)secret=\'{B}q\''
+    )
+    masked, report = sanitizer.sanitize_text(text)
+    assert masked == _fu009('a=1|password={K} "{K}" secret={K} "{K}" token={K}\'{K}\'')
+    assert report.mask_counts == {"SECRET_KV": 6}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # FU-009 ④: a bare value that holds a keyword, '=', a URL query, base64 padding
+        # or a key-like piece is still masked whole, as before the fix (never less).
+        "password=ab.tokenizer",
+        "token=a.secret=b",
+        "api_key=https://h.internal/x?token=y",
+        "password=x.token=y.secret=z",
+        "token=abc:pwd=def",
+        "secret=QUJDREVGR0hJSktMTU5PUA==",
+        "secret=AbC+dEpwd9==",
+        "secret=AbC/xTokenQ=",
+        "DATABASE_PASSWORD=pg-pass:secret@host",
+        "password=pre-token=",
+        "passwd=Sy.Pass=word",
+    ],
+)
+def test_bare_value_holding_a_key_like_part_is_still_masked_whole(sanitizer, text):
+    key, _ = text.split("=", 1)
+    masked, report = sanitizer.sanitize_text(text)
+    assert masked == f"{key}={marker('SECRET_KV')}"
+    assert report.mask_counts == {"SECRET_KV": 1}
+
+
 # FU-005: a Git Bash user path (/c/Users/<name>) starts at any non-alphanumeric
 # character, like the drive-letter form. The punctuation that used to be excluded
 # ('-', '.', '/', '_') begins a user path in practice: diff removed lines, relative
@@ -329,6 +409,8 @@ def test_user_name_stops_before_a_drive_root_after_punctuation(sanitizer, text, 
         ("C:\\Users\\Fixture Sw J$\\x", "C:\\Users\\{W}\\x"),
         # "Users" must be followed by a separator to be a user path root.
         ("C:\\Users\\Fixture D:\\Usersfx\\x", "C:\\Users\\{W}:\\Usersfx\\x"),
+        # ... and must be "Users", not "User" (FU-009, REV-016 N-2).
+        ("C:\\Users\\Fixture J$\\User\\x", "C:\\Users\\{W}\\User\\x"),
         # Undelimited words (three-word fallback): the third word "J$" is no root.
         (
             "C:\\Users\\Fixtureswallowlongfirstwordnineteenaa Fixtureswallowlongsecondword19"
@@ -359,6 +441,18 @@ def test_user_name_runs_over_a_drive_root_that_starts_no_user_path(sanitizer, te
 def test_user_name_stops_before_any_form_of_a_user_path_root(sanitizer, text, expected):
     masked, report = sanitizer.sanitize_text(text)
     assert masked == expected.format(W=marker("WINDOWS_USER_PATH"))
+    assert report.mask_counts == {"WINDOWS_USER_PATH": 2}
+
+
+@pytest.mark.parametrize("letter", ["\u212a", "\u017f", "\u0131", "\u0130"])
+def test_user_name_stops_before_a_root_whose_letter_the_detector_start_accepts(sanitizer, letter):
+    # FU-009 (REV-016 N-3): the detector start matches its drive letter case-insensitively,
+    # which also takes these non-ASCII letters (KELVIN SIGN, long s, dotless i, dotted I).
+    # The stop root uses the same letter class, so the next user name is not left over.
+    text = f"C:\\Users\\fixture-n3a {letter}:\\Users\\fixture-n3b\\x"
+    masked, report = sanitizer.sanitize_text(text)
+    w = marker("WINDOWS_USER_PATH")
+    assert masked == f"C:\\Users\\{w} {letter}:\\Users\\{w}\\x"
     assert report.mask_counts == {"WINDOWS_USER_PATH": 2}
 
 
@@ -585,6 +679,17 @@ ADVERSARIAL = {
     "users-path-then-key": "/c/Users/a b token=" * 630,
     "overlapping-spans-in-one-line": "Authorization: token " + "q@c.example token=x " * 590,
     "secret-kv-around-tokens": 'token="' + (_JWT_LIKE + " ") * 300 + '"',
+    # FU-009: the bare value that stops before a following secret key.
+    "secret-kv-bare-chain-of-keys": "password=" + "a.token=" * 1500,
+    "secret-kv-bare-keys-without-separator": "password=x" + "|token" * 2000,
+    "secret-kv-bare-keyword-runs-before-pipe": "password=" + ("|" + "token" * 9) * 260,
+    "secret-kv-bare-dotted-run-then-colon": "password=" + "x." * 6000 + "token:",
+    "secret-kv-bare-quoted-chain": 'password=a.token: "' * 600,
+    "secret-kv-bare-equals-run": "token=" * 2000,
+    # The stop is tried only at a key boundary; tried at every position of a key run
+    # (or after every '_'), these took 15 s and 7 s.
+    "secret-kv-bare-long-key-char-run": "password=" + "a" * 11990,
+    "secret-kv-bare-underscore-run": "password=" + "a_" * 5995,
 }
 
 
