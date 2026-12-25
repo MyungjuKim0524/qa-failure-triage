@@ -1,6 +1,6 @@
 # 현재 상태
 
-상태: BUILD 진행(P0·G0 완료, 줄기 A T-103·T-102·T-104, B T-106·FU-001·T-109a·T-110, C T-201·FU-002·003·T-207a·T-202·T-203 병합. 줄기 A T-105·T-107, B FU-005·FU-006·FU-009, C T-204·T-205·FU-007 병합. 진행(2026-12-26, DEC-033): B FU-010(토큰 앞 경계, L3), A T-111(Markdown 리포트). 실제 데이터 pack 외부 전송은 FU-010 병합 뒤. 새 Task 시작은 사용자 지시로 보류(2026-12-25). T-108 스파이크 완료(v0.2), v0.1·v0.3 검수 상태 확인 필요, DEC-022) | 버전: 0.2 | 담당/승인: 프로젝트 오너
+상태: BUILD 진행(P0·G0 완료, 줄기 A T-103·T-102·T-104, B T-106·FU-001·T-109a·T-110, C T-201·FU-002·003·T-207a·T-202·T-203 병합. 줄기 A T-105·T-107, B FU-005·FU-006·FU-009, C T-204·T-205·FU-007 병합. 진행(2026-12-26, DEC-033): B FU-010(토큰 앞 경계, L3), A T-111(Markdown 리포트, 검수 REV-019 REVISE → 같은 브랜치 수정). 실제 데이터 pack 외부 전송은 FU-010 병합 뒤. 새 Task 시작은 사용자 지시로 보류(2026-12-25). T-108 스파이크 완료(v0.2), v0.1·v0.3 검수 상태 확인 필요, DEC-022) | 버전: 0.2 | 담당/승인: 프로젝트 오너
 
 ## 프로젝트 목적 / 대상 / 제약 / 비목표
 - **목적**: CI 테스트 증적을 보존하고 결정적으로 판정한다. 실패 원인 후보는 근거가 검증된 LLM 분석으로 제시하는 Evidence-driven QA Agent(`qa-failure-triage`)다. 1인 개발 공개 프로젝트다.
@@ -25,7 +25,7 @@
 | 작업 | `docs/engineering/TASKS.md` | **v0.2** 병렬 실행 묶음 추가 |
 | 결정 | `docs/records/DECISIONS.md` | DEC-001~033 (DEC-020 SafeXml 상한, DEC-021 입력 가드레일 해석, DEC-022 릴리즈 검수 지연 대응, DEC-023 T-202 준비·lab 저장소, DEC-024 T-104 판정 해석·카탈로그 중복, DEC-025 모델 후보 결원 규칙, DEC-026 출력 가드레일 해석, DEC-027 attempt 이력 판정·분류 해석, DEC-028 FU-005 병합과 S-1 처리 순서, DEC-029 T-107 PackBuilder 해석, DEC-030 FU-006 검수 처리·외부 전송 조건, DEC-031 마스킹 합성 규칙, DEC-032 SECRET_KV bare 값 정지 규칙, DEC-033 FU-010·T-111 병렬과 전송 조건) |
 | 배포 | `docs/engineering/DEPLOYMENT.md` | 작성됨(T-108 진행 중, 1~6단계 결과 반영, 릴리즈 2건 검수 중) |
-| 검증 기록 | `docs/records/VERIFICATION.md` | v0.1 REV-001~003(줄기 첫 Task 독립 검수), REV-004(T-102 재검증), REV-005·006(줄기 B), REV-007·008(줄기 C), REV-009(T-104), REV-010(독립 설계 검토), REV-011(T-110), REV-012(T-105), REV-013(FU-005), REV-014(T-107), REV-015(FU-006 1차 검수), REV-016(FU-006 재검수), REV-017(FU-009 1차 검수), REV-018(FU-009 재검수), 병렬 실행 지표 |
+| 검증 기록 | `docs/records/VERIFICATION.md` | v0.1 REV-001~003(줄기 첫 Task 독립 검수), REV-004(T-102 재검증), REV-005·006(줄기 B), REV-007·008(줄기 C), REV-009(T-104), REV-010(독립 설계 검토), REV-011(T-110), REV-012(T-105), REV-013(FU-005), REV-014(T-107), REV-015(FU-006 1차 검수), REV-016(FU-006 재검수), REV-017(FU-009 1차 검수), REV-018(FU-009 재검수), REV-019(T-111), 병렬 실행 지표 |
 
 ## 기준 커밋 / 브랜치 / 실행 환경
 - 저장소: https://github.com/MyungjuKim0524/qa-failure-triage (공개, `main`). 기준 커밋은 첫 커밋(설계 문서)이다.
@@ -99,7 +99,7 @@
 - 읽을 문서: AGENTS.md, 이 문서, TASKS.md의 해당 행과 §병렬 실행 묶음, FOUNDATION B-2(작업 공간), PRD의 해당 AC, ARCHITECTURE의 해당 절
 
 ## 마지막 갱신 시점
-- 2026-12-25(FU-007·T-107 병합, REV-014·REV-015, DEC-029, ARCHITECTURE Evidence Pack 규칙, FU-008, BL-008·BL-009; FU-006 오너 결정 DEC-030, FU-009; FU-006 병합 REV-016·DEC-031, BL-010; FU-009 시작; 2026-12-26 FU-009 검수 REV-017, BL-011·BL-012; FU-009 병합 REV-018·DEC-032; DEC-033 FU-010·T-111 시작)
+- 2026-12-25(FU-007·T-107 병합, REV-014·REV-015, DEC-029, ARCHITECTURE Evidence Pack 규칙, FU-008, BL-008·BL-009; FU-006 오너 결정 DEC-030, FU-009; FU-006 병합 REV-016·DEC-031, BL-010; FU-009 시작; 2026-12-26 FU-009 검수 REV-017, BL-011·BL-012; FU-009 병합 REV-018·DEC-032; DEC-033 FU-010·T-111 시작; T-111 검수 REV-019 REVISE)
 
 ## 기반 및 서비스 생명주기 상태
 - FOUNDATION A 확인, B 실행(2026-12-21)
