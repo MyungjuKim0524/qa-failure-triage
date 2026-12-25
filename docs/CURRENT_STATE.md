@@ -25,7 +25,7 @@
 | 작업 | `docs/engineering/TASKS.md` | **v0.2** 병렬 실행 묶음 추가 |
 | 결정 | `docs/records/DECISIONS.md` | DEC-001~031 (DEC-020 SafeXml 상한, DEC-021 입력 가드레일 해석, DEC-022 릴리즈 검수 지연 대응, DEC-023 T-202 준비·lab 저장소, DEC-024 T-104 판정 해석·카탈로그 중복, DEC-025 모델 후보 결원 규칙, DEC-026 출력 가드레일 해석, DEC-027 attempt 이력 판정·분류 해석, DEC-028 FU-005 병합과 S-1 처리 순서, DEC-029 T-107 PackBuilder 해석, DEC-030 FU-006 검수 처리·외부 전송 조건, DEC-031 마스킹 합성 규칙) |
 | 배포 | `docs/engineering/DEPLOYMENT.md` | 작성됨(T-108 진행 중, 1~6단계 결과 반영, 릴리즈 2건 검수 중) |
-| 검증 기록 | `docs/records/VERIFICATION.md` | v0.1 REV-001~003(줄기 첫 Task 독립 검수), REV-004(T-102 재검증), REV-005·006(줄기 B), REV-007·008(줄기 C), REV-009(T-104), REV-010(독립 설계 검토), REV-011(T-110), REV-012(T-105), REV-013(FU-005), REV-014(T-107), REV-015(FU-006 1차 검수), REV-016(FU-006 재검수), 병렬 실행 지표 |
+| 검증 기록 | `docs/records/VERIFICATION.md` | v0.1 REV-001~003(줄기 첫 Task 독립 검수), REV-004(T-102 재검증), REV-005·006(줄기 B), REV-007·008(줄기 C), REV-009(T-104), REV-010(독립 설계 검토), REV-011(T-110), REV-012(T-105), REV-013(FU-005), REV-014(T-107), REV-015(FU-006 1차 검수), REV-016(FU-006 재검수), REV-017(FU-009 1차 검수), 병렬 실행 지표 |
 
 ## 기준 커밋 / 브랜치 / 실행 환경
 - 저장소: https://github.com/MyungjuKim0524/qa-failure-triage (공개, `main`). 기준 커밋은 첫 커밋(설계 문서)이다.
@@ -80,7 +80,7 @@
 | 3 | 실제 실패 5건의 정답 라벨 | T-206에서 함께 진행 |
 | 4 | Docker 데몬 미기동 | 줄기 D 시작(12/24 예상) 전에 사용자가 Docker Desktop 기동 |
 | 5 | be-myagent 릴리즈 검수: v0.2(Opus) 완료(3분), Sonnet 계열 v0.1·v0.3 미완료(원인 미상) | 사용자가 검수 상태를 알려 준다. T-208 시작까지 Sonnet 릴리즈가 없으면 Opus 단일 후보로 진행하고 AC-050은 BLOCKED(DEC-025) |
-| 6 | FU-009(SECRET_KV bare 값 삼킴, L3) 진행 중 | 오너 승인으로 시작(2026-12-25, 범위는 TASKS FU-009 행). 독립 재검수 후 병합. 실제 데이터 pack 외부 전송(T-109b 실제 pack, T-112, 평가 배치)의 선행 조건(DEC-030) |
+| 6 | FU-009(SECRET_KV bare 값 삼킴, L3) 진행 중 | 오너 승인으로 시작(2026-12-25). 구현 `6027a3a`, L3 검수 REVISE(블로커 0, REV-017), REVISE 1회차 진행(범위는 TASKS FU-009 행). 재검수 PASS 후 병합. 실제 데이터 pack 외부 전송(T-109b 실제 pack, T-112, 평가 배치)의 선행 조건(DEC-030) |
 
 **2026-12-21 확정 사항**
 - **커밋·push·병합 권한(승인됨)**: 줄기 세션은 자기 브랜치(`s-<줄기>/…`)에만 커밋·push한다(개인정보·비밀 스캔 통과 후). `main` 병합은 Main이 CI 통과를 확인하고 수행하며 사용자에게는 일 단위로 보고한다. 줄기 세션은 `main`에 직접 push·병합하지 않는다. force push, 태그, 원격 저장소 설정 변경은 사용자 승인 대상이다.
@@ -98,7 +98,7 @@
 - 읽을 문서: AGENTS.md, 이 문서, TASKS.md의 해당 행과 §병렬 실행 묶음, FOUNDATION B-2(작업 공간), PRD의 해당 AC, ARCHITECTURE의 해당 절
 
 ## 마지막 갱신 시점
-- 2026-12-25(FU-007·T-107 병합, REV-014·REV-015, DEC-029, ARCHITECTURE Evidence Pack 규칙, FU-008, BL-008·BL-009; FU-006 오너 결정 DEC-030, FU-009; FU-006 병합 REV-016·DEC-031, BL-010; FU-009 시작)
+- 2026-12-25(FU-007·T-107 병합, REV-014·REV-015, DEC-029, ARCHITECTURE Evidence Pack 규칙, FU-008, BL-008·BL-009; FU-006 오너 결정 DEC-030, FU-009; FU-006 병합 REV-016·DEC-031, BL-010; FU-009 시작; 2026-12-26 FU-009 검수 REV-017, BL-011·BL-012)
 
 ## 기반 및 서비스 생명주기 상태
 - FOUNDATION A 확인, B 실행(2026-12-21)
