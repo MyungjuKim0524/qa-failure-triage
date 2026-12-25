@@ -1,6 +1,6 @@
 # 현재 상태
 
-상태: BUILD 진행(P0·G0 완료, 줄기 A T-103·T-102·T-104, B T-106·FU-001·T-109a·T-110, C T-201·FU-002·003·T-207a·T-202·T-203 병합. 줄기 A T-105·T-107, B FU-005·FU-006·FU-009, C T-204·T-205·FU-007 병합. 진행(2026-12-26, DEC-033): B FU-010(토큰 앞 경계, L3), A T-111(Markdown 리포트, 검수 REV-019 REVISE → 같은 브랜치 수정). 실제 데이터 pack 외부 전송은 FU-010 병합 뒤. 새 Task 시작은 사용자 지시로 보류(2026-12-25). T-108 스파이크 완료(v0.2), v0.1·v0.3 검수 상태 확인 필요, DEC-022) | 버전: 0.2 | 담당/승인: 프로젝트 오너
+상태: BUILD 진행(P0·G0 완료, 줄기 A T-103·T-102·T-104, B T-106·FU-001·T-109a·T-110, C T-201·FU-002·003·T-207a·T-202·T-203 병합. 줄기 A T-105·T-107·T-111, B FU-005·FU-006·FU-009, C T-204·T-205·FU-007 병합. 진행(2026-12-26, DEC-033): B FU-010(토큰 앞 경계, L3, 독립 검수 중). 실제 데이터 pack 외부 전송은 FU-010 병합 뒤. 새 Task 시작은 사용자 지시로 보류(2026-12-25). T-108 스파이크 완료(v0.2), v0.1·v0.3 검수 상태 확인 필요, DEC-022) | 버전: 0.2 | 담당/승인: 프로젝트 오너
 
 ## 프로젝트 목적 / 대상 / 제약 / 비목표
 - **목적**: CI 테스트 증적을 보존하고 결정적으로 판정한다. 실패 원인 후보는 근거가 검증된 LLM 분석으로 제시하는 Evidence-driven QA Agent(`qa-failure-triage`)다. 1인 개발 공개 프로젝트다.
@@ -23,9 +23,9 @@
 | 기술 설계 | `docs/engineering/ARCHITECTURE.md` | v0.1 APPROVED |
 | 기반 | `docs/engineering/FOUNDATION.md` | A 확인 / B 실행(T-002) / B-2 병렬 작업 공간 절차 추가 |
 | 작업 | `docs/engineering/TASKS.md` | **v0.2** 병렬 실행 묶음 추가 |
-| 결정 | `docs/records/DECISIONS.md` | DEC-001~034 (DEC-020 SafeXml 상한, DEC-021 입력 가드레일 해석, DEC-022 릴리즈 검수 지연 대응, DEC-023 T-202 준비·lab 저장소, DEC-024 T-104 판정 해석·카탈로그 중복, DEC-025 모델 후보 결원 규칙, DEC-026 출력 가드레일 해석, DEC-027 attempt 이력 판정·분류 해석, DEC-028 FU-005 병합과 S-1 처리 순서, DEC-029 T-107 PackBuilder 해석, DEC-030 FU-006 검수 처리·외부 전송 조건, DEC-031 마스킹 합성 규칙, DEC-032 SECRET_KV bare 값 정지 규칙, DEC-033 FU-010·T-111 병렬과 전송 조건, DEC-034 리포트 근거 링크 대상(AC-027)) |
+| 결정 | `docs/records/DECISIONS.md` | DEC-001~035 (DEC-020 SafeXml 상한, DEC-021 입력 가드레일 해석, DEC-022 릴리즈 검수 지연 대응, DEC-023 T-202 준비·lab 저장소, DEC-024 T-104 판정 해석·카탈로그 중복, DEC-025 모델 후보 결원 규칙, DEC-026 출력 가드레일 해석, DEC-027 attempt 이력 판정·분류 해석, DEC-028 FU-005 병합과 S-1 처리 순서, DEC-029 T-107 PackBuilder 해석, DEC-030 FU-006 검수 처리·외부 전송 조건, DEC-031 마스킹 합성 규칙, DEC-032 SECRET_KV bare 값 정지 규칙, DEC-033 FU-010·T-111 병렬과 전송 조건, DEC-034 리포트 근거 링크 대상(AC-027), DEC-035 비신뢰 문자열 표시 규칙) |
 | 배포 | `docs/engineering/DEPLOYMENT.md` | 작성됨(T-108 진행 중, 1~6단계 결과 반영, 릴리즈 2건 검수 중) |
-| 검증 기록 | `docs/records/VERIFICATION.md` | v0.1 REV-001~003(줄기 첫 Task 독립 검수), REV-004(T-102 재검증), REV-005·006(줄기 B), REV-007·008(줄기 C), REV-009(T-104), REV-010(독립 설계 검토), REV-011(T-110), REV-012(T-105), REV-013(FU-005), REV-014(T-107), REV-015(FU-006 1차 검수), REV-016(FU-006 재검수), REV-017(FU-009 1차 검수), REV-018(FU-009 재검수), REV-019(T-111), 병렬 실행 지표 |
+| 검증 기록 | `docs/records/VERIFICATION.md` | v0.1 REV-001~003(줄기 첫 Task 독립 검수), REV-004(T-102 재검증), REV-005·006(줄기 B), REV-007·008(줄기 C), REV-009(T-104), REV-010(독립 설계 검토), REV-011(T-110), REV-012(T-105), REV-013(FU-005), REV-014(T-107), REV-015(FU-006 1차 검수), REV-016(FU-006 재검수), REV-017(FU-009 1차 검수), REV-018(FU-009 재검수), REV-019·REV-020(T-111), 병렬 실행 지표 |
 
 ## 기준 커밋 / 브랜치 / 실행 환경
 - 저장소: https://github.com/MyungjuKim0524/qa-failure-triage (공개, `main`). 기준 커밋은 첫 커밋(설계 문서)이다.
@@ -64,6 +64,7 @@
 - **FU-007·T-107 병합(2026-12-25)**: PR #43(`514e9ad`, P03 v2 MATCH, P04 예상 갱신, F02·F03 증적 run, 카탈로그 v0.4), PR #44(`896ac6f`, PackBuilder, 검수 REVISE → REVISE → PASS, REV-014·DEC-029). `main` `896ac6f`에서 ruff 통과, pytest 1693 passed, push CI 성공. 실제 실패 run pack은 로컬에서만 만들었다(DEC-028). FU-006은 L3 검수 REVISE(블로커 0, REV-015)로 SF-1 수정과 오너 결정 Q-1·Q-2를 기다린다. 후속은 FU-008, 한계 기록은 BL-008·BL-009.
 - **FU-006 오너 결정(2026-12-25, DEC-030)**: SF-1을 같은 브랜치에서 고치고(수정 범위는 TASKS FU-006 행) 새 세션 L3 재검수를 한다. 출력 재검사는 1패스를 유지한다. SECRET_KV bare 값 삼킴(BL-009)은 FU-009(L3, FU-006 병합 뒤)로 열었다. 실제 데이터 pack 외부 전송은 FU-006·FU-009 병합 뒤로 미룬다. be-myagent 배포가 중지된 상태임을 오너가 확인했다. 검수 worktree `review-a-104`·`review-b-fu005`는 정리한다(판정 요약은 REV-014·REV-015, 전체 검수 보고는 저장소 밖 보존).
 - **FU-006 병합(2026-12-25)**: PR #47(`83fd320`). REVISE 1회차(SF-1)를 새 세션 L3 재검수가 PASS(REV-016, nit 4)로 판정했다. `main` `83fd320`에서 ruff 통과, pytest 1901 passed, push CI 성공. 마스킹 합성 규칙은 DEC-031과 ARCHITECTURE에 있다. S-1은 해소됐다. 실제 데이터 pack 외부 전송은 FU-009 병합 뒤에 한다(DEC-030 4번, 2026-12-26 FU-009 병합으로 충족). 이름 64자 상한 한계는 BL-010, nit N-2·N-3은 FU-009에 넘겼다.
+- **T-111 병합(2026-12-26)**: PR #56(`fa4f98e`). Markdown 리포트 생성기(AC-026 섹션 순서, "후보" 표기, pack ref 앵커 링크). 독립 검수 REV-019 REVISE → 수정 → REV-020 PASS. 비신뢰 문자열 표시 규칙 DEC-035. `main`에서 pytest 2252 passed, push CI 성공. 남은 nit은 BL-013, `rules`→`parsers` 의존은 BL-014·T-112 인계
 - **FU-009 병합(2026-12-26)**: PR #51(`94dd1a5`). SECRET_KV bare 값이 다음 비밀 키를 삼키던 결함을 고쳤다. 기존 패턴은 그대로 두고 정지 패턴을 더하는 설계는 검수가 Main 해석으로 수용했다. L3 검수 REVISE(REV-017) → 수정 1회차 → 재검수 PASS(REV-018, nit 5). `main` `94dd1a5`에서 ruff 통과, pytest 2003 passed, push CI 성공. 규칙과 한계는 DEC-032이고, 1패스 상위집합까지 보장한다. 적대 입력에서 값 단위 비단조 사례가 있으며 모두 수정 전과 같은 결과다. FU-006·FU-009 병합으로 실제 데이터 pack 외부 전송 선행 조건(DEC-030 4번)을 충족했다. 남은 형태는 BL-011·BL-012다.
 - 다음 행동(12/21 기록): 줄기 A는 T-102, 줄기 B는 FU-001 처리 후 T-109a(전송은 `guarded_send`로만), 줄기 C는 FU-002·FU-003 처리 후 T-207a. T-108 7~12단계(릴리즈 v0.1, 키, 배포, 스파이크, 배포 중지)는 다음 작업일 하루에 몰아서 진행한다. Docker Desktop은 12/24 전에 켠다.
 
@@ -99,7 +100,7 @@
 - 읽을 문서: AGENTS.md, 이 문서, TASKS.md의 해당 행과 §병렬 실행 묶음, FOUNDATION B-2(작업 공간), PRD의 해당 AC, ARCHITECTURE의 해당 절
 
 ## 마지막 갱신 시점
-- 2026-12-25(FU-007·T-107 병합, REV-014·REV-015, DEC-029, ARCHITECTURE Evidence Pack 규칙, FU-008, BL-008·BL-009; FU-006 오너 결정 DEC-030, FU-009; FU-006 병합 REV-016·DEC-031, BL-010; FU-009 시작; 2026-12-26 FU-009 검수 REV-017, BL-011·BL-012; FU-009 병합 REV-018·DEC-032; DEC-033 FU-010·T-111 시작; T-111 검수 REV-019 REVISE; DEC-034 AC-027 링크 대상, PRD AC-027 갱신)
+- 2026-12-25(FU-007·T-107 병합, REV-014·REV-015, DEC-029, ARCHITECTURE Evidence Pack 규칙, FU-008, BL-008·BL-009; FU-006 오너 결정 DEC-030, FU-009; FU-006 병합 REV-016·DEC-031, BL-010; FU-009 시작; 2026-12-26 FU-009 검수 REV-017, BL-011·BL-012; FU-009 병합 REV-018·DEC-032; DEC-033 FU-010·T-111 시작; T-111 검수 REV-019 REVISE; DEC-034 AC-027 링크 대상, PRD AC-027 갱신; T-111 병합 REV-020·DEC-035, BL-013·BL-014)
 
 ## 기반 및 서비스 생명주기 상태
 - FOUNDATION A 확인, B 실행(2026-12-21)

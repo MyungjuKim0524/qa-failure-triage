@@ -25,7 +25,8 @@
 | REV-016 | FU-006 REVISE 1회차 재검수 | B | L3 | PASS(nit 4) | PR #47, `83fd320` |
 | REV-017 | FU-009 SECRET_KV bare 값 삼킴 수정 | B | L3 | REVISE(블로커 0) → 수정 | PR #51, `94dd1a5` |
 | REV-018 | FU-009 REVISE 1회차 재검수 | B | L3 | PASS(nit 5) | PR #51, `94dd1a5` |
-| REV-019 | T-111 Markdown 리포트 | A | L1 + 비신뢰 문자열 표시 | REVISE(블로커 0) → 수정 | (병합 전) |
+| REV-019 | T-111 Markdown 리포트 | A | L1 + 비신뢰 문자열 표시 | REVISE(블로커 0) → 수정 | PR #56, `fa4f98e` |
+| REV-020 | T-111 Markdown 리포트 REVISE 1회차 재검수 | A | L1 + 비신뢰 문자열 표시 | PASS(블로커 0, should-fix 0, nit 3) | PR #56, `fa4f98e` |
 | MEAS-001 | T-108 스파이크 측정(v0.2) | U + 분석 세션 | L2 | 측정 완료, 미측정 항목 있음 | N/A(문서 기록) |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
 
@@ -933,6 +934,40 @@
 - **검수자**: 구현 세션과 분리된 Orca 워커(Claude Opus 5.5, high), 읽기 전용, detached worktree `D:\QA_agent_wt\review-a-111`(`f40a100`)의 별도 venv. 변이는 한 번에 하나씩 적용하고 되돌렸으며 끝난 뒤 worktree `git status`는 깨끗하다.
 - **Main 판정(2026-12-26)**: REVISE를 같은 브랜치에서 고친다(국소 수정). SF-1은 필수, nit N-1~N-8도 허용 경로 안의 작은 수정이라 같은 회차에 넣는다. 범위의 원본은 TASKS T-111 행 "REVISE 1회차 범위"다. 이탈 (a)·(c)는 수용한다. (b)는 T-111 범위에서 수용하고, AC-027 링크 대상은 T-112 시작 전에 오너가 정한다(TASKS T-112 행 인계). 커밋 `f40a100`의 끝줄 모델 표기(Opus)는 지시 문구를 따른 것이고 실제 구현 세션은 Sonnet 5.5다. 이 기록을 정정 근거로 둔다.
 
+
+## REV-020 T-111 REVISE 1회차 재검수: REV-019 SF-1·N-1~N-8 해소, PASS (AC-026, DEC-001·DEC-026·DEC-029·DEC-034, AC-024, L1 + 비신뢰 문자열 표시)
+> 전체 근거는 저장소 밖 검수 보고 `D:\dev-tmp\review-a-111-recheck\REVIEW-report.md`에 있다. 아래는 그 요약이다.
+
+- **대상**: 브랜치 `s-a/t-111-report`, 수정 커밋 `f6e0907`(8파일 +638/−86), 이전 `f40a100`, 기준 `fad7a67`
+  - 브랜치 CI run `51824251073` success(Main 확인)
+  - 검수 worktree `review-a-111`(detached `f6e0907`), 전용 venv의 `qa_agent.__file__`가 worktree `src`인 것을 확인했다
+- **diff**
+  - 허용 경로(`src/qa_agent/report/**`, `tests/unit/report/**`) 안, docs·pyproject·config·의존성 변경 없음
+  - 지워진 assert는 모두 더 넓은 검사로 옮겨졌다(약화 0). 골든 변화는 `llm_not_accepted.md` C3 2줄(N-8)뿐
+  - URL 생성 없음(DEC-034는 T-112 범위, 이탈 없음)
+- **실행 결과**
+  - ruff 통과, `ruff format --check`(report) 13 files
+  - pytest **2252 passed**(REV-019 2168 + 84), `tests/unit/report` 249
+  - 추가 줄 638줄 비밀·개인정보 스캔 실제 값 0건
+- **항목별 해소**: SF-1, N-1~N-8 모두 해소
+  - SF-1: 원본 `mutate2.py`의 M11·M12·M13 KILLED. 검사기 자체 테스트가 필수 4형태를 잡고 `from qa_agent.rules.judge import JudgeResult`는 통과시킨다. `TYPE_CHECKING` 블록, 함수 안 import, `importlib`, `__import__`, text.py 경유 import도 KILLED
+  - N-2: `True`는 `` `True` ``로 표시(9개 숫자 슬롯 모두 스팬). N-3: 인용 ref 70개(모두 51번째 이후)에서 링크 ⊆ 앵커. N-4: 컷 위치 64건에서 반쯤 남은 `{U+` 0, 펜스는 컷 뒤 내용 기준, U+2028×3000 가장 긴 줄 9,691 → 1,291
+- **탐침·변이**
+  - REV-019 탐침 재실행: 무작위 60,000건 오라클 불일치 0, 전 슬롯 골격 동일, 링크 16종 OK, 결정성(`PYTHONHASHSEED` 3종) OK
+  - REV-019 변이 M1~M13 13/13 KILLED(`mutate.py`는 바뀐 text.py에 맞춰 M2 앵커 한 줄만 고친 사본)
+  - 새 변이 24종 중 21 KILLED. N-3·N-4 되돌림(X1~X6), 다른 nit 되돌림(X7~X11), 검사기 약화(X12~X15) 모두 KILLED
+- **판정 PASS**(블로커 0, should-fix 0, nit 3)
+  - nit-1 정적 검사는 `__builtins__["__import__"](...)`를 보지 않는다(B1 SURVIVED, 실제로 llm 적재). 지금 코드는 깨끗하고 테스트가 휴리스틱임을 밝힌다. T-112 역방향 import 검사에 하위 프로세스 `sys.modules` 검사를 더하면 함께 덮인다
+  - nit-2 `text.py` docstring "한 줄 약 600자"는 백틱 값에서 맞지 않는다(펜스 포함 약 1,800자)
+  - nit-3 컷이 CRLF 사이에 떨어지면 `(+N자 생략)`이 1 작다
+- **범위 밖 기록**: `import qa_agent.report`가 `rules/judge.py:56-58`을 거쳐 `qa_agent.parsers`를 적재한다. ARCHITECTURE 의존 방향(`parsers`는 어댑터)과 맞지 않고 기록된 예외가 없다. T-112 역방향 import 검사 또는 백로그에서 정한다. T-111 판정에는 영향이 없다
+- **미실시**
+  - GitHub 실물 렌더링
+  - 실제 `classify()`·pack·5건(T-112)
+  - unicodedata 버전 차이
+  - CI는 Main 확인 값을 썼다
+- **검수자**: 구현·1차 검수 세션과 분리된 Orca 워커(Claude Opus 5.5, high), 읽기 전용, detached worktree `D:\QA_agent_wt\review-a-111`(`f6e0907`)의 별도 venv. 변이는 한 번에 하나씩 적용하고 되돌렸으며 끝난 뒤 worktree `git status`는 깨끗하다.
+- **병합(Main, 2026-12-26)**: PR #56 병합 `fa4f98e`(PR CI `51827619221` success). `main`에서 ruff 통과, pytest **2252 passed**, push CI `51827775048` success. nit-1은 T-112 역방향 import 검사(인계 ④), nit-2·nit-3은 BL-013, 범위 밖 기록(`rules`→`parsers`)은 T-112 인계 ④와 BL-014로 넘긴다. 비신뢰 문자열 표시 규칙은 DEC-035로 기록했다.
 
 ## 병렬 실행 지표 (DEC-014, 줄기 A·B·C 첫 Task)
 시각은 2026-12-21 KST이고 GitHub PR 기록 기준이다. 줄기 세션의 시작 시각은 기록하지 않아 구현 소요 시간은 미정이다.
