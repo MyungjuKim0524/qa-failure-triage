@@ -1,0 +1,468 @@
+"""Markdown report of one analysed run (T-111, AC-026). Pure: no I/O, no clock, no network.
+
+The report only reads its inputs. Sections 1 to 3 are built from the Judge and Classifier
+results alone, so an LLM result cannot change them (DEC-001, AC-024); the tests render with
+and without LLM results and compare those sections byte for byte.
+
+Section order (AC-026)::
+
+    1. 판정  2. 미실행·불안정  3. 사실 (결정적)  4. 원인 후보 (LLM)  5. 판단 보류·미검증
+
+Rules
+- Everything the LLM said is labelled "후보" (candidate) and cites its evidence refs. A ref is a
+  link only when the cluster's Evidence Pack has that ref (AC-023); the link target is an
+  in-document anchor built from the ref's digits and the cluster number, never from text.
+- No LLM result, a rejected one or a failed one is stated as such with its outcome and the
+  last reason code. The cluster then stays TO_INVESTIGATE (판단 보류).
+- Untrusted strings (test keys, ``source``, hypothesis, files, reason codes) are shown only
+  through :func:`qa_agent.report.text.code`, never in headings or as line starts (DEC-026).
+- ``source`` is a display string. A trailing ``...`` is a cut marker, ``junit:<file>#...`` has
+  no name, and the last line of a ``#L<a>-L<b>`` range may be partial (DEC-029). The name part
+  is never parsed; the cluster's ``test_key`` is the key.
+- Raw failure messages and logs are not shown. Facts come from the check results, the
+  clusters and the (masked) Evidence Pack.
+"""
+
+from __future__ import annotations
+
+import re
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from enum import Enum
+from typing import Protocol
+
+from qa_agent.domain.models import (
+    AnalysisOutcome,
+    AttemptFact,
+    Category,
+    CheckResult,
+    CheckStatus,
+    EvidenceItem,
+    EvidencePack,
+    TriageOutput,
+)
+from qa_agent.report.text import code
+from qa_agent.rules import judge as judge_rules
+from qa_agent.rules.classify import Classification, FailureCluster
+from qa_agent.rules.judge import JudgeResult
+
+REPORT_FORMAT = "report-1"
+
+SECTION_TITLES = (
+    "1. 판정",
+    "2. 미실행·불안정",
+    "3. 사실 (결정적)",
+    "4. 원인 후보 (LLM)",
+    "5. 판단 보류·미검증",
+)
+
+_REF = re.compile(r"E([0-9]+)", re.ASCII)
+_RANGE_END = re.compile(r"#L[0-9]+-L[0-9]+\Z", re.ASCII)
+_MAX_ITEMS = 50  # a list longer than this is cut (the count is stated)
+
+_REASON_GLOSS = {
+    judge_rules.FAILED_CASES: "실패·오류 케이스가 있다",
+    judge_rules.NO_TESTS_EXECUTED: "실행된 테스트가 0개",
+    judge_rules.REQUIRED_MODULE_NOT_RUN: "필수 모듈의 테스트가 실행되지 않았다",
+    judge_rules.JOB_MISSING: "job이 없다",
+    judge_rules.JOB_CANCELLED: "job이 취소됐다",
+    judge_rules.JOB_SKIPPED: "job이 건너뛰어졌다",
+    judge_rules.JOB_NOT_COMPLETED: "job이 끝나지 않았다",
+    judge_rules.EVIDENCE_EXPIRED: "증적(artifact)이 만료됐다",
+    judge_rules.EVIDENCE_MISSING: "증적 파일이 없다",
+    judge_rules.EVIDENCE_FROM_ATTEMPT: "이전 attempt의 증적을 썼다",
+    judge_rules.FLAKY_CANDIDATE: "이전 attempt에서 실패하고 이후 통과(플레이키 후보)",
+    judge_rules.ATTEMPT_HISTORY_UNAVAILABLE: "이전 attempt 증적을 비교할 수 없다",
+    judge_rules.EARLIER_ATTEMPT_FAILURE: "이전 attempt에서 실패했고 이후 건너뜀·없음",
+    judge_rules.JOB_FAILED_UNEXPLAINED: "job이 실패했으나 실패 케이스로 설명되지 않는다",
+    judge_rules.RUN_CONCLUSION_UNEXPLAINED: "run이 실패했으나 설명되지 않는다",
+    judge_rules.ARTIFACT_ABSENCE_CAUSE_UNKNOWN: "증적 부재 원인을 알 수 없다(만료 또는 미업로드)",
+    "evidence_unreadable": "증적 XML을 읽을 수 없다",
+}
+
+_OUTCOME_LABEL = {
+    AnalysisOutcome.ACCEPTED: "검증 통과",
+    AnalysisOutcome.REJECTED_UNGROUNDED: "거부됨(근거가 pack에 없는 답)",
+    AnalysisOutcome.PROVIDER_INVALID: "실패(형식·값 검사 미통과)",
+    AnalysisOutcome.PROVIDER_ERROR: "실패(호출 오류)",
+    AnalysisOutcome.BLOCKED_BY_GUARDRAIL: "전송 차단(입력 가드레일)",
+}
+
+
+# ------------------------------------------------------------------ input protocols
+class AttemptLike(Protocol):
+    """What the report reads from one provider attempt (``llm.AnalysisRecord``)."""
+
+    @property
+    def reason(self) -> str | None: ...
+
+
+class ClusterAnalysisLike(Protocol):
+    """What the report reads from an LLM result (``llm.ClusterAnalysis`` fits). Declared
+    here so the pure report layer does not import the LLM adapter."""
+
+    @property
+    def outcome(self) -> AnalysisOutcome | None: ...
+
+    @property
+    def output(self) -> TriageOutput | None: ...
+
+    @property
+    def attempts(self) -> Sequence[AttemptLike]: ...
+
+    @property
+    def skipped_reason(self) -> str | None: ...
+
+
+# --------------------------------------------------------------------------- helpers
+def _enum(value: object) -> str:
+    """An enum value shown plainly; anything else (a malformed model) as safe code."""
+    return f"**{value.value}**" if isinstance(value, Enum) else code(value)
+
+
+def _name(value: object) -> str:
+    return str(value.value) if isinstance(value, Enum) else code(value)
+
+
+def _num(value: object) -> str:
+    """A count shown plainly only when it is a real ``int``; anything else (a malformed
+    dataclass or model) goes through :func:`code` like every other untrusted slot."""
+    return str(value) if type(value) is int else code(value)
+
+
+def _counts(check: CheckResult) -> str:
+    c = check.counts
+    if c is None:
+        return ""
+    return (
+        f" · 케이스 {_num(c.total)}: 통과 {_num(c.passed)} / 실패 {_num(c.failed)}"
+        f" / 오류 {_num(c.errors)} / 건너뜀 {_num(c.skipped)}"
+    )
+
+
+def _attempts(attempts: Sequence[AttemptFact]) -> str:
+    return ", ".join(f"{_num(a.n)}회차 {_name(a.status)}" for a in attempts)
+
+
+def _reason_code(reason: object) -> str | None:
+    """The code token of a Judge reason (``check:<id>:<code>…``, ``run:<code>…``,
+    ``job:<name>:<code>…``). Only used to pick a gloss; the full reason is always shown.
+    A reason that is not a string (a malformed model) has no code."""
+    if not isinstance(reason, str):
+        return None
+    parts = reason.split(":")
+    index = 1 if parts[0] == "run" else 2
+    return parts[index] if len(parts) > index else None
+
+
+def _gloss(reason: object) -> str:
+    text = _REASON_GLOSS.get(_reason_code(reason) or "")
+    return f" — {text}" if text else ""
+
+
+def _source_notes(source: str) -> str:
+    """Display hints for a pack ``source`` (DEC-029). The name part is not parsed."""
+    notes: list[str] = []
+    if source == "junit:...":
+        notes.append("파일과 이름이 생략된 형태")
+    elif source.startswith("junit:") and source.endswith("#..."):
+        notes.append("이름이 빠진 형태(원문은 클러스터 test_key)")
+    elif source.endswith("..."):
+        notes.append("끝의 `...`은 잘림 표식")
+    if source.startswith(("git:", "log:")) and _RANGE_END.search(source):
+        notes.append("범위의 마지막 줄은 일부일 수 있음")
+    return f" ({'; '.join(notes)})" if notes else ""
+
+
+def _shown_evidence(pack: EvidencePack, cited: Sequence[str]) -> list[EvidenceItem]:
+    """The pack items the report lists: the first ``_MAX_ITEMS`` plus any later item that
+    the candidate cites, so a cited ref always has its anchor."""
+    wanted = set(cited)
+    return [
+        item for index, item in enumerate(pack.evidence) if index < _MAX_ITEMS or item.ref in wanted
+    ]
+
+
+def _valid_refs(shown: Sequence[EvidenceItem]) -> dict[str, str]:
+    """ref -> digits, for the listed items whose ref has the ``E<digits>`` form. Links are
+    made only to these (they are also the only items that get an anchor), so a link target
+    is always an anchor of this report."""
+    pairs: list[tuple[str, str]] = []
+    for item in shown:
+        m = _REF.fullmatch(item.ref)
+        if m:
+            pairs.append((item.ref, m.group(1)))
+    return dict(pairs)
+
+
+def _anchor(n: int, digits: str) -> str:
+    return f"c{n}-e{digits}"
+
+
+def _cluster_name(cluster: FailureCluster, pack: EvidencePack | None) -> str:
+    """The masked pack key when a pack exists, else the cluster's own key."""
+    return code(pack.cluster.test_key if pack is not None else cluster.test_key)
+
+
+# ----------------------------------------------------------------- sections 1 to 3
+def _verdict_section(judged: JudgeResult, run_id: int | None) -> list[str]:
+    verdict = judged.verdict
+    tally = Counter(_name(check.status) for check in judged.checks)
+    summary = " · ".join(f"{k} {v}" for k, v in tally.items()) or "검사 없음"
+    lines = []
+    if run_id is not None:
+        lines.append(f"- run: {code(run_id)}")
+    lines += [
+        f"- 판정: {_enum(verdict.verdict)}",
+        f"- 검사 {len(judged.checks)}개: {summary}",
+        f"- 규칙 버전 {code(verdict.rule_version)} · 정책 버전 {code(verdict.policy_version)}",
+        "- 판정과 검사 상태는 결정적 규칙이 정했다. LLM 분석은 이를 바꾸지 않는다.",
+    ]
+    return lines
+
+
+def _not_run_section(judged: JudgeResult) -> list[str]:
+    lines: list[str] = []
+    skipped = [c for c in judged.checks if c.status in (CheckStatus.NOT_RUN, CheckStatus.NA)]
+    if skipped:
+        lines.append("**실행되지 않은 검사**")
+        for check in skipped[:_MAX_ITEMS]:
+            need = "필수" if check.required else "선택"
+            lines.append(
+                f"- {code(check.check_id)} ({need}): {_enum(check.status)}"
+                f" · 사유 {code(check.reason)}{_gloss(f'check:{check.check_id}:{check.reason}')}"
+            )
+        if len(skipped) > _MAX_ITEMS:
+            lines.append(f"- (외 {len(skipped) - _MAX_ITEMS}건 생략)")
+    others = [r for r in judged.verdict.reasons if _reason_code(r) != judge_rules.FAILED_CASES]
+    if others:
+        if lines:
+            lines.append("")
+        lines.append("**판정 사유 (실패 케이스 제외)**")
+        lines += [f"- {code(r)}{_gloss(r)}" for r in others[:_MAX_ITEMS]]
+        if len(others) > _MAX_ITEMS:
+            lines.append(f"- (외 {len(others) - _MAX_ITEMS}건 생략)")
+    return lines or ["- 미실행·불안정 항목 없음"]
+
+
+def _facts_section(
+    judged: JudgeResult,
+    classification: Classification,
+    packs: Mapping[str, EvidencePack],
+) -> list[str]:
+    lines = ["**검사 결과**"]
+    if not judged.checks:
+        lines.append("- 검사 없음")
+    for check in judged.checks:
+        need = "필수" if check.required else "선택"
+        lines.append(f"- {code(check.check_id)} ({need}): {_enum(check.status)}{_counts(check)}")
+
+    lines += ["", "**실패 클러스터 (규칙 분류)**"]
+    if not classification.clusters:
+        lines.append("- 실패 클러스터 없음")
+    for n, cluster in enumerate(classification.clusters[:_MAX_ITEMS], start=1):
+        pack = packs.get(cluster.cluster_key)
+        lines.append(
+            f"- C{n} {_cluster_name(cluster, pack)} · 도구 {_name(cluster.tool)}"
+            f" · 발생 {_num(cluster.occurrences)}회 · 종류 {_name(cluster.kind)}"
+        )
+        if cluster.category is not None:
+            lines.append(f"  - 규칙 분류: {_enum(cluster.category)} (규칙 {code(cluster.rule)})")
+        else:
+            lines.append("  - 규칙 분류: 없음 (LLM 분석 대상)")
+        if pack is not None:
+            facts = pack.deterministic_facts
+            tries = _attempts(facts.attempts) or "없음"
+            base = _name(facts.base_status) if facts.base_status is not None else "없음"
+            lines.append(
+                f"  - 사실: 검사 {_name(facts.check_status)} · 시도 {tries}"
+                f" · base {base} · 변경 파일 {_num(facts.changed_files_count)}개"
+            )
+    if len(classification.clusters) > _MAX_ITEMS:
+        lines.append(f"- (외 {len(classification.clusters) - _MAX_ITEMS}건 생략)")
+
+    if judged.flaky:
+        lines += ["", "**재시도 이력 (플레이키 후보, 규칙)**"]
+        for flaky in judged.flaky[:_MAX_ITEMS]:
+            tries = _attempts(flaky.attempts)
+            lines.append(f"- {code(flaky.test_key)} · 검사 {code(flaky.check_id)} · {tries}")
+    return lines
+
+
+# ------------------------------------------------------------------------ section 4
+def _status_line(analysis: ClusterAnalysisLike | None) -> str:
+    if analysis is None:
+        return "LLM 결과 없음 (미호출 또는 결과가 전달되지 않음)"
+    if analysis.outcome is None:
+        reason = analysis.skipped_reason
+        return f"LLM 분석 건너뜀 · 사유 {code(reason)}"
+    label = _OUTCOME_LABEL.get(analysis.outcome, "알 수 없는 결과")
+    tries = len(analysis.attempts)
+    last = analysis.attempts[-1].reason if analysis.attempts else None
+    text = f"LLM 분석 {_enum(analysis.outcome)} — {label} · 시도 {tries}회"
+    return f"{text} · 마지막 사유 {code(last)}" if last else text
+
+
+def _accepted(analysis: ClusterAnalysisLike | None) -> TriageOutput | None:
+    """The candidate to show: only an ACCEPTED outcome with an output."""
+    if analysis is not None and analysis.outcome is AnalysisOutcome.ACCEPTED:
+        return analysis.output
+    return None
+
+
+def _evidence_list(
+    n: int, pack: EvidencePack, shown: Sequence[EvidenceItem], cited: set[str]
+) -> list[str]:
+    refs = _valid_refs(shown)
+    lines = ["  - 근거 목록 (pack)"]
+    for item in shown:
+        digits = refs.get(item.ref)
+        if digits is None:
+            head = f"{code(item.ref)} (ref 형식 오류)"
+        else:
+            head = f'<a id="{_anchor(n, digits)}"></a>**{item.ref}**'
+        mark = " ← 후보가 인용" if item.ref in cited else ""
+        lines.append(
+            f"    - {head} · {_name(item.kind)} · {code(item.source)}"
+            f"{_source_notes(item.source)}{mark}"
+        )
+    if len(pack.evidence) > len(shown):
+        lines.append(f"    - (외 {len(pack.evidence) - len(shown)}건 생략)")
+    return lines
+
+
+def _candidate_lines(n: int, output: TriageOutput, shown: Sequence[EvidenceItem]) -> list[str]:
+    refs = _valid_refs(shown)
+    links: list[str] = []
+    for ref in output.evidence_refs[:_MAX_ITEMS]:
+        digits = refs.get(ref)
+        if digits is not None:
+            links.append(f"[{ref}](#{_anchor(n, digits)})")
+        else:
+            links.append(f"{code(ref)} (pack에 없음, 링크 없음)")
+    files = [code(f) for f in output.suspected_files[:_MAX_ITEMS]]
+    lines = [
+        f"  - 분류 후보: {_enum(output.category)} (후보, 확인되지 않음)"
+        f" · 신뢰도 {_enum(output.confidence)} (LLM 자체 평가)",
+        f"  - 가설 (후보): {code(output.hypothesis)}",
+        f"  - 의심 파일 (후보): {', '.join(files) if files else '없음'}",
+        f"  - 근거 ref: {', '.join(links) if links else '없음'}",
+        f"  - 다음 확인 (후보): {code(output.next_check)}",
+    ]
+    if output.insufficient_evidence:
+        lines.append("  - 근거 부족: LLM이 근거가 부족하다고 표시했다")
+    return lines
+
+
+def _llm_section(
+    classification: Classification,
+    packs: Mapping[str, EvidencePack],
+    analyses: Mapping[str, ClusterAnalysisLike],
+) -> list[str]:
+    lines = [
+        "아래 내용은 LLM이 제안한 **후보**이며 확인된 사실이 아니다. 형식과 근거 ref 실존만"
+        " 검사했고, 근거가 가설을 뒷받침하는지는 사람이 확인한다.",
+    ]
+    targets = [(n, c) for n, c in enumerate(classification.clusters, start=1) if c.needs_llm]
+    if not targets:
+        lines += ["", "- LLM 분석 대상 클러스터가 없다 (실패가 없거나 모두 규칙으로 분류됐다)."]
+    for n, cluster in targets[:_MAX_ITEMS]:
+        pack = packs.get(cluster.cluster_key)
+        analysis = analyses.get(cluster.cluster_key)
+        output = _accepted(analysis)
+        lines += [
+            "",
+            f"### C{n}",
+            f"- 대상: {_cluster_name(cluster, pack)}",
+            f"- 상태: {_status_line(analysis)}",
+        ]
+        cited = list(output.evidence_refs[:_MAX_ITEMS]) if output is not None else []
+        shown = _shown_evidence(pack, cited) if pack is not None else []
+        if output is not None:
+            lines += _candidate_lines(n, output, shown)
+        if pack is not None:
+            lines += _evidence_list(n, pack, shown, set(cited))
+        elif output is not None:
+            lines.append("  - 근거 목록: 이 클러스터의 pack이 전달되지 않아 링크를 만들 수 없다")
+    if len(targets) > _MAX_ITEMS:
+        lines += ["", f"- (외 {len(targets) - _MAX_ITEMS}개 클러스터 생략)"]
+    return lines
+
+
+# ------------------------------------------------------------------------ section 5
+def _hold_reason(analysis: ClusterAnalysisLike | None) -> str | None:
+    """Why a cluster stays TO_INVESTIGATE, or None when a candidate was accepted."""
+    output = _accepted(analysis)
+    if output is None:
+        return _status_line(analysis)
+    if output.insufficient_evidence:
+        return "LLM이 근거 부족으로 표시했다"
+    if output.category is Category.TO_INVESTIGATE:
+        return "LLM 후보의 분류가 TO_INVESTIGATE"
+    return None
+
+
+def _hold_section(
+    classification: Classification,
+    packs: Mapping[str, EvidencePack],
+    analyses: Mapping[str, ClusterAnalysisLike],
+) -> list[str]:
+    lines = ["**판단 보류 (TO_INVESTIGATE)**"]
+    held = 0
+    for n, cluster in enumerate(classification.clusters, start=1):
+        if not cluster.needs_llm or held >= _MAX_ITEMS:
+            continue
+        reason = _hold_reason(analyses.get(cluster.cluster_key))
+        if reason is not None:
+            held += 1
+            pack = packs.get(cluster.cluster_key)
+            lines.append(f"- C{n} {_cluster_name(cluster, pack)} — {reason}")
+    if not held:
+        lines.append("- 보류 항목 없음")
+    targets = {c.cluster_key for c in classification.clusters if c.needs_llm}
+    ignored = [k for k in analyses if k not in targets]
+    if ignored:
+        lines.append(
+            f"- LLM 결과 {len(ignored)}건은 LLM 대상이 아닌 클러스터의 것이라 표시하지 않았다"
+        )
+    lines += [
+        "",
+        "**미검증**",
+        "- LLM 후보의 가설과 의심 파일은 실행으로 확인하지 않았다.",
+        "- 규칙 분류와 판정은 결정적 규칙의 결과이며, 원인 확인은 별개다.",
+        "- `source`의 끝 `...`은 잘림 표식이고 `junit:<파일>#...`은 이름이 빠진 형태다."
+        " 줄 범위(`#L<a>-L<b>`)의 마지막 줄은 일부일 수 있다.",
+    ]
+    return lines
+
+
+# --------------------------------------------------------------------------- public
+def render_report(
+    judged: JudgeResult,
+    classification: Classification,
+    *,
+    run_id: int | None = None,
+    packs: Mapping[str, EvidencePack] | None = None,
+    analyses: Mapping[str, ClusterAnalysisLike] | None = None,
+) -> str:
+    """The Markdown report of one run (always ends with a newline).
+
+    ``judged`` and ``classification`` are the Judge and Classifier results. ``packs`` and
+    ``analyses`` are keyed by ``FailureCluster.cluster_key``: the Evidence Pack that was
+    built for the cluster and the ``ClusterAnalysis`` of its LLM call. Missing entries are
+    shown as "no result". Results for clusters the rules already decided are not shown
+    (AC-015). Nothing is modified.
+    """
+    packs = packs or {}
+    analyses = analyses or {}
+    sections = (
+        _verdict_section(judged, run_id),
+        _not_run_section(judged),
+        _facts_section(judged, classification, packs),
+        _llm_section(classification, packs, analyses),
+        _hold_section(classification, packs, analyses),
+    )
+    lines = ["# QA 실패 분석 리포트", "", f"리포트 형식: {code(REPORT_FORMAT)}"]
+    for title, body in zip(SECTION_TITLES, sections, strict=True):
+        lines += ["", f"## {title}", "", *body]
+    return "\n".join(lines) + "\n"
