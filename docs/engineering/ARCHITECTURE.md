@@ -28,7 +28,7 @@
 └──────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**의존 방향**: `domain`(순수 모델·enum, I/O 없음) ← `rules`, `guardrails`, `evidence`, `report`(순수 로직) ← 어댑터(`collect`, `parsers`, `llm`, `store`, `api`, `web`, `cli`). 순수 로직은 네트워크·DB 없이 단위 테스트한다(NFR-004).
+**의존 방향**: `domain`(순수 모델·enum, I/O 없음) ← `rules`, `guardrails`, `evidence`, `report`(순수 로직) ← 어댑터(`collect`, `parsers`, `llm`, `store`, `api`, `web`, `cli`). 순수 로직은 네트워크·DB 없이 단위 테스트한다(NFR-004). `report`는 `domain`·`rules`만 import하고 LLM 결과는 Protocol(`ClusterAnalysisLike`)로 받는다(T-111). 지금 `rules.judge`가 `parsers`를 import하는 점은 기록된 예외가 없다(REV-020, BL-014).
 
 **6개 역할과 모듈의 대응** (에이전트 6개를 따로 두지 않음, DEC-001)
 | 역할 | 구현 | LLM 사용 |
@@ -59,7 +59,7 @@ src/qa_agent/
   guardrails/  detectors.py, sanitizer.py, validator.py
   evidence/    pack_builder.py, run_loader.py, step_logs.py(합본 CI 로그를 job·step별 출력으로 나눔, 명령 echo 블록 제외)
   llm/         provider.py(Protocol), fake.py, bemyagent.py, flow/triage-v1.md(프롬프트 원본)
-  report/      markdown.py, templates/
+  report/      markdown.py(render_report, AC-026 섹션 순서), text.py(비신뢰 문자열 표시 code()·visible(), DEC-035). 템플릿 미사용
   store/       db.py, tables.py, repository.py      (Phase 3)
   api/ web/    app.py, templates/                     (Phase 3~4)
   eval/        dataset.py, runner.py, scorer.py
