@@ -303,6 +303,48 @@ def test_value_after_a_bare_secret_value_never_reaches_the_wire(pack01, tmp_path
     assert result.audit.mask_counts == {"SECRET_KV": 2}
 
 
+# FU-010 (BL-011): a token right after '-' or '_' was sent as it is. Synthetic values.
+_FU10_GH = "ghp_" + "SYNTHfu10gw" * 3 + "XYZ"
+_FU10_PAT = "github_pat_" + "SYNTHfu10gwPAT" * 4
+_FU10_JWT = "eyJ" + "SYNTHfu10gwH." + "SYNTHfu10gwB." + "SYNTHfu10gwS"
+_FU10_SK = "sk-" + "SYNTHfu10gwSK" * 2
+TOKEN_BOUNDARY_LINES = {
+    "dash": (f"remote: rejected x-{_FU10_GH}", _FU10_GH, "GITHUB_TOKEN"),
+    "option-dash": (f"run -{_FU10_GH} --verbose", _FU10_GH, "GITHUB_TOKEN"),
+    "underscore": (f"cache x_{_FU10_GH}", _FU10_GH, "GITHUB_TOKEN"),
+    "double-dash-pat": (f"gh auth --{_FU10_PAT}", _FU10_PAT, "GITHUB_TOKEN"),
+    "equals-dash-pat": (f"ARGS=-{_FU10_PAT}", _FU10_PAT, "GITHUB_TOKEN"),
+    "jwt-dash": (f"cookie x-{_FU10_JWT} expired", _FU10_JWT, "JWT"),
+    "jwt-underscore": (f"id_{_FU10_JWT}", _FU10_JWT, "JWT"),
+    "api-dash": (f"llm x-{_FU10_SK}", _FU10_SK, "API_TOKEN"),
+    "api-underscore": (f"llm cfg_{_FU10_SK}", _FU10_SK, "API_TOKEN"),
+}
+
+
+@pytest.mark.parametrize("label", sorted(TOKEN_BOUNDARY_LINES))
+def test_token_after_a_dash_or_underscore_never_reaches_the_wire(pack01, tmp_path, label):
+    line, token, kind = TOKEN_BOUNDARY_LINES[label]
+    data = pack01.model_dump(mode="json")
+    data["evidence"][0]["text"] += "\n" + line
+    pack = EvidencePack.model_validate(data)
+    result, transport, _ = _run(pack, Sanitizer.from_config(CONFIG_PATH, ENVIRON), tmp_path)
+    assert len(transport.requests) == 1 and result.audit.residual_count == 0
+    wire = transport.requests[0].content.decode("utf-8")
+    assert token not in wire and token[4:20] not in wire, label
+    assert result.audit.mask_counts == {kind: 1}
+
+
+def test_token_after_a_dash_is_a_residual_finding(pack01, tmp_path):
+    """A sanitizer that missed it is caught by the gate's own detectors (fail closed)."""
+    data = pack01.model_dump(mode="json")
+    data["evidence"][0]["text"] += f"\nrun -{_FU10_GH}"
+    pack = EvidencePack.model_validate(data)
+    result, transport, _ = _run(pack, NoopSanitizer.from_secret_values(), tmp_path)
+    assert transport.requests == []
+    assert result.outcome is AnalysisOutcome.BLOCKED_BY_GUARDRAIL
+    assert result.audit.residual_kinds == {"GITHUB_TOKEN": 1}
+
+
 def test_marker_label_read_as_a_key_does_not_block_the_pack(pack01, tmp_path):
     # FU-006: the Sanitizer masks what its own markers make detectable (next pass), so
     # this pack is sent with every value masked instead of blocked on every retry.
