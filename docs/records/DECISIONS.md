@@ -688,3 +688,23 @@
 - **영향**: EVALUATION_PLAN v0.7(§2 GT-REAL pack base, §4 hit@k 접두 제거, §5 base·diff 없는 pack 처리). ARCHITECTURE 의존 방향(E)과 report 줄(F). TASKS BL-014 닫음, FU-011 추가(G, F의 리포트 문구), T-209·T-405 행에 연결. 코드 변경은 FU-011과 T-209 준비(base 계산)에서 한다.
 - **재검토 조건**: GT-INJ dev split에서 merge-base·직전 성공 head로도 `git:` 근거가 대부분 비면 A를 다시 본다. base 없는 run이 평가 대상의 1/3을 넘으면 B를 오너에게 다시 묻는다. dev split에서 상대 경로 답의 Validator 거부가 근거 유효율을 크게 떨어뜨리면 C의 pack 쪽 정규화를 L3 Task로 제안한다.
 - **증거**: VERIFICATION REV-024, 검수 보고 §6·§7(저장소 밖), 구현 보고 T-112(오프라인 pack `git:` 근거 0·test_key 파일 구간 빈 값)
+
+## DEC-039 T-112 `qa-agent analyze` 구현 해석: 옵션·감사 연결·호출 수·리포트 형식·URL 제약·출력 폴더 — 구현 해석, Main 판정, 검수 확인
+- **연결**: TASKS T-112, PRD AC-015·AC-024·AC-027·AC-037, DEC-001·DEC-006·DEC-013·DEC-034·DEC-037·DEC-038, VERIFICATION REV-024·REV-026
+- **문제·기준**: T-112 작업 범위는 "run 폴더 → 판정 → 분류 → pack → LLM(선택) → 리포트"를 CLI로 잇는 것이었다. 문서가 정하지 않은 세부를 구현 세션이 정했고, P1 검수(REV-024)와 재검수(REV-026)가 확인했다. 기준은 기존 결정(DEC-001 판정 불변, DEC-006 전송, DEC-034 링크, AC-037 감사 보존)을 지키면서 기본 실행이 네트워크 없이 재현되는 것이다.
+- **결정**(Main 판정 2026-12-26, 승인된 Task 범위 안의 구현 해석)
+  1. **CLI 옵션과 기본 오프라인**: `qa-agent analyze --run-dir <root>/runs/<id> --out <dir> [--llm none|fake|bemyagent] [--policy] [--sanitizer-config] [--diff-source none|github] [--base <40hex>] [--release-version <v>]`. 기본은 `--llm none`·`--diff-source none`이라 네트워크가 없다. 종료 코드는 0 리포트 씀, 1 분석 불가·예상 밖 오류(형식 이름만), 2 사용 오류.
+  2. **T-107 ① 감사 연결**: 전송 감사 로그 형식은 바꾸지 않는다. `logs/pack-build.jsonl`에 `pack_sha256`·`sanitizer_fixed_point`를 남기고, pack이 Sanitizer 고정점이면 그 sha가 감사 `pack_sha256`과 같다는 것으로 잇는다.
+  3. **AC-015 호출 수**: 입력 가드레일이 막지 않은 시도 수다(재시도 포함, `report.cli.provider_call_count`). 재시도가 없으면 분석 대상 클러스터 수와 같다. EVALUATION_PLAN 토큰 지표의 호출 수와 같은 정의다.
+  4. **리포트 형식 번호**: `REPORT_FORMAT`은 `report-1`을 유지한다. 선택 인자(분류 규칙 버전·pack 메모·원본 링크)가 있을 때 더해지는 줄은 `report-1`에 포함된다. 인자가 없으면 T-111 출력과 byte 동일하다.
+  5. **DEC-034 구현 제약**: 경로 300자 이하, 줄 번호 1~7자리·선행 0 없음·first ≤ last, `..`(어디든)·빈 구간·`.` 구간 거부, 소문자 hex, owner 39자·name 100자 재검사, diff 근거는 head 파일 링크(줄 범위 없음), 모든 attempt의 head가 같을 때만 URL을 만든다.
+  6. **오프라인 pack의 `git:` 근거**: `--diff-source none`(기본)이면 `git:` 근거가 없다. AC-027의 `git:` 링크 확인과 T-209 pack은 `--diff-source github`와 DEC-038 A의 base로 만든다.
+  7. **출력 폴더**: `--out`은 새 폴더나 빈 폴더만 받는다. 쓴 폴더는 지우지 않고 exit 2로 거부한다(AC-037, 한 폴더 = 한 run·한 모드). run 폴더의 root와 그 안, Git 작업 트리(`data/` 제외), `evidence-archive/`는 쓰지 않는다. 사용 오류는 폴더를 만들기 전에 거부한다. `--llm bemyagent`는 sanitizer 설정에 `QA_BEMYAGENT_API_KEY`가 있어야 한다(`qa-agent llm call`과 같은 규칙).
+- **대안 비교**
+  - 2: 감사 로그에 run_id·pack 연결 필드를 더함 — 연결은 직접적이지만 가드레일(L3) 기록 형식 변경이라 범위가 커지고 기존 감사와 형식이 갈린다. 채택안은 감사를 그대로 두고 sha로 잇는다.
+  - 3: 호출 수 = 분석 대상 수 — AC-015 문구와 바로 맞지만 재시도가 실제 요청인 것을 감춘다(토큰·비용 지표와 어긋남). 채택안은 실제 요청 수로 세고 AC-015는 "재시도 없을 때"로 확인한다.
+  - 4: `report-2`로 올림 — 형식 변화를 명시하지만 선택 줄만 더해지고 기존 줄은 그대로라 읽는 쪽 호환이 깨지지 않는다. 형식 번호는 기존 줄의 의미가 바뀔 때 올린다.
+  - 7: 시작 때 이전 산출물을 지움 — 재시도가 편하지만 이전 실행의 감사·분석 기록을 지우게 되어 AC-037과 맞지 않는다. 채택안은 거부하고 새 폴더를 쓰게 한다(오너 블록은 시각을 붙인 폴더).
+- **알려진 한계**: `\\?\`·UNC 관리 공유 표기로 root 검사를 지날 수 있다(덮어쓰기 없음, 실제 evidence-archive는 이름·Git 검사가 막음, REV-026 R-1 → BL-024). UTF-8이 아닌 sanitizer 설정은 exit 1이다(R-5 → BL-024). 리포트를 다 쓴 뒤의 출력 실패도 exit 1이다(R-4 → FU-011).
+- **재검토 조건**: 리포트를 다른 도구가 읽게 되면(T-405) 형식 번호 기준을 다시 본다. 감사와 pack 연결을 폴더 밖에서 해야 하면 감사 형식 변경을 L3로 제안한다.
+- **증거**: VERIFICATION REV-024·REV-026, 검수 보고(저장소 밖) §2·§6

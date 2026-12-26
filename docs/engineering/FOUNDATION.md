@@ -87,6 +87,7 @@ D:\QA_agent_wt\stream-a\.venv\Scripts\python.exe -c "import qa_agent; print(qa_a
   - 저장 위치: venv·pip 캐시·임시 모두 D. 작업 후 C 여유 66.5GB(작업 전 67GB, Python 설치 자체는 기존 C 경로의 기존 설치)
   - Actions: run 50744444569 success(ubuntu, Python 3.12, 26초), artifact `junit` 존재
   - 미검증: 컨테이너 기동(T-301; `docker compose config -q`는 문법만 통과, rc=0), Linux에서의 설치
+- 끝까지 실행 재현(T-112, DEC-039): `.venv\Scripts\qa-agent.exe analyze --run-dir D:\QA_agent\evidence-archive\runs\<run id> --out D:\dev-tmp\<새 폴더> [--llm none|fake]` — 네트워크 없음(기본 `--llm none`, `--diff-source none`). `--out`은 아직 없거나 빈 폴더여야 한다. 쓴 폴더, run 폴더의 root와 그 안, Git 작업 트리(`data/` 제외), `evidence-archive` 아래는 거부된다(exit 2, 폴더를 만들지 않음). 종료 코드 0 리포트 씀, 1 분석 불가·예상 밖 오류(형식 이름만), 2 사용 오류. 보관본 테스트는 `QA_EVIDENCE_ARCHIVE`(기본 `D:\QA_agent\evidence-archive`)가 없으면 skip. 합성 run은 `tests\unit\report\run_folders.py`의 `make_backup(root, failing_spec())`로 만든다(MANIFEST LF).
 - 관련 결정: DEC-001, DEC-008, DEC-009, DEC-012
 
 ## 보안 기반

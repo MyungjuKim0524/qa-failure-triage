@@ -72,6 +72,7 @@
 - **AC-014** [자동] Given 환경 시그니처(서버 준비 실패 `did not become ready`, `connection refused`, DB health check 실패, 테스트 step 이전의 step 실패), When 분류하면, Then `ENVIRONMENT`이고 LLM 호출 수는 0이다.
   - 단, 코드 품질 step(정책 `non_environment_steps`: lint, 생성 문서 검사)은 "테스트 step 이전의 step 실패" 규칙에서 제외하며 LLM 대상이다(DEC-027).
 - **AC-015** [자동] Given 규칙으로 분류된 클러스터와 그렇지 않은 클러스터가 섞여 있을 때, When 분석하면, Then Provider 호출 수는 미분류 클러스터 수와 같다.
+  - 호출 수는 분석 대상 클러스터 수로 확인한다. 실제 요청 수는 재시도(AC-022 형식 오류 1회, 일시 오류 백오프 최대 3회, 시간 초과 1회)를 포함하므로 재시도가 없을 때 대상 수와 같다. 입력 가드레일이 막은 시도는 요청이 아니다. 플랫폼 차단은 재시도 없이 1회다. EVALUATION_PLAN 토큰 지표의 호출 수와 같은 정의다(T-112, `report.cli.provider_call_count`).
 
 비교 (REQ-006)
 - **AC-016** [자동] Given base 50027604484, target 50028571454, When 비교하면, Then 신규 실패는 Vitest `MessageOperationsPage > opens the class being worked on…` 1건뿐이다.
