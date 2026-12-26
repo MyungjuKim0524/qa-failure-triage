@@ -109,6 +109,8 @@ _NOT_AUTH_TEXTS = [
     ("sqlstate", "message", "expected", "observed"),
     [
         ("28P01", _AUTH_TEXT, "authentication failed", "(invalid_password, 28P01)"),
+        # sqlstate alone (no auth text) still names the failure (REV-032 nit RN2-1).
+        ("28P01", "synthetic", "authentication failed", "(invalid_password, 28P01)"),
         # psycopg 3 connect-time failure: sqlstate None, libpq text only; 28P01 not claimed.
         (None, _AUTH_TEXT, "authentication failed", f"({INVALID_PASSWORD_MESSAGE})"),
         *[(None, text_, "not reachable", "(_Orig)") for text_ in _NOT_AUTH_TEXTS],
@@ -117,6 +119,7 @@ _NOT_AUTH_TEXTS = [
     ],
     ids=[
         "28P01",
+        "28P01-sqlstate-only",
         "auth-text-only",
         "refused",
         "no-database",
