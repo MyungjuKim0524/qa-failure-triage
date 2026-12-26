@@ -38,6 +38,8 @@
 | REV-029 | FU-011 REVISE 1회차 재검수(B-1 fake 모드 provider 검사·SF-1·N-1·N-3·N-4) | A | L1 + 외부 전송 차단 장치 | PASS(blocker 0, should-fix 0, nit 3) | PR #76, `8171577` |
 | REV-030 | T-301 REVISE 1회차 재검수 (SF-1~3·N-1·N-2) | D | L3(DB) | REVISE(blocker 0, should-fix 1, nit 3) → 2회차 | (병합 전) |
 | REV-031 | T-206 교차 에이전트 블라인드 라벨 검토(Codex·Antigravity)와 라벨 동결 | U + 다른 계열 2 | L2 | INJ 27/27 동의, REAL 불일치 오너 해소 → 동결 `fae51443…`·`0f359c4a…` | PR #80·#81·이 PR |
+| REV-032 | T-301 REVISE 2회차 재검수 (RS-1·RN-1·RN-2) | D | L3(DB) | PASS(nit 2, RN2-1은 Main이 병합 전 수정) | PR #83, `eb109a9` |
+| REV-033 | T-207b 평가 실행기(B-CI/B1/B2/B3 × 반복, split 게이트, DEC-041 not_sent) | E | L2 + 외부 전송 게이트 | REVISE(blocker 1, should-fix 1, nit 10) → 1회차 | (병합 전) |
 | MEAS-001 | T-108 스파이크 측정(v0.2) | U + 분석 세션 | L2 | 측정 완료, 미측정 항목 있음 | N/A(문서 기록) |
 | MEAS-002 | T-109b·T-112 실제 호출(v0.2, 합성만) | U + Main | L2 + 외부 전송 경로 | 측정 완료, AC-025 PASS, SEC-003 릴리즈 경로 "막힘" | N/A(문서 기록) |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
@@ -1580,6 +1582,163 @@
   - 검토자는 2명이고, 같은 오너가 세션을 열었다. 검토자의 인터넷 조회 범위는 통제하지 않았다(지시문 자율, 둘 다 읽은 범위를 답에 적음).
   - INJ case id의 머리글자와 lab PR 제목이 설계 분류를 드러낸다(묶음 한계 문단). 이 검토가 본 것은 "라벨이 증적과 맞는가"다.
   - FLAKY로 단 REAL-01·06은 attempt가 1회라 증적 안의 재시도 근거가 없다. 근거는 다른 run과 후속 수정이다(라벨 정의상 허용, 오너 판단).
+
+## REV-032 T-301 REVISE 2회차 독립 재검수 (REQ-010, AC-002·AC-024·AC-028, DEC-008·DEC-040, L3 DB·비밀 경로)
+
+> 전체 근거는 저장소 밖 검수 보고 `D:\dev-tmp\review-d-t301-recheck2\REVIEW-report.md`에 있다. 아래는 그 요약이다. REV 번호는 Main이 정한다.
+
+- **대상**
+  - `e77295b` → `1235377`(3파일 +174/−20, 브랜치 `s-d/t-301-store-schema`)
+  - 범위 원본은 TASKS T-301 행 "REVISE 2회차 범위" ①~⑤다. 이전 검수는 REV-030(RS-1·RN-1·RN-2)이다.
+  - 브랜치 CI `51934065624`는 검수자가 `gh run view`로 직접 조회했다: push, headSha `1235377`, success, 로그 `3066 passed, 44 skipped`.
+- **검수**
+  - 새 세션(Opus, REVIEW, 읽기 전용). 구현·수정 세션, 이전 검수 세션과 분리했다.
+  - worktree `review-d`(detached `1235377`). 전용 venv의 `qa_agent.__file__`가 review-d `src`를 가리킴을 확인했다.
+  - 시작·끝 git status는 깨끗했다(review-d, D:\QA_agent 모두). 패키지 설치 0
+  - be-myagent 호출 0, 키 환경변수 값 읽기 0. GitHub는 run 조회만 했고 코멘트는 0이다.
+  - Docker는 `qa-agent-postgres`만 `start`/`stop`했다(끝 `Exited (0)`). 볼륨 `qa-agent-pg`는 남겼다. 생성·삭제 0
+  - 시험은 임시 DB에서만 했고 모두 지웠다. 개발 DB `qa_agent`는 전후 스냅샷과 `pg_dump -s`가 `cmp` 동일하다(`7694beaf…`·`e4aa09b3…`, REV-030 값과 같음).
+  - 변이는 한 번에 하나씩 적용하고 매번 `git checkout --`으로 복원해 porcelain 0을 확인했다.
+- **판정**: **PASS**(blocker 0, should-fix 0, nit 2)
+- **범위**
+  - 허용 경로 3파일뿐이다(`db.py`, `test_store_db.py`, `test_store_migration_pg.py`).
+  - 0001 DDL·`alembic/`·`alembic.ini`·compose·`tables.py`·`test_store_tables.py` 변경 0. 브랜치 전체에서 pyproject·docs·CI 변경 0
+  - 기존 테스트 약화는 1건이다: N-1 sqlstate 단독 사례(nit RN2-1). 그 밖에는 매개변수·단언이 늘기만 했다.
+- **REV-030 항목**
+  - RS-1 **해소**
+    - python 탐침 35형태: 위험 23형태(REV-030 9 + 이미 거부되던 2 + 새 12: `@` 3개, `%40`과 생 `@` 혼합, 생 `@` 뒤 `%2F`, IPv6 `[::1]` 뒤 `/`·`:`, `@`+`#`, 사용자명만 `/`, 탭, `[…@host]`, 드라이버 없는 `postgresql://`, `%zz`)는 모두 `DatabaseUrlError`다. `__cause__`·`__context__` None, 체인·`redact_url(str)` sentinel 0
+    - 정상 12형태(REV-030 6 + IPv6 호스트, `postgresql://`, `[ ]`만, `%40`+query, 빈 사용자명, `%25`)는 받아들인다. `redact_url`·`repr(URL)`·`repr(Engine)`·접속 오류 sentinel 0
+    - CLI 51경로(REV-030 11경로, 위험 14형태 × alembic online·offline, pytest skip 사유 6, 정상 대조 6): sentinel 0·조각 0. 위험 형태는 online·offline 모두 exit 1이고, pytest는 skip이 아니라 fixture ERROR다.
+    - 되돌림·약화 변이 W1~W7(구현 보고 7개 모두 재현)·Y2~Y5·Y7 모두 KILLED
+  - RN-1 **해소**
+    - V8(매칭 `"failed"`)이 DB 없음·있음 모두 KILLED다(6사례). REV-030에서는 SURVIVED였다.
+    - 음성 문구는 실제 서버 문구와 같다(거부 포트만 Windows 코드 `(0x0000274D/10061)`가 더 붙음).
+  - RN-2 **해소**
+    - 실제 서버(틀린 비밀번호·없는 role·로그인 불가 role)와 CLI skip 사유에서 `(password authentication failed)`로 적히고 `28P01`은 없다.
+    - W7·Y6 KILLED
+  - 회귀
+    - SF-1: `probe_jsonb_none.py` 5/5, 출력이 REV-030과 `diff` 0
+    - SF-2·N-2·마이그레이션: 관련 파일 변경 0, DB 있는 pytest 전체에서 통합 5건 통과
+    - N-1: 실제 서버 11경우가 REV-030과 같다.
+- **nit**
+  - RN2-1 `tests/unit/store/test_store_migration_pg.py:111`
+    - e77295b의 `("28P01", "synthetic", …)`가 실제 인증 문구로 바뀌어 sqlstate 단독 판별 사례가 없다. sqlstate 가지를 지우는 변이 Y1이 생존한다. e77295b 테스트 사본에서는 잡힌다.
+    - 보안 영향은 0이다. psycopg 3.3.10은 접속 단계에서 sqlstate를 주지 않는다.
+    - 수정: 매개변수 1행 `("28P01", "synthetic", "authentication failed", "(invalid_password, 28P01)")`
+  - RN2-2 남은 한계 기술이 좁다(`test_store_db.py:143-144` docstring, 수정 보고 §2-2·§4).
+    - `make_url`로 직접 만든 URL 객체는 `ab@[<S>]@`(꼬리)뿐 아니라 `ab@<F>?<S>@`(조각)에서도 `redact_url(URL)`·`repr`에 나온다.
+    - 저장소 경로는 0이다. `src`의 `make_url`은 `_parse` 하나이고 두 호출자가 원문 규칙으로 검사한다. alembic CLI는 항상 `database_url()`을 탄다. attributes는 테스트만 채우며 `database_url()` 결과다.
+    - 한계로 수용한다. T-302에 "URL 객체는 `database_url()`로만" 인계를 권한다.
+- **관찰**
+  - 빈 사용자명 수용을 고정하는 테스트가 없다(Y8 생존, 과잉 거부 쪽이라 안전).
+  - pytest `--showlocals`를 주면 traceback 지역변수에 원문 URL이 나온다(기본·CI 0, pytest 일반 동작). FOUNDATION 안내를 권한다.
+  - `%40` 인코딩 DB 이름은 `redact_url(URL)`이 더 가린다(안전).
+- **검증**
+  - ruff check·format 통과(store·tests/unit/store 6 files, alembic 포함 8 files), `docker compose config -q` exit 0
+  - `tests/unit/store`: DB 없음 81 passed·5 skipped, 있음 86 passed
+  - pytest 전체: `QA_DATABASE_URL` 없음 3105 passed·5 skipped(사유 `QA_DATABASE_URL not set`), 있음 3110 passed
+  - 변이 21종(V2~V5·V8, W1~W7, Y1~Y8, Y1-old 대조): KILLED 19, SURVIVED 2(Y1 → RN2-1, Y8 → 관찰). DB 있음·없음 결과가 같다.
+  - 추가 줄 스캔: 174줄에서 실제 비밀·개인정보 0. 걸린 것은 `@pytest` 3건뿐이다. 개발 기본 비밀번호 0회
+  - MANIFEST 시작·끝 145 OK
+- **미실시·한계**
+  - 볼륨 D 위치 재확인(1차 간접 확인 인용)
+  - CREATEDB 없는 role의 skip 경로
+  - 영어 외 `lc_messages`·PG 17 외 버전·Linux CI 통합 테스트
+  - 마이그레이션 왕복 CLI 재실행(DDL 변경 0, 통합 테스트 통과로 대신함)
+  - 호스트를 빠뜨린 단일 `@` 문자열은 정상 URL과 구별할 수 없다(규칙으로 막을 대상 아님).
+- **문서 반영**: 검수 보고 §5(ARCHITECTURE 데이터 모델·접속 URL·소스 구조, FOUNDATION 포트·볼륨·`QA_PG_PASSWORD`·URL 인코딩·`--showlocals`·재현 명령·skip 사유·임시 DB 정리, TASKS 한 줄, T-302 인계 3)는 병합 기록에서 Main이 반영한다.
+- **Main 판정(2026-12-26)**: PASS를 받아들이고 병합한다(PR #83, `eb109a9`).
+  - nit RN2-1은 병합 전에 Main이 고쳤다(`ea92fd7`, 테스트 1행: sqlstate 단독 28P01 사례 복원). 기존 테스트 약화를 그대로 두지 않기 위해서다(AGENTS). 확인: 변이 Y1(sqlstate 가지 삭제)을 적용하면 새 사례가 실패하고(KILLED), 되돌리면 통과한다. ruff 통과, pytest 전체 3106 passed·5 skipped(DB 없음), 브랜치 CI `51939929532` success. 테스트만 바뀌고 단언이 늘기만 해서 재검수는 하지 않는다(검수 권고와 같음).
+  - nit RN2-2는 한계로 받아들이고 T-302에 넘긴다(인계 3: URL 객체는 `database_url()`로만 만든다).
+  - 관찰 2건(빈 사용자명 고정 테스트 없음, `--showlocals`)은 FOUNDATION 안내로 반영한다.
+  - 병합 뒤 main `eb109a9`: ruff 통과, pytest 3161 passed·5 skipped(DB 없음), MANIFEST 145 OK, push CI success.
+  - 문서 반영: ARCHITECTURE 데이터 모델·소스 구조, FOUNDATION, `.env.example`. ARCHITECTURE에 `analysis` 열을 적으면서 `tests/unit/store/test_store_tables.py`의 예외 목록(`EXTRA_COLUMNS`·`EXTRA_UNIQUES`)을 비웠다(문서와 모델이 정확히 같아야 통과).
+
+
+## REV-033 T-207b 평가 실행기 독립 검수 (AC-031·AC-032, DEC-037·DEC-038 A·B·DEC-041·DEC-042, L2 + 외부 전송 게이트)
+
+> 전체 근거는 저장소 밖 검수 보고 `D:\dev-tmp\review-e-t207b\REVIEW-report.md`에 있다. 아래는 그 요약이다.
+
+- **대상**: `3d33171` → `e3a7bee`(12파일 +3461/−15, 브랜치 `s-e/t-207b-runner`, 브랜치 CI `51930966090` success). 범위 원본은 TASKS T-207b 행 ①~⑪이다. 검수 중 origin/main은 `480f09d`(#81·#82, docs·`eval/labels/`만)로 바뀌었고, 변경 파일 교집합은 0이다.
+- **검수**
+  - 새 세션(Opus 5.5, REVIEW, 읽기 전용). 구현 세션과 분리했다.
+  - worktree `review-a-111`(detached `e3a7bee`). 전용 venv에서 `qa_agent.__file__`를 확인했고, 시작·끝 git status는 깨끗했다. 패키지 설치는 0이다.
+  - 실제 be-myagent 호출과 GitHub API 쓰기는 0이다. GitHub는 `gh run view`와 공개 저장소 `gh api` GET만 썼다. 환경변수의 키·주소·토큰은 읽지 않았다.
+  - 네트워크는 FakeProvider·덕 타이핑 Recorder·합성 base stand-in과 소켓 차단만 썼다. 소켓 시도는 0이다.
+  - 실제 보관본은 `--llm none`·`fake`로만 읽었다. MANIFEST는 시작·끝 145 OK다.
+  - 라벨은 #81 사본과 동결본(`480f09d`, `fae51443…`·`0f359c4a…`)을 저장소 밖에 꺼내 썼다.
+- **판정**: **REVISE**(blocker 1, should-fix 1, nit 10, 범위 밖 관찰 1)
+- **범위**
+  - 허용 경로(`src/qa_agent/eval/**`, `tests/unit/eval/**`)뿐이다. 수정 3파일(`cli.py`·`records.py`·`scorer.py`), 추가 4모듈(`b2.py`·`changes.py`·`runner.py`·`runs.py`)과 테스트 5파일.
+  - guardrails·llm·report·docs·의존성 변경은 0이다. 기존 테스트 수정은 0이고, 제거 15줄은 docstring·import·버전·필드 하한이다.
+- **전송 게이트(통과)**
+  - 우회 탐침 47개 중 거부 39건 모두 provider·change source 생성 0, 출력 폴더 없음이다. 거부 사유는 test·REAL 섞임, 보관본 store·경로·junction·경로 변형 7종, collection.json 4종, ROLE 9종, 확인값 변형 6종, 확인값 오용 2종, fake 게이트다.
+  - CLI에서 dev 거부·확인 없는 test는 `split_gate`에서 멈추고 키·토큰을 읽지 않는다.
+  - 올바른 확인값 test는 전송하고 run.json에 기록한다. `allow_gt_real`은 게이트 통과 run 집합으로만 열린다(변이 A07·A08 KILLED). RC-2 `_check_provider`는 A04 KILLED다.
+  - AC-031: 동결 기록과 어긋난 해시·내용·split 이동은 거부된다(A1~A3). 동결 기록을 일부러 빼면(`--freeze-file` 없는 경로, 기록 없는 사본) 새 해시로 실행된다(A4·A5, nit N-2).
+- **blocker**
+  - B-1 `changes.py:134-151` `_pr_base`
+    - run payload `pull_requests`는 실제로 항상 비어 있다(GT-REAL 6/6, lab 27/27).
+    - `commits/{head}/pulls`는 닫힌 미병합 PR을 돌려주지 않는다(lab 27/27 `[]`). PR head가 run 뒤에 앞선 경우(SUT PR #27·#29)는 head 불일치로 걸러진다.
+    - 그 결과 lab PR run 27/27과 GT-REAL PR run 2/3이 NO_BASE_DIFF다. T-208 dev LLM 6건 전부가 미전송이다(TASKS ⑥ 미충족, 실패 닫힘이라 안전 문제는 아님).
+    - GitHub GET 실패를 모의한 CLI 실행도 exit 0이고 호출 0이었다.
+    - 테스트 `test_closed_pr_is_found_through_the_commit`의 전제가 실제 API와 다르다.
+    - 수정 방향은 `pulls?state=all&head=<owner>:<branch>` 조회와 head 같음 → 조상 관계 순으로 고르는 것이다. GET으로 lab 27/27에서 PR이 1개씩 나옴을 확인했다.
+- **should-fix**
+  - SF-1 `CallLimiter`를 B2 case마다(`runner.py:1005`), B3 run마다(`report/cli.py:616`) 새로 만든다. 동시성 1은 지켜지지만 분당 20 상한(SEC-002·AC-040)은 eval 프로세스 전체에 걸리지 않는다.
+  - B2는 허용 경로 안에서 고칠 수 있다. B3는 `analyze_run` 인자가 필요하다(`report/`, STOP·제안).
+- **nit**
+  - N-1: ROLE.txt를 읽을 수 없으면(폴더) "없음"으로 보고 통과한다.
+  - N-2: AC-031 의도적 우회(위).
+  - N-3: 라이브러리 전용 RC-2(`FakeProvider(script=live.transmit)`로 test split 55회, CLI 불가).
+  - N-4: NO_BASE_DIFF 1/3 초과(DEC-041 재검토 조건)를 경고하지 않는다.
+  - N-5: 테스트 빈틈(생존 변이 G05·A05·B01·B03·H01·H04).
+  - N-6: `check::` case의 RULE TO_INVESTIGATE 행이 규칙 처리 비율 분자에 들어간다.
+  - N-7: push base에 event·저장소 필터가 없다.
+  - N-8: 오너 명령 블록 문제. PS 5.1 파서 오류 1건, 사전 점검에 `--diff-source github` 없음, T-208 조건(B2 포함 후보당 45회 > 계획).
+  - N-9: B2·B3 비대칭(cluster 상한, job_unattributed) 문서화.
+  - N-10: 확인값이 입력 릴리즈에만 묶인다.
+- **범위 밖 관찰**
+  - O-1: 입력 가드레일에 PEM 개인키 패턴이 없다. 합성 PEM 본문 40/40줄이 `guarded_send`를 지나 provider까지 갔다(FakeProvider).
+  - 실제 B2 E1 23개(141,738자)에는 PEM·토큰 형태가 0건이다.
+  - B2가 로그 끝을 통째로 보내 노출면이 넓다. 가드레일 변경은 L3이므로 BL/FU로 둔다.
+- **검증**
+  - ruff check 통과. eval 경로 format 통과(저장소 전체 미포맷 7파일은 기준 `3d33171`과 같음).
+  - pytest 전체 **3166 passed**(소켓 차단, skip 0). 소켓 차단 `tests/unit/eval` 162 passed. 브랜치 CI 로그는 3120 passed·46 skipped(Linux, 보관본 없음).
+  - 추가 3461줄 스캔에서 비밀·개인정보는 0이다(합성 DSN 2건, `@pytest` 11건).
+  - 변이 41종(한 번에 하나, 매번 복원 clean): 28 KILLED, 13 SURVIVED. 생존 13 = 동등 6(G03·A01·A02·A03·A06·B04) + 수정 호환 확인 1(R01) + 빈틈 6(N-5). 게이트·확인값·채점 not_sent 변이는 S01~S10 10/10, C01~C04 4/4, G01·G02·G04·G06~G09 KILLED다.
+  - 오프라인 재현(#81·동결 라벨 모두 같은 예측)
+    - CLI dev `--llm none` B-CI·B1: 2회 동일(predictions `2693f199…`, 18행, 29파일 시각 정규화 뒤 동일)
+    - 라이브러리 dev fake 4조건 `13fa92b8…`(72행, 45호출), test none `180cb23e…`(48행), test fake `1d1711e8…`(192행, 165호출): 2회 비교에서 analysis_id·created_at만 다르다.
+    - 재채점은 모두 byte 동일이다(AC-032).
+  - B2 입력 경로: 마스킹 → 앞에서 잘라냄 → `sanitize_pack` → B3 상한 → 고정점 → `TriageAnalyzer`(B05 KILLED). pack envelope은 `qa-agent llm call --pack`이 거부한다(exit 2).
+  - 위험 1(보고 §6) 재현: 수집 run 전부(dev 9/9, test 18/24)가 `step_logs_unavailable`이다. B3 pack은 JUnit 발췌만 가진다(예: 972자 vs B2 11,305자). B1의 step ENV 규칙도 수집 run에서 발동하지 못한다.
+  - 위험 2 확인: test 165회(B2 51 + B3 114) vs 계획 약 84회. dev는 B3만이면 후보당 27회(후보 2 = 54, 계획과 같음).
+- **문서 차이 11개**: 모두 동의한다. 2·3·5·7·11은 문서 반영이 필요하고, 8은 선택 강화다(검수 보고 §4).
+- **위험 의견**
+  - 위험 1은 (a) 수집 run step 로그 로더 FU(report/, T-208 전)를 권고한다.
+  - 위험 2는 (a) B3 전체 경로 유지 + EVALUATION_PLAN §7 예산을 약 250회로 갱신을 권고한다.
+  - 둘 다 Main·오너 결정이다(검수 보고 §5).
+- **미실시·한계**
+  - 실제 be-myagent 호출, GitHub 쓰기, 토큰을 쓴 `GitHubChanges` 실행. PR base는 GET 형태로만 확인했다.
+  - Linux 직접 실행(CI 로그로 대신).
+  - 파일 symlink(junction만 시험).
+  - B3 limiter 공유 수정(`report/` 필요).
+  - O-1 원인 분석.
+  - 검수 worktree에서 `git fetch origin main` 1회(공유 `.git`의 원격 추적 ref만 `480f09d`로 바뀜, 브랜치·파일 변경 없음).
+  - CLI 채점 요약 줄에서 B-CI·B1·fake 지표 값을 검수자가 보았다(실제 LLM 출력 아님, 튜닝에 쓰지 않음, 기록하지 않음).
+- **문서 반영 제안**(검수 보고 §6): TASKS T-207b 행 결과, EVALUATION_PLAN §3 B2·§5-5·§7·§8, ARCHITECTURE `eval/` 줄, DEC-041 2번 "LLM 경로" 한정. 오너 블록 수정안은 검수 보고 부록 B에 있다.
+- **수정 지시 초안**: 검수 보고 부록 A. origin/main merge, B-1 재작성과 실제 형태 stub 테스트, SF-1(B2), N-1, N-4, N-5 테스트, 선택 N-7, 재검증.
+- **Main 판정**: (Main 기록)
+- **Main 판정(2026-12-26)**: REVISE를 받아들인다. 같은 브랜치에서 1회차 수정을 하고, 범위는 TASKS T-207b 행의 "REVISE 1회차 범위"다. 위험 1·2와 평가 계획 동결 시점은 오너가 정했다(DEC-043).
+  - B-1을 고친다. 고치지 않으면 dev LLM 6건이 모두 NO_BASE_DIFF로 빠져 T-208이 아무것도 보내지 않는 빈 실행이 된다. 수정 방향(head 브랜치 PR 조회, 조상 PR 허용)은 검수가 GET 응답 형태로 확인해 두었다.
+  - SF-1을 고친다. B2와 B3이 실행 하나에서 `CallLimiter` 하나를 같이 쓴다(SEC-002·AC-040 분당 20회). B3에는 `analyze_run`의 limiter 인자가 필요하다. 그래서 허용 경로에 `report/cli.py`의 이 인자 하나만 더한다(기본값은 지금처럼 새 limiter).
+  - nit 중 N-1(읽을 수 없는 ROLE 거부), N-2(`--llm bemyagent`는 동결 기록 필수), N-4(NO_BASE_DIFF 1/3 초과 경고), N-5(테스트 빈틈 G05·A05·B01·H01), N-6(규칙 처리 비율 분자에서 RULE·TO_INVESTIGATE 제외, DEC-043), N-7(push base에 `event == push`·같은 저장소 조건)을 넣는다. 각 수 줄이고 전송·지표 정확도에 걸린다.
+  - N-3(라이브러리에서 FakeProvider로 test split 전송 가능)은 REV-029 RC-2와 같은 종류로 받아들인다. CLI로는 만들 수 없다.
+  - N-8·N-10(오너 명령 블록)은 검수 부록 B를 바탕으로 T-208 안내에서 Main이 확정한다. N-9와 문서 차이 11개는 동의하고 EVALUATION_PLAN v0.10·ARCHITECTURE에 적는다.
+  - O-1(입력 가드레일에 PEM 개인키 패턴 없음)은 BL-034(L3)로 둔다. 이번 평가의 실제 B2 입력 23개(dev 6·test 17)는 검수가 검사해 PEM·토큰 형태 0건이었고, 라벨·수집 run이 동결되어 입력이 바뀌지 않는다.
+  - 수정 뒤 재검수는 L2 + 전송 게이트로 유지하되 범위를 diff와 B-1·SF-1·N-2 탐침으로 좁힌다.
+
 
 ## 병렬 실행 지표 (DEC-014, 줄기 A·B·C 첫 Task)
 시각은 2026-12-21 KST이고 GitHub PR 기록 기준이다. 줄기 세션의 시작 시각은 기록하지 않아 구현 소요 시간은 미정이다.

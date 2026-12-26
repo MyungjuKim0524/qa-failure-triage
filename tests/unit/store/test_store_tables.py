@@ -3,7 +3,7 @@
 The ARCHITECTURE "data model (Phase 3)" block is parsed and compared with the models:
 same tables, every documented column present, documented UNIQUE constraints present,
 JSONB/PK/value-set annotations honoured. Columns beyond the table are allowed only where
-listed in ``EXTRA_COLUMNS`` (reported in the T-301 handoff for Main to document).
+listed in ``EXTRA_COLUMNS`` (empty since the T-301 merge records documented them).
 """
 
 from __future__ import annotations
@@ -40,11 +40,9 @@ ARCHITECTURE = ROOT / "docs" / "engineering" / "ARCHITECTURE.md"
 MIGRATION = ROOT / "alembic" / "versions" / "0001_initial_schema.py"
 
 # Columns the models add beyond the ARCHITECTURE table (T-110 handoff + idempotent load).
-EXTRA_COLUMNS: dict[str, set[str]] = {
-    "analysis": {"analysis_id", "attempt", "reason", "output_masked", "output_mask_counts"},
-}
+EXTRA_COLUMNS: dict[str, set[str]] = {}
 # UNIQUE constraints the models add beyond the table.
-EXTRA_UNIQUES: dict[str, set[tuple[str, ...]]] = {"analysis": {("analysis_id",)}}
+EXTRA_UNIQUES: dict[str, set[tuple[str, ...]]] = {}
 
 
 # ------------------------------------------------------------------ doc parsing
