@@ -28,15 +28,39 @@ class DatabaseUrlError(ValueError):
     """The configured URL is unusable. The message never contains the URL itself."""
 
 
+def _parse(raw: str) -> URL | None:
+    """``make_url(raw)``, or ``None`` when it cannot be parsed.
+
+    ``make_url`` raises ``ArgumentError`` and also ``ValueError`` (a non-integer port,
+    e.g. from an unencoded ``@`` or ``:`` in the password); the ``ValueError`` message holds
+    the port text, i.e. part of the password (REV-028 SF-3). The parser's exception is
+    dropped here so callers raise with no ``__cause__`` and no ``__context__``.
+    """
+    try:
+        return make_url(raw)
+    except (ArgumentError, ValueError):
+        return None
+
+
+def _host_has_credentials(url: URL) -> bool:
+    """An unencoded ``@`` in the password leaves part of the password in the host."""
+    return "@" in (url.host or "")
+
+
 def database_url(environ: Mapping[str, str] | None = None) -> URL:
     """The URL from ``QA_DATABASE_URL``, or the local development default."""
     env = os.environ if environ is None else environ
     raw = env.get(DATABASE_URL_ENV) or DEFAULT_DATABASE_URL
-    try:
-        url = make_url(raw)
-    except ArgumentError:
-        # The URL (and any password in it) is not part of the message.
-        raise DatabaseUrlError(f"{DATABASE_URL_ENV} is not a valid database URL") from None
+    url = _parse(raw)
+    # Raised outside any ``except`` block: the URL (and any password in it) is in neither
+    # the message nor a chained exception.
+    if url is None:
+        raise DatabaseUrlError(f"{DATABASE_URL_ENV} is not a valid database URL")
+    if _host_has_credentials(url):
+        raise DatabaseUrlError(
+            f"{DATABASE_URL_ENV} is not a valid database URL: "
+            "credentials must be URL-encoded (e.g. '@' as %40)"
+        )
     if url.get_backend_name() != "postgresql":
         raise DatabaseUrlError(f"{DATABASE_URL_ENV} must be a PostgreSQL URL (DEC-008)")
     return url
@@ -44,10 +68,11 @@ def database_url(environ: Mapping[str, str] | None = None) -> URL:
 
 def redact_url(url: URL | str) -> str:
     """The URL as text with the password replaced by ``***``."""
-    try:
-        parsed = make_url(url) if isinstance(url, str) else url
-    except ArgumentError:
+    parsed = _parse(url) if isinstance(url, str) else url
+    if parsed is None:
         return "<unparseable database URL>"
+    if _host_has_credentials(parsed):
+        return "<database URL with unencoded credentials>"
     return parsed.render_as_string(hide_password=True)
 
 

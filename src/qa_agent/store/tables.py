@@ -72,6 +72,12 @@ VERDICTS = tuple(v.value for v in Verdict)
 CATEGORIES = tuple(c.value for c in Category)
 ANALYSIS_OUTCOMES = tuple(o.value for o in AnalysisOutcome)
 
+# Type of every nullable JSONB column. With the default ``none_as_null=False`` SQLAlchemy
+# sends Python ``None`` as JSON ``null`` (which ``IS NOT NULL``) in ORM and Core inserts,
+# so every non-ACCEPTED analysis row would break ``ck_analysis_output_iff_accepted``
+# (REV-028 SF-1). The DDL is the same; migration 0001 is unchanged.
+JSONB_NULLABLE = JSONB(none_as_null=True)
+
 SHA256_HEX_LEN = 64
 GIT_SHA_LEN = 40
 
@@ -214,7 +220,7 @@ class CheckResultRow(Base):
     check_id: Mapped[str] = mapped_column(Text, nullable=False)
     required: Mapped[bool] = mapped_column(Boolean, nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False)
-    counts: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    counts: Mapped[dict[str, Any] | None] = mapped_column(JSONB_NULLABLE)
     reason: Mapped[str | None] = mapped_column(Text)
 
 
@@ -290,7 +296,8 @@ class Analysis(Base):
     latency_ms: Mapped[int | None] = mapped_column(Integer)
     outcome: Mapped[str] = mapped_column(String(32), nullable=False)
     reason: Mapped[str | None] = mapped_column(Text)
-    output: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # SQL NULL when not ACCEPTED, so ``output_iff_accepted`` holds (JSONB_NULLABLE).
+    output: Mapped[dict[str, Any] | None] = mapped_column(JSONB_NULLABLE)
     output_masked: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
     )

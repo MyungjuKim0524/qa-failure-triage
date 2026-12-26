@@ -1,7 +1,9 @@
 """T-301 integration: Alembic round trip and constraints on a real PostgreSQL.
 
 Runs only when ``QA_DATABASE_URL`` is set and the server is reachable; otherwise each
-test is skipped with the reason (CI has no database; CI settings are unchanged).
+test is skipped with the reason (CI has no database; CI settings are unchanged). An
+authentication failure has its own skip reason (sqlstate 28P01). The skip-reason helper
+itself is tested without a database.
 
 Never touches the configured database's tables: every test module run creates a scratch
 database ``qa_agent_t301_<random>`` on the same server, migrates it, and drops it.
@@ -21,15 +23,37 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
-from sqlalchemy import Engine, inspect, text
+from sqlalchemy import Engine, insert, inspect, text
 from sqlalchemy.engine import URL
 from sqlalchemy.exc import IntegrityError, OperationalError, ProgrammingError
+from sqlalchemy.orm import Session
 
 from qa_agent.store.db import DATABASE_URL_ENV, database_url, make_engine, redact_url
-from qa_agent.store.tables import metadata
+from qa_agent.store.tables import Analysis, CheckResultRow, metadata
 
 ROOT = Path(__file__).resolve().parents[3]
 TABLES = set(metadata.tables)
+
+
+INVALID_PASSWORD_SQLSTATE = "28P01"
+# psycopg 3 leaves ``sqlstate`` None when libpq fails at connect time (no result), so the
+# server's 28P01 text is the signal there. Only used to pick the reason; never shown.
+INVALID_PASSWORD_MESSAGE = "password authentication failed"
+
+
+def connect_failure_reason(base: URL, exc: OperationalError) -> str:
+    """Skip reason for a failed connection. An authentication failure (sqlstate 28P01)
+    means ``QA_DATABASE_URL`` was set but is wrong, so it is named apart from an
+    unreachable server (REV-028 N-1). The URL is shown redacted."""
+    orig = exc.orig
+    sqlstate = getattr(orig, "sqlstate", None)
+    if sqlstate == INVALID_PASSWORD_SQLSTATE or INVALID_PASSWORD_MESSAGE in str(orig):
+        return (
+            f"PostgreSQL authentication failed for {redact_url(base)} "
+            f"(invalid_password, {INVALID_PASSWORD_SQLSTATE}): "
+            f"check the {DATABASE_URL_ENV} credentials"
+        )
+    return f"PostgreSQL not reachable at {redact_url(base)} ({type(orig).__name__})"
 
 
 @pytest.fixture(scope="module")
@@ -44,7 +68,7 @@ def scratch_url() -> Iterator[URL]:
             conn.execute(text(f'CREATE DATABASE "{name}"'))
     except OperationalError as exc:
         admin.dispose()
-        pytest.skip(f"PostgreSQL not reachable at {redact_url(base)} ({type(exc.orig).__name__})")
+        pytest.skip(connect_failure_reason(base, exc))
     except ProgrammingError as exc:
         admin.dispose()
         pytest.skip(f"cannot create a scratch database ({type(exc.orig).__name__})")
@@ -54,6 +78,31 @@ def scratch_url() -> Iterator[URL]:
         with admin.connect() as conn:
             conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
         admin.dispose()
+
+
+@pytest.mark.parametrize(
+    ("sqlstate", "message", "expected"),
+    [
+        ("28P01", "synthetic", "authentication failed"),
+        # psycopg 3 connect-time failure: sqlstate None, libpq text only.
+        (None, 'FATAL:  password authentication failed for user "qa"', "authentication failed"),
+        (None, "connection refused", "not reachable"),
+        ("08006", "synthetic", "not reachable"),
+    ],
+)
+def test_connect_failure_reason_names_auth_failure(sqlstate, message, expected):
+    """N-1 (no database needed): a wrong password is not reported as 'not reachable'."""
+    secret = "Synthetic-Fake-Pw-N1"
+
+    class _Orig(Exception):
+        pass
+
+    orig = _Orig(message)
+    orig.sqlstate = sqlstate
+    base = database_url({DATABASE_URL_ENV: f"postgresql+psycopg://qa:{secret}@127.0.0.1:1/x"})
+    reason = connect_failure_reason(base, OperationalError("SELECT 1", None, orig))
+    assert expected in reason
+    assert secret not in reason and "qa:***@" in reason
 
 
 def _cfg(url: URL) -> Config:
@@ -316,6 +365,93 @@ def test_check_constraints(conn):
         "analysis",
         **_analysis(ids["cluster"], outcome="LLM_SAYS_PASS"),
     )
+
+
+NON_ACCEPTED = (
+    "REJECTED_UNGROUNDED",
+    "PROVIDER_INVALID",
+    "PROVIDER_ERROR",
+    "BLOCKED_BY_GUARDRAIL",
+)
+
+
+def _null_report(conn, table: str, column: str, ids: list[int]) -> dict[int, str]:
+    """Per row: 'SQL NULL' or the jsonb type of the stored value ('null' = JSON null)."""
+    rows = conn.execute(
+        text(
+            f"SELECT id, CASE WHEN {column} IS NULL THEN 'SQL NULL' "
+            f"ELSE jsonb_typeof({column}) END FROM {table} WHERE id = ANY(:ids)"
+        ),
+        {"ids": ids},
+    ).all()
+    return dict(rows)
+
+
+def test_none_is_sql_null_through_orm_and_core(conn):
+    """REV-028 SF-1: loader-style inserts that pass ``output=None`` / ``counts=None``
+    (ORM Session and Core executemany, ACCEPTED and non-ACCEPTED rows mixed) succeed and
+    store SQL NULL, so ``ck_analysis_output_iff_accepted`` holds."""
+    ids = _seed(conn)
+    cluster, run = ids["cluster"], ids["run"]
+    accepted = {"category": "FLAKY", "summary": "synthetic"}
+
+    def record(outcome: str) -> dict:
+        output = accepted if outcome == "ACCEPTED" else None
+        return _analysis(cluster, outcome=outcome, output=output)
+
+    with Session(bind=conn, join_transaction_mode="create_savepoint") as session:
+        orm_rows = [Analysis(**record(o)) for o in ("ACCEPTED", *NON_ACCEPTED)]
+        checks = [
+            CheckResultRow(ci_run_id=run, check_id="c1", required=True, status="PASS", counts=None),
+            CheckResultRow(
+                ci_run_id=run, check_id="c2", required=False, status="FAIL", counts={"failed": 1}
+            ),
+        ]
+        session.add_all([*orm_rows, *checks])
+        session.flush()
+        orm_ids = [a.id for a in orm_rows]
+        check_ids = [c.id for c in checks]
+        session.commit()
+
+    core_records = [record(o) for o in (*NON_ACCEPTED, "ACCEPTED", "PROVIDER_ERROR")]
+    conn.execute(insert(Analysis.__table__), core_records)
+    conn.execute(
+        insert(CheckResultRow.__table__),
+        [
+            {"ci_run_id": run, "check_id": "c3", "required": True, "status": "N/A", "counts": None},
+            {"ci_run_id": run, "check_id": "c4", "required": True, "status": "PASS", "counts": {}},
+        ],
+    )
+    core_ids = list(
+        conn.execute(
+            text("SELECT id FROM analysis WHERE analysis_id = ANY(:a) ORDER BY id"),
+            {"a": [r["analysis_id"] for r in core_records]},
+        ).scalars()
+    )
+    assert len(core_ids) == len(core_records)
+
+    outcomes = dict(
+        conn.execute(
+            text("SELECT id, outcome FROM analysis WHERE id = ANY(:ids)"),
+            {"ids": orm_ids + core_ids},
+        ).all()
+    )
+    stored = _null_report(conn, "analysis", "output", orm_ids + core_ids)
+    for row_id, outcome in outcomes.items():
+        assert stored[row_id] == ("object" if outcome == "ACCEPTED" else "SQL NULL"), outcome
+    assert sorted(outcomes.values()) == sorted(["ACCEPTED", *NON_ACCEPTED] * 2 + ["PROVIDER_ERROR"])
+
+    counts = _null_report(conn, "check_result", "counts", check_ids)
+    assert counts == {check_ids[0]: "SQL NULL", check_ids[1]: "object"}
+    core_counts = dict(
+        conn.execute(
+            text(
+                "SELECT check_id, CASE WHEN counts IS NULL THEN 'SQL NULL' "
+                "ELSE jsonb_typeof(counts) END FROM check_result WHERE check_id IN ('c3', 'c4')"
+            )
+        ).all()
+    )
+    assert core_counts == {"c3": "SQL NULL", "c4": "object"}
 
 
 def test_defaults_and_cascade(conn):

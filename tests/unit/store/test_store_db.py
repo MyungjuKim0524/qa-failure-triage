@@ -39,15 +39,62 @@ def test_redact_url_hides_password():
     assert redact_url("not a url :::") == "<unparseable database URL>"
 
 
+# Second synthetic fragment: lands in the host when '@' in a password is not encoded.
+HOST_FRAGMENT = "SyntheticHostFrag"
+# Passwords with unencoded '@' / ':' (REV-028 SF-3): make_url raises ValueError with the
+# port text (password tail), or parses with part of the password in the host.
+UNENCODED_PASSWORD_URLS = [
+    f"postgresql+psycopg://qa:ab@cd:{SENTINEL}@127.0.0.1:55441/qa_agent",
+    f"postgresql+psycopg://qa:{SENTINEL}@{HOST_FRAGMENT}@127.0.0.1:55441/qa_agent",
+]
+
+
+def _chain_text(exc: BaseException) -> str:
+    """Message, repr and every chained exception (``__cause__`` / ``__context__``)."""
+    parts, seen, todo = [], set(), [exc]
+    while todo:
+        cur = todo.pop()
+        if cur is None or id(cur) in seen:
+            continue
+        seen.add(id(cur))
+        parts += [str(cur), repr(cur), repr(cur.args)]
+        todo += [cur.__cause__, cur.__context__]
+    return "\n".join(parts)
+
+
 @pytest.mark.parametrize(
     "raw",
-    [f"::{SENTINEL}::", f"sqlite:///{SENTINEL}.db", f"mysql://qa:{SENTINEL}@h/db"],
+    [
+        f"::{SENTINEL}::",
+        f"sqlite:///{SENTINEL}.db",
+        f"mysql://qa:{SENTINEL}@h/db",
+        *UNENCODED_PASSWORD_URLS,
+    ],
 )
 def test_bad_url_error_has_no_url(raw):
     with pytest.raises(DatabaseUrlError) as exc:
         database_url({DATABASE_URL_ENV: raw})
     assert SENTINEL not in str(exc.value)
     assert exc.value.__cause__ is None
+    assert exc.value.__context__ is None
+    text = _chain_text(exc.value)
+    assert SENTINEL not in text and HOST_FRAGMENT not in text
+
+
+@pytest.mark.parametrize("raw", UNENCODED_PASSWORD_URLS)
+def test_unencoded_password_url_rejected_and_redacted(raw):
+    with pytest.raises(DatabaseUrlError, match="URL-encoded|not a valid database URL"):
+        database_url({DATABASE_URL_ENV: raw})
+    shown = redact_url(raw)
+    assert SENTINEL not in shown and HOST_FRAGMENT not in shown
+    assert "127.0.0.1" not in shown  # no part of the URL at all
+
+
+def test_encoded_password_with_special_characters_is_accepted():
+    encoded = f"postgresql+psycopg://qa:ab%40cd%3A{SENTINEL}@127.0.0.1:55441/qa_agent"
+    url = database_url({DATABASE_URL_ENV: encoded})
+    assert (url.host, url.port, url.password) == ("127.0.0.1", 55441, f"ab@cd:{SENTINEL}")
+    assert SENTINEL not in redact_url(url)
 
 
 def test_engine_repr_and_connect_error_hide_password():

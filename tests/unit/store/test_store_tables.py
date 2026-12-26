@@ -19,7 +19,9 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import CheckConstraint, UniqueConstraint
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.schema import CreateIndex, CreateTable
 
 from qa_agent.domain.models import (
     AnalysisOutcome,
@@ -155,10 +157,28 @@ def test_jsonb_pk_and_value_sets(name):
         if spec["pk"]:
             assert [c.name for c in table.primary_key.columns] == [col]
         if spec["values"]:
-            for value in spec["values"]:
-                assert f"'{value}'" in checks, f"{name}.{col} CHECK lacks {value}"
+            # Exactly the documented set (REV-028 N-2): a value dropped from the doc fails too.
+            in_lists = re.findall(rf"\b{col} IN \(([^)]*)\)", checks)
+            assert len(in_lists) == 1, f"{name}.{col}: expected one value-set CHECK"
+            check_values = set(re.findall(r"'([^']*)'", in_lists[0]))
+            assert check_values == set(spec["values"]), f"{name}.{col} CHECK != doc"
     if not any(spec["pk"] for spec in DOC[name]["columns"].values()):
         assert [c.name for c in table.primary_key.columns] == ["id"]
+
+
+def test_nullable_jsonb_columns_store_none_as_sql_null():
+    """REV-028 SF-1: Python ``None`` must be SQL NULL, not JSON ``null`` (which
+    ``IS NOT NULL``), or non-ACCEPTED analysis rows break ``output_iff_accepted``."""
+    nullable_jsonb = [
+        f"{table.name}.{col.name}"
+        for table in MODEL.values()
+        for col in table.columns
+        if isinstance(col.type, JSONB) and col.nullable
+    ]
+    assert sorted(nullable_jsonb) == ["analysis.output", "check_result.counts"]
+    for name in nullable_jsonb:
+        table, col = name.split(".")
+        assert MODEL[table].columns[col].type.none_as_null is True, name
 
 
 def test_value_sets_match_domain_enums():
@@ -247,6 +267,61 @@ def test_migration_offline_sql_creates_and_drops_every_table():
     down = _offline_sql("down")
     for name in MODEL:
         assert f"DROP TABLE {name};" in down, name
+
+
+def _normalized(sql: str) -> str:
+    return " ".join(sql.split()).rstrip(";").strip()
+
+
+def _table_clauses(create_table_sql: str) -> set[str]:
+    """Column and constraint clauses of one ``CREATE TABLE`` (top-level commas)."""
+    body = create_table_sql[create_table_sql.index("(") + 1 : create_table_sql.rindex(")")]
+    return {_normalized(clause) for clause in _split_top(body)}
+
+
+def _offline_ddl() -> tuple[dict[str, set[str]], set[str], list[str]]:
+    """Migration ``upgrade head --sql``: per-table clauses, CREATE INDEX statements, and
+    the statements that are neither (must be only the transaction and alembic_version)."""
+    lines = [ln for ln in _offline_sql("up").splitlines() if not ln.lstrip().startswith("--")]
+    statements = [_normalized(s) for s in re.split(r";\s*\n", "\n".join(lines)) if s.strip()]
+    created: dict[str, set[str]] = {}
+    indexes: set[str] = set()
+    other: list[str] = []
+    for stmt in statements:
+        m = re.match(r"CREATE TABLE (\w+) \(", stmt)
+        if m and m.group(1) != "alembic_version":
+            assert m.group(1) not in created, f"{m.group(1)} created twice"
+            created[m.group(1)] = _table_clauses(stmt)
+        elif stmt.startswith("CREATE INDEX "):
+            indexes.add(stmt)
+        else:
+            other.append(stmt)
+    return created, indexes, other
+
+
+def test_migration_ddl_equals_model_ddl_without_database():
+    """REV-028 SF-2: model and migration 0001 must emit the same PostgreSQL DDL, clause by
+    clause: column types, NOT NULL, defaults, identity, PK/UNIQUE/FK (incl. ON DELETE) and
+    CHECK bodies, plus the same CREATE INDEX set. No database: this runs in CI."""
+    dialect = postgresql.dialect()
+    created, mig_indexes, other = _offline_ddl()
+    assert set(created) == set(MODEL)
+    for stmt in other:
+        assert stmt in {"BEGIN", "COMMIT"} or re.match(
+            r"(CREATE TABLE|INSERT INTO) alembic_version\b", stmt
+        ), f"unexpected migration statement: {stmt[:120]}"
+    for name, table in MODEL.items():
+        model = _table_clauses(str(CreateTable(table).compile(dialect=dialect)))
+        mig = created[name]
+        assert model == mig, (
+            f"{name}: only in model {sorted(model - mig)}; only in migration {sorted(mig - model)}"
+        )
+    model_indexes = {
+        _normalized(str(CreateIndex(index).compile(dialect=dialect)))
+        for table in MODEL.values()
+        for index in table.indexes
+    }
+    assert model_indexes == mig_indexes, model_indexes ^ mig_indexes
 
 
 def test_alembic_ini_holds_no_url():
