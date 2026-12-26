@@ -1,14 +1,31 @@
-# Written in T-002; NOT started until T-301. Port 55441 avoids SUT's 55431/55432.
-# Data volume must live on D drive (bind mount) - confirm actual path in T-301.
+# QA Agent local PostgreSQL (T-301, DEC-008, DEC-040). Local development only.
+# Start/stop only with `docker compose up -d` / `docker compose stop`; do not touch
+# other containers or volumes. Port 55441 avoids SUT's 55431/55432 and binds to
+# 127.0.0.1 only. Data lives in the named volume `qa-agent-pg`, which sits on the D drive
+# because the Docker Desktop data path is D:\DockerData\DockerDesktopWSL (DEC-040).
+# Fixed project and volume names keep the same container/volume from any worktree.
+name: qa-agent
+
 services:
   postgres:
     image: postgres:17
     container_name: qa-agent-postgres
     environment:
       POSTGRES_USER: qa
-      POSTGRES_PASSWORD: qa_fake_password   # local-only dev value; override via env at T-301
+      # Local-only fake dev value. Override with QA_PG_PASSWORD (and set QA_DATABASE_URL
+      # to match). Applied only when the volume is first initialised.
+      POSTGRES_PASSWORD: ${QA_PG_PASSWORD:-qa_fake_password}
       POSTGRES_DB: qa_agent
     ports:
       - "127.0.0.1:55441:5432"
     volumes:
-      - D:/dev-data/qa-agent-pg:/var/lib/postgresql/data
+      - qa-agent-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U qa -d qa_agent"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  qa-agent-pg:
+    name: qa-agent-pg
