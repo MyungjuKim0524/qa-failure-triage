@@ -21,9 +21,12 @@ one request per attempt, output guardrail, analysis record), like every other se
   paths.
 - Leak check: the result and the lines this run appended to ``<out>/logs/*.jsonl`` are
   checked for the key, the URL, its host, account and machine names (case-insensitive,
-  raw and JSON-escaped) and local path patterns. On a hit the result is not written,
-  the log file names (never values) are printed with a do-not-share notice, exit 3.
-  The log lines stay where they are: the transmission audit is not deleted (AC-037).
+  raw and JSON-escaped, in the serialized text) and local path patterns (in the decoded
+  string keys and values, so JSON escapes such as ``\\"`` or ``\\uXXXX`` in a kept text
+  are not taken for a UNC path, REV-023 SF-N1; a log line that is not JSON is checked
+  as written). On a hit the result is not written, the fixed check names and log file
+  names (never values) are printed with a do-not-share notice, exit 3. The log lines
+  stay where they are: the transmission audit is not deleted (AC-037).
 - ``--out`` inside the repository (the nearest folder above the working directory
   holding ``.git`` or ``pyproject.toml``) must be under ``<root>/data/`` (Git excluded).
 - With ``--provider bemyagent`` the sanitizer config must list ``QA_BEMYAGENT_API_KEY``
@@ -40,7 +43,7 @@ import json
 import os
 import re
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, TextIO
@@ -68,12 +71,17 @@ EXIT_ACCEPTED, EXIT_NOT_ACCEPTED, EXIT_USAGE, EXIT_LEAK = 0, 1, 2, 3
 
 _NAME = re.compile(r"[A-Za-z0-9_.\-]{1,64}")
 # Local path shapes that must never reach a result file: drive paths, UNC paths, user
-# folders. Pack paths are repository-relative and do not match.
+# folders. Pack paths are repository-relative and do not match. They are applied to
+# decoded strings, not to JSON text (REV-023 SF-N1).
 LOCAL_PATH_PATTERNS = (
     re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:[\\/]"),
     re.compile(r"\\\\[^\\\s]+\\"),
     re.compile(r"(?i)(?:^|[\\/])(?:Users|home)[\\/][^\\/\s]+"),
 )
+# Fixed check names, one per pattern above (REV-023 N-a): the same in every environment.
+LOCAL_PATH_CHECKS = ("local-path-drive", "local-path-unc", "local-path-user")
+# Environment values checked when present (3+ characters), named ``secret-env-<NAME>``.
+ENV_VALUE_NAMES = ("USERPROFILE", "HOME", "USERNAME", "USER", "COMPUTERNAME")
 LOG_FILES = (ANALYSIS_LOG_FILE, TRANSMISSION_AUDIT_FILE)
 REPO_MARKERS = (".git", "pyproject.toml")
 # Why an attempt's ``text`` is null (REV-022 SF-1).
@@ -141,32 +149,68 @@ def _seen(value: str, folded_text: str) -> bool:
     return bool(value) and any(form in folded_text for form in _forms(value))
 
 
-def leak_findings(text: str, secrets: tuple[str, ...]) -> list[str]:
-    """Names of the checks that ``text`` fails (never the matched values). Values are
-    compared case-insensitively, raw and JSON-escaped (REV-022 N-1)."""
+def _strings(data: Any) -> Iterator[str]:
+    """Every string key and value in decoded JSON ``data``, at any depth."""
+    stack = [data]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            yield item
+        elif isinstance(item, Mapping):
+            for key, value in item.items():
+                if isinstance(key, str):
+                    yield key
+                stack.append(value)
+        elif isinstance(item, list | tuple):
+            stack.extend(item)
+
+
+def _line_strings(text: str) -> Iterator[str]:
+    """Decoded strings of each JSON line in ``text``; a line that is not JSON as is."""
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        try:
+            data = json.loads(line)
+        except (ValueError, RecursionError):
+            yield line
+        else:
+            yield from _strings(data)
+
+
+def leak_findings(
+    text: str, secrets: tuple[tuple[str, str], ...], strings: Iterable[str] | None = None
+) -> list[str]:
+    """Fixed names of the checks that fail (never the matched values). ``secrets`` are
+    (check label, value) pairs, compared case-insensitively, raw and JSON-escaped, in
+    the serialized ``text`` (REV-022 N-1). Local path patterns run on ``strings``, the
+    decoded strings of ``text`` (REV-023 SF-N1), or on ``text`` itself when not given."""
     folded = text.casefold()
-    found = [f"secret-{i}" for i, value in enumerate(secrets) if _seen(value, folded)]
-    for i, pattern in enumerate(LOCAL_PATH_PATTERNS):
-        if pattern.search(text):
-            found.append(f"local-path-{i}")
+    found = [f"secret-{i}" for i, value in secrets if _seen(value, folded)]
+    decoded = [text] if strings is None else list(strings)
+    for check, pattern in zip(LOCAL_PATH_CHECKS, LOCAL_PATH_PATTERNS, strict=True):
+        if any(pattern.search(s) for s in decoded):
+            found.append(check)
     return found
 
 
-def _secrets(environ: Mapping[str, str], use_env: bool) -> tuple[str, ...]:
-    values: list[str] = []
+def _secrets(environ: Mapping[str, str], use_env: bool) -> tuple[tuple[str, str], ...]:
+    """(check label, value) pairs; labels are fixed, never derived from values."""
+    values: list[tuple[str, str]] = []
     if use_env:
         url = environ.get(URL_ENV, "").strip()
-        values += [environ.get(KEY_ENV, "").strip(), url]
+        values += [("key", environ.get(KEY_ENV, "").strip()), ("url", url)]
         try:
-            host = urlsplit(url).hostname
+            hostname = urlsplit(url).hostname
         except ValueError:
-            host = None
+            hostname = None
+        host = ("host", hostname) if hostname else None
         if host:
             values.append(host)
-    for name in ("USERPROFILE", "HOME", "USERNAME", "USER", "COMPUTERNAME"):
+    for name in ENV_VALUE_NAMES:
         value = environ.get(name, "").strip()
         if len(value) >= 3:
-            values.append(value)
+            values.append((f"env-{name}", value))
     return tuple(values)
 
 
@@ -384,12 +428,13 @@ def run_call(
     }
     text = json.dumps(document, ensure_ascii=False, indent=2) + "\n"
     secrets = _secrets(env, mode == "LIVE")
-    hits = leak_findings(text, secrets)
+    # Values in the serialized text; path patterns in the decoded strings (SF-N1).
+    hits = leak_findings(text, secrets, _strings(json.loads(text)))
     try:
         log_hits = {
             log: found
             for log in LOG_FILES
-            if (found := leak_findings(_appended(log_dir / log, offsets[log]), secrets))
+            if (found := _log_findings(_appended(log_dir / log, offsets[log]), secrets))
         }
     except OSError:
         return usage("--out: could not read back the logs")
@@ -438,6 +483,11 @@ def _size(path: Path) -> int:
         return path.stat().st_size
     except FileNotFoundError:
         return 0
+
+
+def _log_findings(appended: str, secrets: tuple[tuple[str, str], ...]) -> list[str]:
+    """:func:`leak_findings` for this run's log lines: each line decoded on its own."""
+    return leak_findings(appended, secrets, _line_strings(appended))
 
 
 def _appended(path: Path, offset: int) -> str:

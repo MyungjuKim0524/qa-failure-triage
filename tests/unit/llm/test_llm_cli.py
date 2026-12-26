@@ -437,11 +437,12 @@ def test_leak_findings_case_and_json_escaped_forms():
     """N-1: values are found whatever their case and inside JSON strings."""
     from qa_agent.llm.cli import leak_findings
 
-    assert leak_findings("server: QA-FAILURE-TRIAGE-0000.AGENT.EXAMPLE", (HOST,)) == ["secret-0"]
+    upper = "server: QA-FAILURE-TRIAGE-0000.AGENT.EXAMPLE"
+    assert leak_findings(upper, (("host", HOST),)) == ["secret-host"]
     quoted = 'SYNTH"key\\0001'
-    assert leak_findings(json.dumps({"v": quoted}), (quoted,)) == ["secret-0"]
-    assert leak_findings(json.dumps({"v": "모델-값"}), ("모델-값",)) == ["secret-0"]
-    assert leak_findings("nothing here", (HOST, quoted)) == []
+    assert leak_findings(json.dumps({"v": quoted}), (("key", quoted),)) == ["secret-key"]
+    assert leak_findings(json.dumps({"v": "모델-값"}), (("url", "모델-값"),)) == ["secret-url"]
+    assert leak_findings("nothing here", (("host", HOST), ("key", quoted))) == []
 
 
 def test_out_is_anchored_at_the_repository_root(tmp_path):
@@ -489,6 +490,188 @@ def test_unwritable_logs_name_the_option_only(tmp_path):
     assert code == EXIT_USAGE and seen == []
     assert "--out" in stderr and "Traceback" not in stderr
     assert str(tmp_path) not in stdout + stderr
+
+
+# ------------------------------------------------------------------ REV-023 fixes
+def _ascii_escaped(answer: dict) -> str:
+    """A fenced answer written with ``\\uXXXX`` escapes for every non-ASCII character."""
+    return "```json\n" + json.dumps(answer, ensure_ascii=True) + "\n```"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        fenced(dict(VALID_OUTPUT, hypothesis='E3 renders "{course}" empty (E1).')),
+        _ascii_escaped(dict(VALID_OUTPUT, hypothesis="E3 drops {course} (E1) 강의 누락.")),
+    ],
+    ids=["escaped-quotes", "ascii-escaped-non-ascii"],
+)
+def test_json_escapes_in_the_kept_text_are_not_a_local_path(tmp_path, text):
+    """SF-N1: ``\\"`` and ``\\uXXXX`` in the answer's JSON source become ``\\\\"`` and
+    ``\\\\u`` in the result file; that is not a UNC path. The text is kept."""
+    assert "\\" in text  # the escapes are really there
+    out = tmp_path / "data" / "x"
+    code, stdout, stderr = run(live_args(out), tmp_path, mock=raw_transport(text))
+    assert code == EXIT_ACCEPTED, stderr
+    (attempt,) = result_doc(out)["attempts"]
+    assert attempt["text"] == text and attempt["text_dropped"] is None
+    assert "leak check" not in stderr
+
+
+@pytest.mark.parametrize(
+    "hypothesis, check",
+    [
+        ("E3 drops {course}; built under D:\\build\\work (E1).", "local-path-drive"),
+        ("E3 drops {course}; copied to \\\\synthsrv\\share\\x (E1).", "local-path-unc"),
+        ("E3 drops {course}; read from \\Users\\synthname (E1).", "local-path-user"),
+        ("E3 drops {course}; read from /home/synthname (E1).", "local-path-user"),
+    ],
+    ids=["drive", "unc", "users-root-relative", "home"],
+)
+def test_local_path_in_the_output_exits_3_with_its_check_name(tmp_path, hypothesis, check):
+    """SF-N1, N-a: path patterns run on decoded values; the check name is fixed."""
+    out = tmp_path / "data" / "x"
+    answer = fenced(dict(VALID_OUTPUT, hypothesis=hypothesis))
+    code, stdout, stderr = run(live_args(out), tmp_path, mock=raw_transport(answer))
+    assert code == EXIT_LEAK, stderr
+    assert not (out / "pack-01-product-defect.json").exists()
+    # The kept text is the JSON source (``\`` written ``\\``), so a real path there may
+    # also match the UNC shape; the decoded output must give this check's name.
+    (line,) = [s for s in stderr.splitlines() if "result not written" in s]
+    assert f"'{check}'" in line
+    assert "synth" not in stdout + stderr and "build" not in stdout + stderr
+
+
+def test_escape_hidden_drive_path_is_found_in_the_decoded_output(tmp_path):
+    """SF-N1: ``D\\u003a\\\\build`` hides the colon in the JSON source only."""
+    body = json.dumps(dict(VALID_OUTPUT, hypothesis="HIDDEN"), ensure_ascii=False)
+    text = "```json\n" + body.replace('"HIDDEN"', '"E3 drops {course}; D\\u003a\\\\build (E1)."')
+    text += "\n```"
+    out = tmp_path / "data" / "x"
+    code, stdout, stderr = run(live_args(out), tmp_path, mock=raw_transport(text))
+    assert code == EXIT_LEAK, stderr
+    assert not (out / "pack-01-product-defect.json").exists()
+    assert "['local-path-drive']" in stderr and "build" not in stdout + stderr
+
+
+@pytest.mark.parametrize("extra", [{}, {"HOME": "/synth/home/x", "USER": "synthacct"}])
+def test_value_check_names_are_fixed_whatever_the_environment(tmp_path, extra):
+    """N-a: the name of a check does not depend on which other variables are set."""
+    out = tmp_path / "data" / "x"
+    environ = dict(SYNTH_ENV, COMPUTERNAME="synthhost01", **extra)
+    answer = fenced(dict(VALID_OUTPUT, hypothesis="E3 drops {course}; on synthhost01 (E1)."))
+    code, stdout, stderr = run(
+        live_args(out), tmp_path, environ=environ, mock=raw_transport(answer)
+    )
+    assert code == EXIT_LEAK
+    assert "result not written, leak check failed: ['secret-env-COMPUTERNAME']" in stderr
+    assert "synthhost01" not in stdout + stderr
+
+
+def test_value_check_labels_name_the_source_never_the_value():
+    from qa_agent.llm import cli
+
+    environ = dict(
+        SYNTH_ENV, USERPROFILE="C:\\synthprofile", USERNAME="synthacct", COMPUTERNAME="synthpc"
+    )
+    labels = [label for label, _ in cli._secrets(environ, use_env=True)]
+    assert labels == ["key", "url", "host", "env-USERPROFILE", "env-USERNAME", "env-COMPUTERNAME"]
+    assert [label for label, _ in cli._secrets(environ, use_env=False)] == labels[3:]
+    assert cli.LOCAL_PATH_CHECKS == ("local-path-drive", "local-path-unc", "local-path-user")
+    assert len(cli.LOCAL_PATH_CHECKS) == len(cli.LOCAL_PATH_PATTERNS)
+
+
+def test_answer_text_unlike_the_checked_output_is_not_kept(tmp_path, monkeypatch):
+    """N-b ①: if the checked ``output`` ever differs from the answer text (e.g. a
+    guardrail that normalizes strings), the raw text is dropped as NOT_CANONICAL."""
+    import dataclasses
+
+    from qa_agent.llm import analysis
+
+    real = analysis.validate_output
+
+    def normalizing(text, pack, **kwargs):
+        v = real(text, pack, **kwargs)
+        changed = v.output.model_copy(update={"hypothesis": v.output.hypothesis + " [n]"})
+        return dataclasses.replace(v, output=changed)
+
+    monkeypatch.setattr(analysis, "validate_output", normalizing)
+    out = tmp_path / "data" / "x"
+    code, _, stderr = run(live_args(out), tmp_path, mock=raw_transport(fenced(VALID_OUTPUT)))
+    assert code == EXIT_ACCEPTED, stderr
+    doc = result_doc(out)
+    assert doc["output"]["hypothesis"].endswith(" [n]")
+    (attempt,) = doc["attempts"]
+    assert attempt["text"] is None and attempt["text_dropped"] == "NOT_CANONICAL"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        json.dumps({"note": "this run, under D:\\build\\work"}) + "\n",
+        "not json: this run, under D:\\build\\work\n",
+    ],
+    ids=["json-line", "non-json-line"],
+)
+def test_leak_only_in_this_runs_log_lines_exits_3(tmp_path, monkeypatch, line):
+    """N-b ②: the result is clean, only a line this run added to the log is not."""
+    from qa_agent.llm import analysis
+
+    real = analysis.JsonlAnalysisLog.__call__
+
+    def also_write(self, record):
+        real(self, record)
+        with self.path.open("a", encoding="utf-8") as fh:
+            fh.write(line)
+
+    monkeypatch.setattr(analysis.JsonlAnalysisLog, "__call__", also_write)
+    out = tmp_path / "data" / "x"
+    code, stdout, stderr = run(live_args(out), tmp_path, mock=raw_transport(fenced(VALID_OUTPUT)))
+    assert code == EXIT_LEAK
+    assert not (out / "pack-01-product-defect.json").exists()
+    assert "qa-agent llm call: result not written, log leak check failed\n" in stderr
+    assert "logs/analysis.jsonl failed the leak check: ['local-path-drive']" in stderr
+    assert "transmission-audit.jsonl" not in stderr and "do not share" in stderr
+    assert "build" not in stdout + stderr
+
+
+def test_json_escapes_in_this_runs_log_lines_are_not_a_local_path(tmp_path, monkeypatch):
+    """SF-N1 for logs: a JSON line is decoded before the path patterns run."""
+    from qa_agent.llm import analysis
+
+    real = analysis.JsonlAnalysisLog.__call__
+    line = json.dumps({"note": 'a \\"quoted\\" word \\uac15'}) + "\n"
+    assert "\\\\" in line  # serialized, the backslashes double
+
+    def also_write(self, record):
+        real(self, record)
+        with self.path.open("a", encoding="utf-8") as fh:
+            fh.write(line)
+
+    monkeypatch.setattr(analysis.JsonlAnalysisLog, "__call__", also_write)
+    out = tmp_path / "data" / "x"
+    code, _, stderr = run(live_args(out), tmp_path, mock=raw_transport(fenced(VALID_OUTPUT)))
+    assert code == EXIT_ACCEPTED, stderr
+
+
+def test_a_git_marker_alone_anchors_the_repository_root(tmp_path):
+    """N-b ③: ``.git`` without ``pyproject.toml`` is the root; ``../docs`` stays out."""
+    from qa_agent.llm import cli
+
+    repo = tmp_path / "repo"
+    (repo / "docs").mkdir(parents=True)
+    (repo / "src").mkdir()
+    (repo / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")  # a worktree's file
+    assert not (repo / "pyproject.toml").exists()
+    assert cli._repo_root((repo / "src").resolve()) == repo.resolve()
+    args = parse(
+        "--provider", "replay", "--replay-dir", str(RECORDINGS_DIR), "--pack", str(PACK01),
+        "--sanitizer-config", str(SANITIZER_CONFIG), "--out", "../docs",
+    )  # fmt: skip
+    err = io.StringIO()
+    code = run_call(args, environ={}, cwd=repo / "src", stdout=io.StringIO(), stderr=err)
+    assert code == EXIT_USAGE and "under data/" in err.getvalue()
+    assert list((repo / "docs").rglob("*")) == []
 
 
 # ------------------------------------------------------------------ replay, offline
