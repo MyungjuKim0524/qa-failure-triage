@@ -664,3 +664,27 @@
 - **영향**: T-112 작업 범위 ⑥이 이 결정으로 확정된다. T-209 결과표에 "GT-REAL LLM 실행은 v1.0 동결 뒤 1회차"를 적는다.
 - **재검토 조건**: PROBE·합성 스모크로 전송 경로 결함을 판단할 수 없을 때(실제 run 특유의 형태가 필요할 때)는 GT-INJ dev split run으로 대신하는 안을 오너에게 묻는다.
 - **증거**: EVALUATION_PLAN GT-REAL 정의, CURRENT_STATE 미해결 7번(2026-12-26)
+- **갱신(2026-12-26, DEC-038 G)**: 절차에 더해 코드로도 막는다. `qa-agent analyze --llm bemyagent`는 GT-REAL run을 거부하고 평가 하네스만 명시 플래그로 연다(FU-011, T-112 병합 뒤).
+
+## DEC-038 T-112 구현에서 나온 평가·리포트 결정 A~G: pack base, 빈 변경 수, 러너 경로, 리포트 값 표시, BL-014, `log:` 줄 기준, GT-REAL 실호출 방지
+- **연결**: TASKS T-112·T-207b·T-208·T-209·T-405·FU-011, BL-014, EVALUATION_PLAN §2·§4·§5(v0.7), ARCHITECTURE 의존 방향·소스 구조, PRD AC-027, DEC-022·DEC-026·DEC-034·DEC-035·DEC-037, VERIFICATION REV-024
+- **문제·기준**: T-112 오프라인 끝까지 실행에서 GT-REAL pack 5건 모두 `git:` 근거가 0이고 test_key 파일 구간이 빈 값이었다. 근거 유효율(주 지표, ACCEPTED / 보낸 시도 전체)은 pack에 근거가 없어서 생기는 REJECTED_UNGROUNDED에 깎인다. 이것은 모델 품질과 무관한 손실이다. 그래서 pack 입력과 채점 규칙에 닿는 A·B·C는 v1.0 동결(T-209) 전에, 결과를 보기 전에 정해야 한다. D~G는 리포트 표시·구조·안전장치다. 판정·분류 경로를 바꾸는 항목은 없다(DEC-001). 구현 세션이 추천했고, P1 독립 검수(REV-024 §7)가 다시 평가해 A·B·C 추천을 보완했으며, G를 더했다.
+- **결정**(오너 승인 2026-12-26, 검수 보완 추천안)
+  - **A. pack의 변경 근거 기준(base)**: push run은 같은 브랜치에서 직전에 성공한 run의 head SHA를 쓴다. PR run은 base 브랜치와의 merge-base를 쓴다. run별 base를 T-209 결과표에 적는다. diff는 `--diff-source github`(GitHub API, 읽기 전용, LLM 아님)로 읽으므로 DEC-037과 무관하다. GT-REAL 5건 중 3건이 push, 2건이 PR이다.
+  - **B. `changed_files_count` 0(실제 뜻은 '모름')**: 계약(G0 동결 pack 형식·릴리즈 프롬프트)은 바꾸지 않는다. 평가·실제 호출에는 base와 diff가 있는 pack만 보낸다. 없는 run은 보내지 않고 결과표에 "base·diff 없음"으로 n과 함께 따로 센다(근거 유효율 분모에 넣지 않음을 함께 적는다). 오프라인 리포트 표시는 지금처럼 둔다.
+  - **C. 러너 절대 경로(`/home/runner/work/<repo>/<repo>/` 접두)**: 원인 파일 hit@1·@3 채점에서만 이 접두를 지우고 비교한다. 이 규칙을 EVALUATION_PLAN에 동결 전에 등록한다. 상대 경로로 답했을 때 Validator가 근거 없음으로 거부하는 효과는 T-208 dev split에서 측정해 결과 문서에 적는다. pack을 만들 때 접두를 지우는 방식은 쓰지 않는다. 현재 5건 중 1건이 해당한다.
+  - **D. 로컬 리포트의 규칙 산출 값 표시**: 규칙이 붙인 클러스터 이름·플레이키 테스트 키·판정 사유는 로컬 리포트에 마스킹 없이 그대로 둔다. 이 값들은 전송·summary·logs에는 없다(REV-024 실측). 저장소 밖으로 나가는 리포트(README 예시, T-405 job summary, 검수 기록 인용)는 마스킹 사본이나 합성·재생 데이터로만 만든다. AC-027 수동 확인 리포트(GT-REAL)는 공개하지 않는다. 구현 시점은 T-405 전이다.
+  - **E. BL-014(`rules/judge.py` → `qa_agent.parsers`)**: `judge.py`에 한정한 허용 예외로 기록한다. `tests/unit/rules/test_rules_imports.py`가 이 범위를 고정한다. rules가 llm·guardrails·collect·evidence·report·eval·store·api·web·cli를 import하지 않는 규칙은 그대로다. BL-014는 이 결정으로 닫는다.
+  - **F. `log:` 근거의 줄 번호 기준**: `#L<a>-L<b>`는 그 step 출력 기준이고 명령 echo 블록을 뺀 줄 번호다. 보관된 `log-attempt<N>.txt`의 줄 번호가 아니다(실측: 한 run의 `L1`이 파일 5152행). ARCHITECTURE에 기준을 적고, 리포트의 미검증 안내 문구에도 적는다(FU-011). AC-027 수동 확인은 이 기준으로 한다.
+  - **G. GT-REAL 실제 LLM 전송의 기술적 방지**: `qa-agent analyze --llm bemyagent`는 GT-REAL run(보관본 ROLE이 FAIL·RERUN)을 거부한다. 평가 하네스(T-207b)만 명시 플래그로 연다. T-112 REVISE 범위에는 넣지 않고 T-112 병합 뒤 후속(FU-011)으로 한다. 그때까지는 절차(DEC-037)로 막는다.
+- **대안 비교**
+  - A: (b) 직전 성공 run head만 쓰기(구현 첫 추천) — push에는 맞지만 PR run에서는 PR과 무관한 base 브랜치 변경이 diff에 섞인다. (c) 첫 부모(head^1) — 단순하지만 GT-REAL 5건 중 3건은 직전 커밋이 문서 변경뿐이라 실제 원인 변경을 놓친다. (d) base 없이 진행하고 한계로 기록 — 근거 유효율이 구조적으로 낮아져 RQ3(H2) 비교의 의미가 약해진다. **채택안(push = 직전 성공 head, PR = merge-base)**은 CI가 실제로 비교하는 범위와 같아 근거가 가장 정확하다. 대가는 GitHub API 조회와 run별 base 기록이다.
+  - B: (b) 계약을 바꿔 '모름'(None)을 보냄 — 의미는 정확하지만 동결 계약과 릴리즈 프롬프트를 다시 확인·검수해야 해서 12/29 일정과 DEC-022(검수 3분)에 닿는다. (c) base가 없으면 pack을 만들지 않음 — 오프라인 리포트까지 잃는다. **채택안**은 계약을 지키면서 "0 = 변경 없음"으로 잘못 읽힐 pack을 평가에 넣지 않는다. 대가는 base가 없는 run이 평가 n에서 빠지는 것이고, 이를 따로 세어 공개한다.
+  - C: (b) pack 생성 때 접두 제거 — 모델이 상대 경로로 답해도 근거로 인정되지만, pack 변환은 입력 가드레일 인접 L3 변경이고 MVP 범위를 넓힌다. (c) 그대로 둠 — 정답을 상대 경로로 적은 라벨과 절대 경로 답이 어긋나 hit@k가 실제보다 낮게 나온다. **채택안**은 채점 쪽만 바꾸므로 가드레일·pack을 건드리지 않고, 결과를 보기 전에 등록해 사후 조정이 아니다. 남는 Validator 거부 효과는 측정해 공개한다.
+  - D: (b) 리포트 전체 마스킹 — 공개 위험은 줄지만 로컬 분석 리포트의 쓸모(실제 테스트 이름·사유)가 떨어지고, 이 값들은 원래 외부로 나가지 않는다. **채택안**은 공개되는 경로에서만 막는다.
+  - E: (b) MVP 뒤 파서 호출을 어댑터 쪽으로 옮김 — 구조는 깔끔하지만 판정 코드 리팩토링이라 동결 전 위험이 크다. 지금 적재되는 것은 바이트 파서뿐이고 llm·guardrails·collect는 적재되지 않는다(REV-020·REV-024). **채택안**은 예외를 명시하고 테스트로 범위를 고정한다.
+  - F: (b) 파일 줄 번호도 함께 남김 — 수동 확인은 쉬워지지만 리포트·근거 형식 변경이라 T-111·T-112 골든이 바뀐다. **채택안**은 형식을 바꾸지 않고 기준만 적는다.
+  - G: (b) 지금처럼 절차로만 막음 — 비용은 없지만 test split에 실제 LLM을 한 번 보내면 되돌릴 수 없다(DEC-037의 근거). **채택안**은 작은 코드 검사로 실수를 막는다. 대가는 FU 1건이다.
+- **영향**: EVALUATION_PLAN v0.7(§2 GT-REAL pack base, §4 hit@k 접두 제거, §5 base·diff 없는 pack 처리). ARCHITECTURE 의존 방향(E)과 report 줄(F). TASKS BL-014 닫음, FU-011 추가(G, F의 리포트 문구), T-209·T-405 행에 연결. 코드 변경은 FU-011과 T-209 준비(base 계산)에서 한다.
+- **재검토 조건**: GT-INJ dev split에서 merge-base·직전 성공 head로도 `git:` 근거가 대부분 비면 A를 다시 본다. base 없는 run이 평가 대상의 1/3을 넘으면 B를 오너에게 다시 묻는다. dev split에서 상대 경로 답의 Validator 거부가 근거 유효율을 크게 떨어뜨리면 C의 pack 쪽 정규화를 L3 Task로 제안한다.
+- **증거**: VERIFICATION REV-024, 검수 보고 §6·§7(저장소 밖), 구현 보고 T-112(오프라인 pack `git:` 근거 0·test_key 파일 구간 빈 값)
