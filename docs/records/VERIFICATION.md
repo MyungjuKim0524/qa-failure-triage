@@ -33,6 +33,7 @@
 | REV-024 | T-112 CLI `qa-agent analyze`, P1 검수 | A | L3 | REVISE(블로커 0, should-fix 3) → 수정 | PR #69, `ef1b64b` |
 | REV-025 | T-109b REVISE 2회차 재검수 | B | L2 + 외부 전송 경로 | PASS(nit 6), 거짓 양성 2종 백로그 | PR #67, `2777a50` |
 | REV-026 | T-112 REVISE 1회차 재검수 | A | L3 | PASS(nit 5) | PR #69, `ef1b64b` |
+| REV-027 | FU-011 `qa-agent analyze` 후속(GT-REAL 거부·`log:` 기준·R-2~R-4) | A | L1 + 외부 전송 차단 장치 | REVISE(blocker 1, should-fix 1, nit 6) → 수정 | (병합 전) |
 | MEAS-001 | T-108 스파이크 측정(v0.2) | U + 분석 세션 | L2 | 측정 완료, 미측정 항목 있음 | N/A(문서 기록) |
 | MEAS-002 | T-109b·T-112 실제 호출(v0.2, 합성만) | U + Main | L2 + 외부 전송 경로 | 측정 완료, AC-025 PASS, SEC-003 릴리즈 경로 "막힘" | N/A(문서 기록) |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
@@ -1269,6 +1270,63 @@
 - **미검증**: 실제 호출(오너 실행 대기), `--diff-source github` 실데이터, 블록 1·2단계 실제 실행, symlink·8.3 표기, Linux 경로 동작(CI success 인용), 실제 병합 커밋 CI.
 - **다음 행동**: Main이 PR을 만들어 병합하고 `main`에서 pytest·CI를 확인한다. 오너 블록(검수 보고 §5)은 DEPLOYMENT 10-3으로 넣는다. R-1·R-5는 BL-024 보강, R-2~R-4는 FU-011 덧붙임으로 기록한다(검수 보고 §6 문구).
 - **Main 판정·병합(2026-12-26)**: PASS를 받아들여 PR #69(`ef1b64b`, 2026-12-26), main ruff 통과·pytest 3024 passed·MANIFEST 145 OK, push CI `51887797053` success. T-109b와 함께 들어간 main 기준으로 전체 pytest가 통과했다(검수 병합 트리 3019 + 환경 원인 5 = 3024와 일치). nit R-1·R-5는 BL-024 보강, R-2~R-4는 FU-011 덧붙임으로 둔다(R-2 1줄 단언은 FU-011에서 한다. 병합을 미룰 만큼의 위험이 아니다). 구현 해석은 DEC-039, 오너 블록은 DEPLOYMENT 10-3에 옮겼다.
+
+
+## REV-027 FU-011 `qa-agent analyze` 후속 독립 검수 (DEC-037·DEC-038 F·G·DEC-039, REV-026 R-2~R-4, L1 + 외부 전송 차단 장치)
+
+> 전체 근거는 저장소 밖 검수 보고 `D:\dev-tmp\review-a-fu011\REVIEW-report.md`에 있다. 아래는 그 요약이다.
+
+- **대상**: `405f1af` → `4834543`(8파일 +445/−9, 브랜치 `s-a/fu-011-analyze-followups`, 브랜치 CI `51905290238` success). 범위 원본은 TASKS FU-011 행 ①~⑥이다.
+- **검수**
+  - 새 세션(Opus, REVIEW, 읽기 전용). 구현 세션과 분리했다.
+  - worktree `review-a-111`(detached `4834543`). 전용 venv에서 `qa_agent.__file__`를 확인했고 시작·끝 git status는 깨끗했다.
+  - 실제 be-myagent·GitHub API 호출은 없었다(`gh`는 CI 로그·junit 조회만).
+  - 네트워크는 FakeProvider·stand-in과 소켓 차단만 썼다. 비밀 환경변수는 지웠고 값을 읽지 않았다. be-myagent 설정에는 합성 값만 넣었다.
+  - 실제 보관본은 `--llm none`·`fake`와 게이트 함수 직접 호출로만 읽었다.
+- **판정**: **REVISE**(blocker 1, should-fix 1, nit 6)
+- **범위**
+  - 허용 경로 8파일(`report/cli.py`·`markdown.py`, 골든 3개, `run_folders.py`, 테스트 2개)뿐이다. guardrails·llm·docs·의존성 변경과 기존 테스트·골든 약화는 0이다.
+  - 골든은 각 +1줄(② 문구)이다.
+  - `run_folders.py` 합성 ROLE 기본값 FAIL → SYNTHETIC은 기존 bemyagent 테스트가 의도한 경로(키·릴리즈 검사)를 계속 시험하는 데 필요하다.
+  - main(`a98e551`)과 변경 파일 교집합 0, 충돌 0이다.
+- **확인한 것**
+  - ① CLI 게이트
+    - 호출 순서 기록 탐침으로 확인했다. 거부 시에는 `_refuse_gt_real → _read_role`만 돌고 키 검사·provider 설정 읽기(환경변수)·GitHub client·mkdir이 0이다.
+    - 우회 탐침 59건(ROLE 내용 30, 파일 종류 7, run 폴더 표기 18, RawStore 3, 환경변수 1): 기대대로 모두 거부되거나 사용 오류였다. 거부는 exit 2, stderr 1줄(경로·내용·값 없음)이다.
+      - ROLE 내용: BOM, UTF-16, NUL, 2MB, 여러 줄, 소문자 등
+      - 파일 종류: 없음, 폴더, 정션, 하드링크, 소문자 이름, ADS
+      - 표기: `\\?\`, `\\.\`, 관리 공유, `..`, 대문자, 상대, PROBE id 이름의 정션
+    - 실제 보관본 20 run × 표기 5종: FAIL·RERUN 6 run만 거부된다. store로 가져온 GT-REAL 6/6도 거부된다.
+    - CLI·`--help`·환경변수로는 `allow_gt_real`을 열 수 없다.
+  - ② 문구는 DEC-038 F·ARCHITECTURE와 뜻이 같고 5절 마지막 줄이다. 보관본 오프라인 32회는 rc=0, 2회 byte 동일이다. REV-026 산출물과의 차이는 report마다 이 1줄뿐이고, summary는 `report_sha256`, logs는 시각·ID뿐이다.
+  - ④ K04b-ci KILLED, ⑤ N06 KILLED. ⑤ symlink 테스트는 Linux CI junit에서 passed(skip 아님)다.
+  - ⑥ cp949·BrokenPipe·닫힌 stdout: 기준 exit 1 → exit 0(경고 1줄), 리포트 완성. exit 0 유지는 리포트를 다 쓴 뒤 요약 줄 출력에만 적용된다.
+  - 검증
+    - ruff check·format 통과. pytest 전체 3064 passed(소켓 차단, skip 0). 소켓 차단 `tests/unit/report`: 보관본 있음 475 passed, CI 조건 439 passed·36 skipped(보관본 부재 사유만)
+    - 추가 445줄 스캔에서 비밀·개인정보는 0이다(`@pytest` 7건, 보관본 기본 경로 상수 1건).
+    - MANIFEST 시작·끝 145 OK.
+  - 변이(한 번에 하나, 매번 복원 clean)
+    - 재검수 원본 57종: KILLED 55 / SURVIVED 2(K22·K28, 기존 N-3). K04b-ci·N06 KILLED(④⑤ 목표). N12는 N12p로 옮겼다.
+    - 구현 보고 G01~G12 13종: 13/13 KILLED 재현
+    - 새 14종: KILLED 9 / SURVIVED 5. X01은 동등 변이, X05(ci·local)는 SF-1, X09·X10은 N-4
+    - 첫 실행 42종은 `--basetemp` 상위 폴더가 없어 무효였고, 다시 실행했다.
+  - 오너 블록 10-3: 병합 트리에서 PS 5.1 파서 오류 0이다. `--llm bemyagent` stand-in 오프라인 대체 실행에서 0~5단계 기대 출력이 그대로 나왔다(합성 run ROLE SYNTHETIC 통과). 같은 창에서 ROLE FAIL·없음은 exit 2이고 폴더가 없다.
+- **blocker**: B-1 `analyze_run(llm="fake", provider=<BeMyAgentProvider>)`는 ROLE 게이트를 건너뛴다(게이트가 mode 문자열로만 걸림). 합성 ROLE FAIL run의 pack 1건이 be-myagent provider 객체에 갔고 summary는 `llm: fake`다. CLI에서는 생기지 않고 지금 호출자도 없다. 그러나 T-207b 하네스의 mode·provider 불일치 버그 하나로 test split이 플래그 없이 나갈 수 있다. 지시 기준("GT-REAL이 Provider까지 가면 blocker")을 적용했다.
+- **should-fix**: SF-1 수집 run(`collection.json`, ROLE 없음) 실패 닫힘을 고정하는 테스트가 없다(변이 X05 생존, 코드는 맞음).
+- **nit**
+  - N-1 `allow_gt_real="false"` 같은 참 값 문자열이 연다
+  - N-2 보관본 형식에서 ROLE 변조 사본은 게이트를 지나 provider 생성 뒤 MANIFEST가 막는다(요청 0, exit 1)
+  - N-3 `sys.stdout is None`이면 exit 1(기준 0)
+  - N-4 닫힌 stdout·정상 stderr 빈 값 테스트 없음
+  - N-5 SYNTHETIC 역할 문서화
+  - N-6 거부 문구의 ROLE 상수(해석 확인)
+- **ROLE 없음 처리**: FU-011은 실패 닫힘 유지를 권한다. T-207b는 단일 bool 대신 동결 split 파일 기준으로 열도록 정하기를 권한다(T-208 dev split에서 GT-REAL 보호가 꺼지지 않게).
+- **Main 판정(2026-12-26)**: REVISE를 받아들인다. 같은 브랜치에서 1회차 수정을 하고, 범위는 TASKS FU-011 행의 "REVISE 1회차 범위"다. 판단 근거는 다음과 같다.
+  - B-1은 blocker로 다룬다. CLI에서는 생기지 않고 지금 호출자도 없다. 그래도 T-207b 하네스가 `analyze_run`을 부르게 되어 있다. test split 전송은 되돌릴 수 없다(DEC-037 근거). 수정 비용은 조건 1줄과 테스트 1개다. 대안인 "한계로 기록하고 T-207b에서 처리"는 기각한다. 하네스를 쓰는 쪽이 이 함정을 기억해야 하고, 그 사이 같은 함수의 2차 게이트가 이름만 남기 때문이다.
+  - SF-1을 받아들인다. 실패 닫힘을 고른 이유(다시 수집한 GT-REAL run에는 ROLE이 없다)를 테스트로 고정한다.
+  - nit N-1·N-3·N-4는 이번 수정에 넣는다. 같은 파일에서 각 1~3줄이고, 하네스 설정 문자열 실수(N-1)를 막는다. N-2는 한계로 적는다(변조 사본이라 실수 범주 밖이고 요청 0). N-5는 병합 기록에서 ARCHITECTURE·DEC-039 문구로 다룬다. N-6은 구현 해석을 받아들인다. 거부 이유에는 고정 상수만 넣고, 파일에서 읽은 값은 넣지 않는다.
+  - **ROLE 없음 처리**: 실패 닫힘(검수 §5의 (a))을 유지한다. DEC-037 아래 v1.0 동결 전 CLI 실제 호출 대상은 PROBE·합성 run뿐이라 지금 대가가 없다. (b) 없음 = 허용은 GT-REAL을 API로 다시 수집하면 그대로 나가는 경로라 기각한다. (c) 수집 run에 역할 기록은 collect(줄기 C)와 README 변경이 필요하다. 그래서 T-207b와 함께 정한다(TASKS T-207b 인계).
+  - `qa-agent llm call --pack` 경로는 pack에 run id가 없어 ROLE로 막을 수 없다. 지금은 GT-REAL pack을 파일로 쓰는 명령이 없다. BL-032로 둔다.
 
 ## 병렬 실행 지표 (DEC-014, 줄기 A·B·C 첫 Task)
 시각은 2026-12-21 KST이고 GitHub PR 기록 기준이다. 줄기 세션의 시작 시각은 기록하지 않아 구현 소요 시간은 미정이다.
