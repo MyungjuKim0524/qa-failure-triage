@@ -34,6 +34,7 @@
 | REV-025 | T-109b REVISE 2회차 재검수 | B | L2 + 외부 전송 경로 | PASS(nit 6), 거짓 양성 2종 백로그 | PR #67, `2777a50` |
 | REV-026 | T-112 REVISE 1회차 재검수 | A | L3 | PASS(nit 5) | PR #69, `ef1b64b` |
 | REV-027 | FU-011 `qa-agent analyze` 후속(GT-REAL 거부·`log:` 기준·R-2~R-4) | A | L1 + 외부 전송 차단 장치 | REVISE(blocker 1, should-fix 1, nit 6) → 수정 | (병합 전) |
+| REV-028 | T-301 PostgreSQL·SQLAlchemy 모델·Alembic 0001 | D | L3(DB) | REVISE(blocker 0, should-fix 3, nit 6) → 수정 | (병합 전) |
 | MEAS-001 | T-108 스파이크 측정(v0.2) | U + 분석 세션 | L2 | 측정 완료, 미측정 항목 있음 | N/A(문서 기록) |
 | MEAS-002 | T-109b·T-112 실제 호출(v0.2, 합성만) | U + Main | L2 + 외부 전송 경로 | 측정 완료, AC-025 PASS, SEC-003 릴리즈 경로 "막힘" | N/A(문서 기록) |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
@@ -1327,6 +1328,81 @@
   - nit N-1·N-3·N-4는 이번 수정에 넣는다. 같은 파일에서 각 1~3줄이고, 하네스 설정 문자열 실수(N-1)를 막는다. N-2는 한계로 적는다(변조 사본이라 실수 범주 밖이고 요청 0). N-5는 병합 기록에서 ARCHITECTURE·DEC-039 문구로 다룬다. N-6은 구현 해석을 받아들인다. 거부 이유에는 고정 상수만 넣고, 파일에서 읽은 값은 넣지 않는다.
   - **ROLE 없음 처리**: 실패 닫힘(검수 §5의 (a))을 유지한다. DEC-037 아래 v1.0 동결 전 CLI 실제 호출 대상은 PROBE·합성 run뿐이라 지금 대가가 없다. (b) 없음 = 허용은 GT-REAL을 API로 다시 수집하면 그대로 나가는 경로라 기각한다. (c) 수집 run에 역할 기록은 collect(줄기 C)와 README 변경이 필요하다. 그래서 T-207b와 함께 정한다(TASKS T-207b 인계).
   - `qa-agent llm call --pack` 경로는 pack에 run id가 없어 ROLE로 막을 수 없다. 지금은 GT-REAL pack을 파일로 쓰는 명령이 없다. BL-032로 둔다.
+
+
+## REV-028 T-301 PostgreSQL 컨테이너·SQLAlchemy 모델·Alembic 0001 독립 검수 (REQ-010, AC-002·AC-024·AC-028, DEC-008·DEC-040, L3 DB)
+
+> 전체 근거는 저장소 밖 검수 보고 `D:\dev-tmp\review-d-t301\REVIEW-report.md`에 있다. 아래는 그 요약이다.
+
+- **대상**: `16b1506` → `f1c9826`(10파일 +1464/−4, 브랜치 `s-d/t-301-store-schema`, 브랜치 CI `51915763663` success). 범위 원본은 TASKS T-301 행 "작업 범위" ①~⑨다.
+- **검수**
+  - 새 세션(Opus, REVIEW, 읽기 전용). 구현 세션과 분리했다.
+  - worktree `review-d`(detached `f1c9826`). 전용 venv에서 `qa_agent.__file__`를 확인했고, 시작·끝 git status는 깨끗했다. 패키지 설치 0
+  - be-myagent 호출 0. 키 환경변수는 읽지 않았다. `gh`는 CI 요약 조회 1회뿐이다.
+  - Docker는 `qa-agent-postgres`만 `start`/`stop`했다(끝 `Exited (0)`). 볼륨 `qa-agent-pg`는 남겼고, 다른 컨테이너 4개·볼륨 7개는 조회만 했다.
+  - 시험은 임시 DB에서만 했고 모두 지웠다. 개발 DB `qa_agent`는 전후 스냅샷(객체 43, 제약 43, `0001`, 0행)이 같다.
+- **판정**: **REVISE**(blocker 0, should-fix 3, nit 6)
+- **범위**
+  - 허용 경로 10파일뿐이다(store 2, alembic 4, 테스트 3, compose). pyproject·docs·CI·다른 영역 변경은 0이다.
+- **확인한 것**
+  - ② compose
+    - `postgres:17`, `127.0.0.1:55441`만 바인딩한다.
+    - 프로젝트 `qa-agent`·컨테이너·볼륨 이름이 고정이라 어느 worktree에서든 같은 컨테이너와 볼륨을 쓴다.
+    - 비밀번호 기본값은 로컬 가짜 값이고 `QA_PG_PASSWORD`로 덮인다.
+    - 볼륨이 D 드라이브에 있다는 것은 Docker Desktop `CustomWslDistroDir` = `D:\DockerData\DockerDesktopWSL`과 `docker_data.vhdx` mtime 갱신, C 쪽 빈 폴더로 간접 확인했다.
+  - ③ 모델
+    - ARCHITECTURE 표의 10개 테이블, 열, UNIQUE 5개, PK, JSONB가 일치한다.
+    - 추가는 `analysis` 5열(`analysis_id` UNIQUE, `attempt`, `reason`, `output_masked`, `output_mask_counts`)이고 모두 `AnalysisRecord`가 근거다.
+    - CHECK 값 집합은 도메인 enum과 같다. CASCADE는 run 단위 purge·재적재(PRIV-005)에 맞다.
+  - ④ 마이그레이션
+    - 검수자가 CLI로 왕복했다: upgrade → `0001 (head)` → downgrade base(`alembic_version`만 남음) → upgrade → `alembic check` 차이 없음.
+    - `pg_dump -s`로 비교한 마이그레이션 DB와 `create_all` DB가 같다(CHECK·FK ON DELETE·기본값·인덱스 포함).
+    - 제약 이름 43개 모두 접두가 하나다(`op.f` 수정 확인).
+  - AC-024: `analysis`에는 판정·검사 열이 없고, FK는 `failure_cluster` 하나뿐이다. `run_verdict`·`check_result`에서 분석으로 가는 FK가 없고, 트리거·함수는 0이다. "Judge만 쓴다"는 T-302 인계로 둔다.
+  - ⑥ 보안
+    - 자유 텍스트 열은 `message_excerpt_sanitized`·짧은 코드·가드레일을 거친 `output`뿐이다.
+    - 비밀번호 탐침 11종 가운데 통상 경로 9종(틀린 비밀번호·없는 호스트·닫힌 포트·offline `--sql`·`-x`·파싱 불가·mysql·repr·echo 로그)은 sentinel 노출 0이다. 나머지 2종은 SF-3이다.
+  - 검증
+    - ruff check·format 통과
+    - pytest 전체: `QA_DATABASE_URL` 없음 3070 passed·4 skipped(사유 `QA_DATABASE_URL not set`), 있음 3074 passed
+    - 추가 1464줄 스캔에서 비밀·개인정보는 0이다(`@pytest` 7건, 기존 가짜 개발 값·합성 sentinel)
+    - MANIFEST 시작·끝 145 OK
+  - 변이 20종(한 번에 하나, 매번 복원 clean)
+    - DB 있음: KILLED 16 / SURVIVED 4(M3·M4 마이그레이션 CHECK 본문, M19 모델 쪽 CHECK, M13b 문서 값 삭제)
+    - CI 조건(DB 없음): SURVIVED 8(위 4개와 FK ON DELETE M8·M9, nullable M17, server_default M18)
+- **should-fix**
+  - SF-1 `analysis.output`·`check_result.counts`(`JSONB`, `none_as_null=False`)는 Python `None`을 JSON `null`로 저장한다. ORM·Core로 `output=None`인 non-ACCEPTED analysis를 넣으면 `ck_analysis_output_iff_accepted`에 걸린다(탐침 재현). 수정은 `JSONB(none_as_null=True)` 2곳과 테스트이고, DDL은 같다.
+  - SF-2 모델↔마이그레이션 CHECK 본문 drift를 어떤 테스트도 잡지 못하고, CI에서는 FK·nullable·기본값 drift도 못 잡는다. 수정은 DB 없는 DDL 비교 테스트(`CreateTable` 컴파일 vs offline SQL 절 집합)다. 검수 탐침에서 M3·M4·M8·M9·M17·M18·M19를 모두 잡았다.
+  - SF-3 `database_url`·`redact_url`은 `ArgumentError`만 잡는다. 포트 자리 비정수 `ValueError`의 메시지와 인코딩하지 않은 `@`의 호스트 해석 오류에 비밀번호 조각이 나온다(합성 sentinel로 재현). 수정은 `ValueError`를 잡고 `@`가 든 호스트를 거부하는 것과 테스트다.
+- **nit**
+  - N-1 인증 실패도 "not reachable" skip
+  - N-2 값 집합 문서 ⊆ CHECK만 검사
+  - N-3 `test_result`와 `raw_artifact`의 run 일치를 DB가 강제하지 않음
+  - N-4 병합 전 main의 옛 compose 주의, 공용 프로젝트라 어느 worktree의 `down`이든 컨테이너를 지움
+  - N-5 `QA_PG_PASSWORD` 문서화(.env.example·FOUNDATION)
+  - N-6 중단 시 남는 임시 DB 정리 안내
+- **T-302 인계(검수 의견)**
+  - 추천은 상위 행(repository·ci_run·test_case·raw_artifact)의 기존 UNIQUE upsert와 run 자식 교체를 한 트랜잭션에서 하는 방식이다. 0002가 필요 없고 `ci_run.id`가 안정적이다.
+  - cascade로 지워지는 analysis는 `analysis.jsonl`에서 다시 넣는다.
+  - 선택 0002는 `UNIQUE(ci_run_id, check_id)`·`UNIQUE(ci_run_id, cluster_key)`만이다. `test_result`는 재시도 때문에 자연 키가 없다.
+  - 적재 수준 AC-024 테스트(임의 analysis 출력에도 `run_verdict`·`check_result` 불변)를 둔다.
+- **미실시·한계**
+  - CREATEDB 없는 role의 skip 경로
+  - 볼륨 D 위치 직접 대응 확인(간접 확인만)
+  - Linux CI 통합 테스트(CI에 DB 없음)
+  - 성능·동시 적재
+- **Main 판정(2026-12-26)**: REVISE를 받아들인다. 같은 브랜치에서 1회차 수정을 하고, 범위는 TASKS T-301 행의 "REVISE 1회차 범위"다.
+  - SF-1~3 모두 고친다.
+    - SF-1은 T-302 적재의 전제다. 고치지 않으면 ACCEPTED가 아닌 분석 행이 모두 거부된다. DDL은 바뀌지 않아 개발 DB를 다시 적용할 필요가 없다.
+    - SF-2는 모델과 마이그레이션의 어긋남을 DB 없이 잡는 테스트다. CI에 DB가 없어서 지금은 CHECK·FK·nullable·기본값 어긋남이 CI를 지나간다.
+    - SF-3은 접속 문자열 비밀번호 조각이 오류 메시지로 나오는 경로다(SECURITY S2).
+  - nit N-1(인증 실패 skip 사유 구분)과 N-2(값 집합 정확히 일치)는 각 1~5줄이고 같은 파일이라 이번에 넣는다.
+  - N-3(test_result와 raw_artifact의 run 일치)은 T-302 로더 검사로 넘긴다(T-302 인계). N-4는 병합하면 해소된다. N-5(`QA_PG_PASSWORD` 안내)와 N-6(남은 임시 DB 정리 조회)은 병합 기록에서 Main이 FOUNDATION에 적는다.
+  - DB 변경(L3)이라 재검수를 유지한다(DEC-040 4).
+  - **T-302 멱등 적재 방식**: 검수 추천 (A′)를 택한다. 상위 행(repository·ci_run·test_case·raw_artifact)은 지금 있는 UNIQUE로 upsert하고, run의 자식 행은 run 단위로 지우고 다시 넣는다. `run_verdict`는 PK upsert다.
+    - (A) run 전체 삭제 후 재적재는 `ci_run.id`가 바뀌어 API 링크가 깨진다.
+    - (B) 자연 키 UNIQUE를 추가하는 0002는 스키마·문서 변경과 L3 재검수가 든다. 게다가 `test_result`는 재시도·샤드 때문에 자연 키가 불확실하다.
+    - 방어용 UNIQUE(check_result·failure_cluster) 추가는 하지 않는다. T-302 테스트(두 번 적재 행 수 동일)로 확인한다.
 
 ## 병렬 실행 지표 (DEC-014, 줄기 A·B·C 첫 Task)
 시각은 2026-12-21 KST이고 GitHub PR 기록 기준이다. 줄기 세션의 시작 시각은 기록하지 않아 구현 소요 시간은 미정이다.
