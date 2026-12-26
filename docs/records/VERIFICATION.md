@@ -39,9 +39,10 @@
 | REV-030 | T-301 REVISE 1회차 재검수 (SF-1~3·N-1·N-2) | D | L3(DB) | REVISE(blocker 0, should-fix 1, nit 3) → 2회차 | (병합 전) |
 | REV-031 | T-206 교차 에이전트 블라인드 라벨 검토(Codex·Antigravity)와 라벨 동결 | U + 다른 계열 2 | L2 | INJ 27/27 동의, REAL 불일치 오너 해소 → 동결 `fae51443…`·`0f359c4a…` | PR #80·#81·이 PR |
 | REV-032 | T-301 REVISE 2회차 재검수 (RS-1·RN-1·RN-2) | D | L3(DB) | PASS(nit 2, RN2-1은 Main이 병합 전 수정) | PR #83, `eb109a9` |
-| REV-033 | T-207b 평가 실행기(B-CI/B1/B2/B3 × 반복, split 게이트, DEC-041 not_sent) | E | L2 + 외부 전송 게이트 | REVISE(blocker 1, should-fix 1, nit 10) → 1회차 | (병합 전) |
+| REV-033 | T-207b 평가 실행기(B-CI/B1/B2/B3 × 반복, split 게이트, DEC-041 not_sent) | E | L2 + 외부 전송 게이트 | REVISE(blocker 1, should-fix 1, nit 10) → 1회차 → REV-036 PASS | PR #88, `72db528` |
 | REV-034 | FU-012 수집 run 단계 로그 로더(`report/cli.py` `_load_run`, `evidence/step_logs.py`) | A | L2 | REVISE(blocker 0, should-fix 2 테스트만, nit 4, pre-existing 1) → 1회차 → Main 재확인 PASS(DEC-045) | PR #86, `207b723` |
 | REV-035 | T-302 적재 리포지토리·`qa-agent db rebuild` | D | L2 | REVISE(blocker 0, should-fix 4, nit 10) → 1회차(FU-013 뒤) | (병합 전) |
+| REV-036 | T-207b REVISE 1회차 재검수(B-1 PR base, SF-1 limiter, 전송 게이트 회귀) | E | L2 + 외부 전송 게이트 | PASS(blocker 0, should-fix 0, nit 5) | PR #88, `72db528` |
 | MEAS-001 | T-108 스파이크 측정(v0.2) | U + 분석 세션 | L2 | 측정 완료, 미측정 항목 있음 | N/A(문서 기록) |
 | MEAS-002 | T-109b·T-112 실제 호출(v0.2, 합성만) | U + Main | L2 + 외부 전송 경로 | 측정 완료, AC-025 PASS, SEC-003 릴리즈 경로 "막힘" | N/A(문서 기록) |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
@@ -1822,6 +1823,84 @@
   - N-6(rerun 재수집 시 ci_run 2행)은 문서에 적고, 최대 attempt 규칙은 T-303에서 정한다.
   - 해석 8(수집 run step 로그 배선)은 FU-014로 둔다(FU-013 뒤, 공용 로더).
 
+
+## REV-036 T-207b REVISE 1회차 독립 재검수 (AC-031·AC-032, DEC-038 A·B·DEC-041·DEC-042·DEC-043, L2 + 외부 전송 게이트, 범위 축소)
+
+> 전체 근거는 저장소 밖 검수 보고 `D:\dev-tmp\review-e-t207b-recheck\REVIEW-report.md`에 있다. 아래는 그 요약이다.
+
+- **대상**
+  - `e3a7bee` → merge `a150b3a`(origin/main `cf8979f`, 충돌 없음) → 수정 `d60d29a`(11파일 +705/−74), 브랜치 `s-e/t-207b-runner`, 브랜치 CI `51949200745` success(Lint 통과, 3236 passed·51 skipped).
+  - 범위 원본은 TASKS T-207b 행 "REVISE 1회차 범위" ①~⑪이다.
+  - 검수 중 main은 `2fcec4a`(FU-012 PR #86·#87)로 바뀌었다. `merge-tree` 결과 충돌 0이다.
+- **검수**
+  - 새 세션(Opus 5.5, REVIEW, 읽기 전용). 구현·이전 검수 세션과 분리했다.
+  - worktree `review-a-111`(detached `d60d29a`), 전용 venv에서 `qa_agent.__file__`를 확인했다. 시작·끝 git status는 깨끗하다. 패키지 설치는 0이다.
+  - 실제 be-myagent 호출 0, GitHub 쓰기 0. GitHub는 `gh run list/view`와 공개 저장소 `gh api --method GET`만 썼다.
+  - 환경변수의 키·주소·토큰은 읽지 않았다(자식 프로세스에서 값을 보지 않고 제거).
+  - Python 소켓 차단, 시도 0. 보관본은 `--llm none`·`fake`로만 읽었다. MANIFEST 시작·끝 145 OK.
+- **판정**: **PASS**(blocker 0, should-fix 0, nit 5)
+- **범위**
+  - merge는 main 변경만 들어왔다. 병합 결과와 `cf8979f`의 차이는 T-207b 12파일이고, 각 파일은 `e3a7bee`와 같다.
+  - 수정은 허용 경로 안이다: `eval/**`, `report/cli.py`의 `limiter` 인자·docstring·한 줄, `tests/unit/eval/**`, `tests/unit/report/test_analyze_limiter.py`. guardrails·llm·docs·의존성 변경은 0이다.
+  - 기존 테스트 정정 3곳(no_pull_request 경로의 실제 형태, push stub의 실제 필드, `rule_case_share` 1.0 → 0.0(DEC-043 4)과 목록 단언)은 약화가 아니다.
+- **B-1(해소)**
+  - 실제 GET 응답(query는 `httpx` 인코딩과 같게 `head=<owner>%3A<branch>`)으로 33/33 run이 base를 찾는다.
+    - lab 27: `head_equal`
+    - REAL PR #21: `head_equal`
+    - REAL PR #27·#29: `ancestor`, merge-base `c71dd3c`(REV-033 값과 같음)
+    - push 3: REV-033과 같음
+  - dev 끝까지(B-CI·B1·B3 fake, gh GET): plan `{'B3': 9}`, NO_BASE_DIFF 0(0/6), 9 run 모두 PR 번호·규칙이 기록된다.
+  - 실패 닫힘 stub 탐침 33종: fork(다른 저장소·null·`pull_request_target`), 같은 브랜치 PR 2개(head 같음·후손), 갈라짐·뒤처짐, 100개 목록, 목록이 아닌 답, compare 필드 없음·형식 오류, 다른 저장소 head, 빈 head_branch(GitHub가 전체 목록을 돌려줌). 모두 NO_BASE_DIFF 사유로 닫힌다.
+  - 규칙은 DEC-038 A(PR = base와의 merge-base)와 맞는다.
+- **SF-1(해소)**
+  - 실행 하나에 `CallLimiter` 하나를 B2·B3 전체가 같이 쓴다(변이 L01·L02 KILLED).
+  - `limiter=None` 경로: 보관본 8 run × none·fake의 report.md가 `e3a7bee`와 16/16 byte 동일하다. FU-011 재검수 값과도 같다.
+- **nit 해소**
+  - N-1: 폴더 ROLE.txt를 거부한다(탐침 S08l).
+  - N-2: CLI `--llm bemyagent`는 동결 기록이 없으면 설정을 읽기 전에 exit 2다(A4·A5 → 거부).
+  - N-4: WARNING 줄과 run.json 표시, exit 0이다.
+  - N-5: REV-033 변이 G05·A05·B01·H01·H04 KILLED.
+  - N-6: 재채점 비교에서 바뀐 것은 `rule_case_share`(dev-fake)·schema·version·새 목록뿐이다. 재채점 byte 동일하다.
+  - N-7: event·저장소 조건(N7y KILLED).
+  - N-3은 Main 판정대로 수용한다.
+- **전송 게이트 회귀**: REV-033 탐침 47개 중 거부 40건(39 + S08l). 바뀐 줄은 S08l 하나뿐이고 provider·change source 생성 0이다. CLI 거부는 `split_gate`나 N-2 검사에서 멈추고 키·토큰을 읽지 않는다.
+- **새 nit**
+  - RN-1: PR 후보 필터(head.ref·head.repo)를 단독으로 시험하지 않는다(R02·R03 생존). GitHub는 `head` 값이 잘못되면 전체 PR을 돌려주므로 이 필터가 방어선이다. 코드는 맞게 닫힌다.
+  - RN-2: 100개 상한(R04), push 외 event(N7x), 정확히 1/3 경계(N4y)의 테스트 빈틈.
+  - RN-3: run payload에 있는 PR은 저장소를 검사하지 않는다. 실제 payload는 33/33 비어 있어 영향은 없다.
+  - RN-4: 재동결한 사본에 새 해시를 주면 live가 열린다(N-2 잔여, 의도적 3단계). 공개 해시로는 거부된다. 문서로 둔다.
+  - RN-5: 오너 사전 점검 초안 보강. `try/finally` 키 삭제, 4)·5) 결과 검사, 자리표시자 검사, FU-012 뒤 기대값 재계산. 검수 §6에 확정안이 있다.
+- **검증**
+  - ruff check 통과. format 20파일 통과.
+  - pytest 전체 **3282 passed, 5 skipped**(PostgreSQL), 소켓 차단. 소켓 차단 `tests/unit/eval`+`tests/unit/report` 686 passed.
+  - 추가 705줄 비밀 스캔에서 비밀·개인정보 0건이다(`@pytest` 오탐 8건, 공개 저장소 기본 경로 1건).
+  - 변이(한 번에 하나, 매번 clean)
+    - 새 26종: 17 KILLED, 9 SURVIVED(동등 4 = R01·R08·R09·N2a, 빈틈 5 = RN-1·RN-2)
+    - REV-033 15종: 12 KILLED, B03 생존(범위 밖), 2종은 원문 변경으로 적용 불가
+  - 오프라인 재현
+    - CLI dev `--llm none` 2회 `2693f199…`
+    - 라이브러리 dev fake `13fa92b8…`·test none `180cb23e…`·test fake `1d1711e8…`, 각 2회. REV-033과 같고, 차이는 `analysis_id`·`created_at`뿐이다
+    - GT-REAL test split은 외부 전송 없이 돈다
+    - 재채점 byte 동일
+  - 병합 트리(`d60d29a` + main `2fcec4a` = `7ab68f1`, 충돌 0)
+    - 소켓 차단 eval+report: 706 passed, 4 failed. 실패 4건은 사본 실행에서 하위 프로세스가 venv editable 경로를 import해 생기는 검수 도구 한계(`test_report_readonly.py`)이고 worktree에서는 통과한다
+    - dev 1-a `2693f199…`(그대로), 1-b B3 9·NO_BASE_DIFF 0, B3 예측은 step 로그 반영으로 바뀐다(`step_logs_unavailable` 0)
+- **오너 블록**
+  - 초안을 PS 5.1에서 리허설했다(gh GET·Recorder 대체, 합성 값). 파서 오류 0, 기대 출력 그대로, GitHub 실패 시 STOP(키 입력 전, 전송 0).
+  - 확정안 `t208-owner-block.ps1`도 리허설했다. 후보 2개 × B3 27회, 재채점 hash가 같고, 끝난 뒤 환경변수 3개가 없다. 출력·콘솔에서 합성 키·주소 문자열 0건이다.
+- **미실시·한계**
+  - 실제 `GitHubClient`(토큰)·`BeMyAgentProvider` 실행. 주소·키 기록 여부는 Recorder 대체로만 보았다.
+  - Linux 직접 실행(CI로 대신).
+  - B3 limiter 실제 분당 대기(가짜 시계 테스트·변이로만).
+  - 검수자는 리허설·채점 요약에서 dev split의 비 LLM(fake) 지표 값을 보았다. 기록하지 않았고 튜닝에 쓰지 않았다.
+  - 리허설 사본에 보관본 junction을 만들었다가 링크만 지웠다.
+  - 시작 때 `D:\QA_agent`에서 `git fetch -q origin`을 1회 실행했다(원격 추적 ref만 바뀜).
+- **문서 반영 제안**(검수 보고 §7): TASKS T-207b 행 결과 줄, EVALUATION_PLAN v1.0(§1 PR base 선택 규칙, §2 live 동결 기준, §8 schema 4·`rule_to_investigate_cases`, 변경 이력), ARCHITECTURE `eval/` 줄. 오너 블록 확정안은 검수 보고 §6에 있다.
+- **Main 판정(2026-12-26)**: PASS를 받아들이고 병합했다. FU-012(PR #86)가 먼저 들어가서 브랜치에 main `2fcec4a`를 merge했다(`7b6fb5f`, 충돌 0). stream-a에서 ruff 통과, pytest 전체 3311 passed / 5 skipped였고, PR #88 CI success 뒤 병합했다(`72db528`).
+  - RN-1·RN-2(테스트 빈틈)와 RN-3(payload PR 저장소 검사)은 코드가 맞게 닫히고 실제 payload 33/33에 PR이 없어 영향이 없다. BL-036으로 둔다.
+  - RN-4(재동결 사본)는 EVALUATION_PLAN v1.0 §2에 문장으로 적는다. 오너 명령은 공개 해시를 상수로 쓴다(DEC-043 5).
+  - RN-5: T-208 오너 안내는 검수 보고 §6 확정안(`t208-owner-block.ps1`, 저장소 밖)을 기준으로 한다. 병합된 main 커밋·1-a sha·클러스터 수는 FU-013 병합 뒤 다시 계산해서 넣는다(FU-013이 step 로그와 pack을 바꾼다).
+  - EVALUATION_PLAN v1.0 반영 문구(검수 보고 §7: §1 PR base 규칙, §2 live 동결 기준, §8 schema 4, 변경 이력)는 FU-013 병합 뒤 동결 PR에서 넣는다.
 
 ## 병렬 실행 지표 (DEC-014, 줄기 A·B·C 첫 Task)
 시각은 2026-12-21 KST이고 GitHub PR 기록 기준이다. 줄기 세션의 시작 시각은 기록하지 않아 구현 소요 시간은 미정이다.
