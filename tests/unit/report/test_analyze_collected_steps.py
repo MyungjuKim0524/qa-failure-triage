@@ -17,7 +17,7 @@ from qa_agent.collect.importer import import_backup
 from qa_agent.collect.raw_store import RawStore
 from qa_agent.evidence.step_logs import MAX_LINE_CHARS, MAX_LINES_PER_STEP
 from qa_agent.llm import FakeProvider
-from qa_agent.report.cli import _job_folder, _load_run, analyze_run, fake_answer
+from qa_agent.report.cli import AnalyzeError, _job_folder, _load_run, analyze_run, fake_answer
 from qa_agent.rules.classify import DecidedBy
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -178,6 +178,8 @@ def test_files_the_index_does_not_name_are_not_read(tmp_path: Path, monkeypatch)
         "Backend/9_Not a step of this job.txt": signature,  # number not in the index
         "Backend/03_Run integration tests.txt": signature,  # not GitHub's number form
         "Backend/3_Run integration tests.log": signature,  # not a .txt member
+        "Backend/3_Run integration tests.txt.bak": signature,  # .txt is not the end of the name
+        "Backend/1_Set up job.txt.bak": signature,  # the same for a step with no .txt file
         "Backend/nested/3_Run integration tests.txt": signature,  # deeper than the job folder
         "Backend/2_Run unit tests/inner.txt": signature,  # a step-numbered folder, not a file
         "Unknown job/3_Run integration tests.txt": signature,  # job not in the index
@@ -291,3 +293,83 @@ def test_the_collected_store_is_not_written(tmp_path: Path) -> None:
     before = sorted((p, p.read_bytes()) for p in root.rglob("*") if p.is_file())
     _analyze(run_dir, tmp_path / "out", llm="fake")
     assert sorted((p, p.read_bytes()) for p in root.rglob("*") if p.is_file()) == before
+
+
+def test_a_run_with_both_a_combined_log_and_step_files_reads_only_the_combined_log(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """SF-1 (REV-034): the combined log wins; the step files are not read even when present."""
+    combined = _combined({FAILED_STEP: ["from the combined log"]})
+    run_dir = _store_run(tmp_path, "both", combined=combined)
+    prefix = f"runs/{rf.RUN_ID}"
+    RawStore(run_dir.parent.parent).put_many(
+        {f"{prefix}/logs/attempt-1/Backend/3_Run integration tests.txt": _step_file(ENV_LINE)}
+    )
+    read: list[str] = []
+    original = RawStore.read_bytes
+    monkeypatch.setattr(
+        RawStore, "read_bytes", lambda self, rel: (read.append(rel), original(self, rel))[1]
+    )
+    loaded = _load_run(run_dir, tmp_path / "work")
+    assert dict(loaded.step_logs) == {FAILED_STEP: ("from the combined log",)}
+    assert [r for r in read if "/logs/" in r] == []
+    assert f"{prefix}/log-attempt1.txt" in read
+    assert loaded.notes == ()
+
+
+def test_an_unreadable_step_file_stops_with_the_error_type_only(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """SF-2 (REV-034): the message names the error type, never its path or text."""
+    marker = "MARKER-7f3a-secret-path"
+    files = {"Backend/3_Run integration tests.txt": _step_file(ENV_LINE)}
+    run_dir = _store_run(tmp_path, "unreadable", log_files=files)
+    original = RawStore.read_bytes
+
+    def broken(self: RawStore, rel: str) -> bytes:
+        if "/logs/" in rel:
+            raise OSError(5, f"cannot read {marker}", str(tmp_path / rel))
+        return original(self, rel)
+
+    monkeypatch.setattr(RawStore, "read_bytes", broken)
+    with pytest.raises(AnalyzeError) as caught:
+        _load_run(run_dir, tmp_path / "work")
+    message = str(caught.value)
+    assert message == "step log unreadable (OSError)"
+    assert marker not in message and str(tmp_path) not in message and "Run integ" not in message
+
+
+def test_a_step_file_deleted_from_disk_stops_with_the_error_type_only(tmp_path: Path) -> None:
+    """SF-2 (REV-034): a file the MANIFEST lists but the disk no longer has."""
+    files = {"Backend/3_Run integration tests.txt": _step_file(ENV_LINE)}
+    run_dir = _store_run(tmp_path, "deleted", log_files=files)
+    (run_dir / "logs" / "attempt-1" / "Backend" / "3_Run integration tests.txt").unlink()
+    with pytest.raises(AnalyzeError) as caught:
+        _load_run(run_dir, tmp_path / "work")
+    message = str(caught.value)
+    assert message == "step log unreadable (FileNotFoundError)"
+    assert str(tmp_path) not in message and "Run integ" not in message
+
+
+def test_the_highest_attempt_is_read_when_the_index_lists_it_first(tmp_path: Path) -> None:
+    """N-1 (REV-034): attempts listed as [2, 1]; the highest number wins, not the list end."""
+    run_dir = _store_run(
+        tmp_path,
+        "reversed",
+        log_files={"Backend/3_Run integration tests.txt": _step_file("attempt one")},
+    )
+    store = RawStore(run_dir.parent.parent)
+    index = read_index(store, rf.RUN_ID)
+    second = index.attempts[0].model_copy(update={"attempt": 2})
+    index = index.model_copy(update={"attempts": [second, index.attempts[0]]})
+    prefix = f"runs/{rf.RUN_ID}"
+    store.put_many(
+        {
+            f"{prefix}/{INDEX_NAME}": render_index(index),
+            f"{prefix}/logs/attempt-2/Backend/3_Run integration tests.txt": _step_file("two"),
+        },
+        replaceable=[f"{prefix}/{INDEX_NAME}"],
+    )
+    assert [a.attempt for a in read_index(store, rf.RUN_ID).attempts] == [2, 1]
+    loaded = _load_run(run_dir, tmp_path / "work")
+    assert loaded.step_logs[FAILED_STEP] == ("two",)
