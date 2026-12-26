@@ -15,8 +15,9 @@ Data flow (ARCHITECTURE "processing order")::
 
 - ``--run-dir`` is ``<root>/runs/<run id>``: a run of the frozen backup (``<root>`` holds
   ``MANIFEST.sha256``; the run is imported into a temporary store under ``--out`` after the
-  manifest is verified, the source is never written) or a collected RawStore run (the folder
-  holds ``collection.json``).
+  manifest is verified) or a collected RawStore run (the folder holds ``collection.json``).
+  The run folder and its root are only read: an ``--out`` that is ``<root>`` or anywhere inside
+  it is refused.
 - Only Classifier ``llm_targets`` get a pack and at most one analysis each (AC-015). LLM results
   are keyed by ``cluster_key`` and go only to the report; the Judge and Classifier results are
   compared before and after the LLM stage and a difference stops the run (AC-024).
@@ -29,9 +30,17 @@ Data flow (ARCHITECTURE "processing order")::
   and the pack sha256, which equals the ``pack_sha256`` of the transmission audit when the pack is
   a Sanitizer fixed point (T-107 handoff ① and ⑦). No pack text is written there.
 - The output goes outside any Git work tree or under its ``data/`` directory, never under
-  ``evidence-archive/``.
+  ``evidence-archive/``. ``--out`` must not exist yet or be an empty folder: one folder holds one
+  run in one mode, so its pack log, transmission audit and analysis log describe that run only
+  (the audit records no run id). A used folder is refused, never cleared, so no earlier record
+  is lost (AC-037); use a new folder for every run.
+- With ``--llm bemyagent`` the sanitizer config must list ``QA_BEMYAGENT_API_KEY`` in
+  ``[secret_env].names``, so the key value is masked if it ever shows up in the evidence (the
+  same rule as ``qa-agent llm call``, T-109b).
 
-Exit codes: 0 report written, 1 the run could not be analysed, 2 usage or environment error.
+Every refusal happens before anything is written: no output folder is created for a usage
+error. Exit codes: 0 report written, 1 the run could not be analysed (an unexpected error is
+reported by its type name only), 2 usage or environment error.
 """
 
 from __future__ import annotations
@@ -58,7 +67,11 @@ from qa_agent.domain.models import AnalysisOutcome, EvidencePack
 from qa_agent.evidence.pack_builder import BuiltPack, ChangeRange, PackBuilder, PackBuildError
 from qa_agent.evidence.run_loader import evidence_from_index
 from qa_agent.evidence.step_logs import parse_combined_log
-from qa_agent.guardrails.sanitizer import Sanitizer, SanitizerConfigError
+from qa_agent.guardrails.sanitizer import (
+    Sanitizer,
+    SanitizerConfigError,
+    load_secret_env_names,
+)
 from qa_agent.llm import (
     BeMyAgentProvider,
     CallLimiter,
@@ -69,6 +82,7 @@ from qa_agent.llm import (
     ProviderReply,
     TriageAnalyzer,
 )
+from qa_agent.llm.bemyagent import KEY_ENV
 from qa_agent.llm.fake import ok
 from qa_agent.report.markdown import REPORT_FORMAT, SourceLinks, render_report
 from qa_agent.rules import classify as classify_rules
@@ -132,6 +146,16 @@ def _err(message: str) -> None:
 
 def _cmd_analyze(args: argparse.Namespace) -> int:
     try:
+        return _analyze_command(args)
+    except Exception as exc:  # REV-024 N-2: no traceback, no message (it may quote evidence)
+        _err(f"unexpected error ({type(exc).__name__})")
+        return 1
+
+
+def _analyze_command(args: argparse.Namespace) -> int:
+    try:
+        if args.llm == "bemyagent":  # before the provider reads its settings
+            _require_key_masking(args.sanitizer_config)
         provider = _provider(args.llm, args.release_version)
         with _closing(provider), _diff_source(args.diff_source, args.run_dir) as diff:
             result = analyze_run(
@@ -178,6 +202,16 @@ def _provider(mode: str, release_version: str | None) -> LLMProvider | None:
         return BeMyAgentProvider.from_env(release_version=release_version)
     except ProviderConfigError as exc:  # names the variables, never their values
         raise UsageError(str(exc)) from None
+
+
+def _require_key_masking(sanitizer_config: Path) -> None:
+    """REV-024 N-6 (T-109b N-3 rule): a live run masks the be-myagent key value."""
+    try:
+        names = load_secret_env_names(sanitizer_config)
+    except (SanitizerConfigError, OSError):  # config errors may quote file content
+        raise UsageError("--sanitizer-config could not be loaded") from None
+    if KEY_ENV not in names:
+        raise UsageError(f"--sanitizer-config must list {KEY_ENV} in [secret_env].names")
 
 
 class _NoDiff:
@@ -267,6 +301,13 @@ def _run_id_of(run_dir: Path) -> int:
         raise UsageError(f"run folder name must be the run id: {run_dir.name!r}")
     if run_dir.parent.name != RUNS_DIR:
         raise UsageError(f"run folder must be <root>/{RUNS_DIR}/<run id>")
+    if (
+        not (run_dir / INDEX_NAME).is_file()
+        and not (run_dir.parent.parent / MANIFEST_NAME).is_file()
+    ):
+        raise UsageError(
+            f"not a run folder: no {INDEX_NAME} in it and no {MANIFEST_NAME} in its root"
+        )
     return int(run_dir.name)
 
 
@@ -313,6 +354,10 @@ def _head_sha(index: CollectionIndex) -> str | None:
 
 
 # ---------------------------------------------------------------------------- output
+def _within(path: Path, folder: Path) -> bool:
+    return path == folder or folder in path.parents
+
+
 def _protected(out: Path) -> str | None:
     """Why ``out`` may not be written, or None."""
     resolved = out.resolve()
@@ -362,9 +407,34 @@ def _append_jsonl(path: Path, records: list[dict[str, object]]) -> None:
             fh.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
 
 
+def _output_problem(out: Path, run_dir: Path) -> str | None:
+    """Why ``out`` cannot hold this run's output, or None (REV-024 SF-2). Names paths only."""
+    resolved = out.resolve()
+    root = run_dir.resolve().parent.parent
+    if _within(resolved, root):
+        return "the output must not be the run folder's root or inside it (read only)"
+    if resolved.exists():
+        if not resolved.is_dir():
+            return f"the output is not a folder: {out}"
+        if any(resolved.iterdir()):
+            return f"the output folder is not empty, use a new one: {out}"
+    return None
+
+
 def _fixed_point(sanitizer: Sanitizer, pack: EvidencePack) -> bool:
     again, _ = sanitizer.sanitize_pack(pack)
     return again.model_dump_json() == pack.model_dump_json()
+
+
+def provider_call_count(analyses: Mapping[str, ClusterAnalysis]) -> int:
+    """AC-015 count: every attempt the input guardrail did not block made one request
+    (``guarded_send`` calls the provider exactly once for each of them; retries count)."""
+    return sum(
+        1
+        for analysis in analyses.values()
+        for record in analysis.attempts
+        if record.outcome is not AnalysisOutcome.BLOCKED_BY_GUARDRAIL
+    )
 
 
 # ------------------------------------------------------------------------------ pipeline
@@ -397,11 +467,16 @@ def analyze_run(
     if reason is not None:
         raise UsageError(reason)
     _run_id_of(run_dir)  # usage errors before anything is written
+    reason = _output_problem(out, run_dir)
+    if reason is not None:
+        raise UsageError(reason)
     try:
         policy = load_policy(policy_path)
         sanitizer = Sanitizer.from_config(sanitizer_config, environ)
     except (PolicyError, SanitizerConfigError, OSError) as exc:
         raise UsageError(str(exc)) from None
+    if llm == "bemyagent":
+        _require_key_masking(sanitizer_config)
 
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out, prefix=".import-") as work:
@@ -467,13 +542,7 @@ def analyze_run(
                 run_id=str(loaded.run_id),
                 cluster_ref=cluster.cluster_key,
             )
-        # AC-015 count: every attempt the input guardrail did not block made one request.
-        calls = sum(
-            1
-            for analysis in analyses.values()
-            for record in analysis.attempts
-            if record.outcome is not AnalysisOutcome.BLOCKED_BY_GUARDRAIL
-        )
+        calls = provider_call_count(analyses)  # AC-015
 
     if (judged, classification) != decided:  # AC-024: never reached by design
         raise AnalyzeError("the verdict path changed during the LLM stage; no report written")

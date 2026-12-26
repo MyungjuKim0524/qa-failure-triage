@@ -93,6 +93,7 @@ class RunSpec:
     run_id: int = RUN_ID
     head: str = HEAD
     url_repo: str = REPO
+    log_lines: list[str] = field(default_factory=list)  # extra synthetic step output lines
 
 
 def _failing_jobs(spec: RunSpec) -> set[str]:
@@ -145,6 +146,8 @@ def _log(spec: RunSpec) -> str:
         for step in steps:
             lines.append(f"{job}\t{step}\t2026-01-01T00:00:01.0000000Z start {step}")
     lines.append(f"Frontend\tRun Vitest\t2026-01-01T00:00:02.0000000Z FAIL {VITEST_FAIL}")
+    for n, line in enumerate(spec.log_lines, start=3):
+        lines.append(f"Frontend\tRun Vitest\t2026-01-01T00:00:{n:02d}.0000000Z {line}")
     return "\n".join(lines) + "\n"
 
 
@@ -167,7 +170,8 @@ def make_backup(root: Path, spec: RunSpec | None = None) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
         lines.append(f"{hashlib.sha256(data).hexdigest()} *runs/{spec.run_id}/{rel}")
-    (root / "MANIFEST.sha256").write_text("\n".join(sorted(lines)) + "\n", encoding="utf-8")
+    # LF on every platform, so GNU ``sha256sum -c`` reads it too (REV-024 N-13).
+    (root / "MANIFEST.sha256").write_bytes(("\n".join(sorted(lines)) + "\n").encode("utf-8"))
     return run
 
 
