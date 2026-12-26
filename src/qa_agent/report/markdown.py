@@ -21,6 +21,10 @@ Rules
   is never parsed; the cluster's ``test_key`` is the key.
 - Raw failure messages and logs are not shown. Facts come from the check results, the
   clusters and the (masked) Evidence Pack.
+- Optional inputs (T-112), each absent by default so the output stays byte-identical:
+  ``source_links`` adds a commit-pinned GitHub URL to a ``git:`` evidence item only (DEC-034),
+  ``pack_notes`` shows the PackBuilder notes under the cluster's facts, ``classify_version``
+  shows the Classifier rule version next to the Judge's.
 """
 
 from __future__ import annotations
@@ -28,6 +32,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from enum import Enum
 from typing import Protocol
 
@@ -59,6 +64,28 @@ SECTION_TITLES = (
 _REF = re.compile(r"E([0-9]+)", re.ASCII)
 _RANGE_END = re.compile(r"#L[0-9]+-L[0-9]+\Z", re.ASCII)
 _MAX_ITEMS = 50  # a list longer than this is cut (the count is stated)
+
+# DEC-034: what a ``git:`` source and the trusted run metadata must look like before a URL is
+# made. Everything is a whole-string match on ASCII; any other shape gets no URL.
+_OWNER = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})", re.ASCII)
+_REPO_NAME = re.compile(r"[A-Za-z0-9._-]{1,100}", re.ASCII)
+_HEAD_SHA = re.compile(r"[0-9a-f]{40}", re.ASCII)
+_PATH = r"[A-Za-z0-9._/-]{1,300}"
+_LINE = r"[1-9][0-9]{0,6}"
+_GIT_SOURCE = re.compile(rf"git:([0-9a-f]{{7}}):({_PATH})(?:#L({_LINE})-L({_LINE}))?", re.ASCII)
+_GIT_DIFF = re.compile(rf"git:[0-9a-f]{{7}}\.\.([0-9a-f]{{7}}):({_PATH})", re.ASCII)
+SOURCE_LINK_TEXT = "원본 (커밋 고정)"
+
+_NOTE_GLOSS = {
+    "no_base_commit": "base 커밋이 없어 변경 파일을 조회하지 않았다. 변경 파일 0개는 변경 없음이"
+    " 아니다",
+    "no_diff_source": "변경 diff 조회 수단이 없어 변경 파일을 조회하지 않았다. 변경 파일 0개는"
+    " 변경 없음이 아니다",
+    "test_file_not_derived": "테스트 파일 경로를 유도하지 못했다",
+    "test_file_unverified": "테스트 파일이 head에 있는지 확인하지 못해 test_key의 파일 구간을"
+    " 비웠다",
+    "test_file_not_at_head": "테스트 파일이 head 커밋에 없어 test_key의 파일 구간을 비웠다",
+}
 
 _REASON_GLOSS = {
     judge_rules.FAILED_CASES: "실패·오류 케이스가 있다",
@@ -112,6 +139,16 @@ class ClusterAnalysisLike(Protocol):
 
     @property
     def skipped_reason(self) -> str | None: ...
+
+
+@dataclass(frozen=True)
+class SourceLinks:
+    """Trusted run metadata for commit-pinned source URLs (DEC-034): the repository
+    ``owner/name`` and the full head SHA, both from the collected run index, never from the
+    pack or an LLM answer. :func:`render_report` checks both again before using them."""
+
+    repo: str
+    head_sha: str
 
 
 # --------------------------------------------------------------------------- helpers
@@ -174,6 +211,65 @@ def _source_notes(source: str) -> str:
     return f" ({'; '.join(notes)})" if notes else ""
 
 
+def _trusted(links: SourceLinks | None) -> tuple[str, str] | None:
+    """(owner/name, head SHA) when both trusted values have the expected form, else None."""
+    if links is None or not isinstance(links.repo, str) or not isinstance(links.head_sha, str):
+        return None
+    owner, sep, name = links.repo.partition("/")
+    if (
+        not sep
+        or not _OWNER.fullmatch(owner)
+        or not _REPO_NAME.fullmatch(name)
+        or name in {".", ".."}
+        or not _HEAD_SHA.fullmatch(links.head_sha)
+    ):
+        return None
+    return f"{owner}/{name}", links.head_sha
+
+
+def source_url(source: object, links: SourceLinks | None) -> str | None:
+    """The commit-pinned GitHub URL of a ``git:`` evidence ``source`` (DEC-034), or None.
+
+    The repository and the full SHA come from ``links`` (trusted run metadata); from the
+    source only a path and a line range are taken, and only when the whole source matches
+    ``git:<sha7>:<path>[#L<a>-L<b>]`` or ``git:<base7>..<head7>:<path>``, the 7 characters are
+    the prefix of the trusted head SHA, and the path has no empty, ``.`` or ``..`` part and no
+    ``..`` anywhere (cut marker). A diff source links the head file without a range."""
+    trusted = _trusted(links)
+    if trusted is None or not isinstance(source, str):
+        return None
+    repo, head = trusted
+    line_range = ""
+    match = _GIT_SOURCE.fullmatch(source)
+    if match is not None:
+        short, path, first, last = match.groups()
+        if first is not None:
+            if int(first) > int(last):
+                return None
+            line_range = f"#L{first}-L{last}"
+    else:
+        match = _GIT_DIFF.fullmatch(source)
+        if match is None:
+            return None
+        short, path = match.groups()
+    if not head.startswith(short) or ".." in path:
+        return None
+    if any(part in {"", "."} for part in path.split("/")):
+        return None
+    return f"https://github.com/{repo}/blob/{head}/{path}{line_range}"
+
+
+def _note_line(notes: Sequence[object]) -> str:
+    shown = []
+    for note in list(notes)[:_MAX_ITEMS]:
+        key = note.split(":")[0] if isinstance(note, str) else ""
+        gloss = _NOTE_GLOSS.get(key)
+        shown.append(code(note) + (f" ({gloss})" if gloss else ""))
+    more = len(notes) - len(shown)
+    tail = f", (외 {more}건 생략)" if more > 0 else ""
+    return f"  - pack 메모: {', '.join(shown)}{tail}"
+
+
 def _shown_evidence(pack: EvidencePack, cited: Sequence[str]) -> list[EvidenceItem]:
     """The pack items the report lists: the first ``_MAX_ITEMS`` plus any later item that
     the candidate cites, so a cited ref always has its anchor."""
@@ -205,17 +301,21 @@ def _cluster_name(cluster: FailureCluster, pack: EvidencePack | None) -> str:
 
 
 # ----------------------------------------------------------------- sections 1 to 3
-def _verdict_section(judged: JudgeResult, run_id: int | None) -> list[str]:
+def _verdict_section(
+    judged: JudgeResult, run_id: int | None, classify_version: str | None
+) -> list[str]:
     verdict = judged.verdict
     tally = Counter(_name(check.status) for check in judged.checks)
     summary = " · ".join(f"{k} {v}" for k, v in tally.items()) or "검사 없음"
     lines = []
     if run_id is not None:
         lines.append(f"- run: {code(run_id)}")
+    classify = f" · 분류 규칙 {code(classify_version)}" if classify_version is not None else ""
     lines += [
         f"- 판정: {_enum(verdict.verdict)}",
         f"- 검사 {len(judged.checks)}개: {summary}",
-        f"- 규칙 버전 {code(verdict.rule_version)} · 정책 버전 {code(verdict.policy_version)}",
+        f"- 규칙 버전 {code(verdict.rule_version)}{classify}"
+        f" · 정책 버전 {code(verdict.policy_version)}",
         "- 판정과 검사 상태는 결정적 규칙이 정했다. LLM 분석은 이를 바꾸지 않는다.",
     ]
     return lines
@@ -249,6 +349,7 @@ def _facts_section(
     judged: JudgeResult,
     classification: Classification,
     packs: Mapping[str, EvidencePack],
+    pack_notes: Mapping[str, Sequence[object]],
 ) -> list[str]:
     lines = ["**검사 결과**"]
     if not judged.checks:
@@ -278,6 +379,9 @@ def _facts_section(
                 f"  - 사실: 검사 {_name(facts.check_status)} · 시도 {tries}"
                 f" · base {base} · 변경 파일 {_num(facts.changed_files_count)}개"
             )
+            notes = pack_notes.get(cluster.cluster_key)
+            if notes:
+                lines.append(_note_line(notes))
     if len(classification.clusters) > _MAX_ITEMS:
         lines.append(f"- (외 {len(classification.clusters) - _MAX_ITEMS}건 생략)")
 
@@ -311,7 +415,11 @@ def _accepted(analysis: ClusterAnalysisLike | None) -> TriageOutput | None:
 
 
 def _evidence_list(
-    n: int, pack: EvidencePack, shown: Sequence[EvidenceItem], cited: set[str]
+    n: int,
+    pack: EvidencePack,
+    shown: Sequence[EvidenceItem],
+    cited: set[str],
+    links: SourceLinks | None,
 ) -> list[str]:
     refs = _valid_refs(shown)
     lines = ["  - 근거 목록 (pack)"]
@@ -322,9 +430,11 @@ def _evidence_list(
         else:
             head = f'<a id="{_anchor(n, digits)}"></a>**{item.ref}**'
         mark = " ← 후보가 인용" if item.ref in cited else ""
+        url = source_url(item.source, links)
+        origin = f" · [{SOURCE_LINK_TEXT}]({url})" if url is not None else ""
         lines.append(
             f"    - {head} · {_name(item.kind)} · {code(item.source)}"
-            f"{_source_notes(item.source)}{mark}"
+            f"{_source_notes(item.source)}{origin}{mark}"
         )
     if len(pack.evidence) > len(shown):
         lines.append(f"    - (외 {len(pack.evidence) - len(shown)}건 생략)")
@@ -358,6 +468,7 @@ def _llm_section(
     classification: Classification,
     packs: Mapping[str, EvidencePack],
     analyses: Mapping[str, ClusterAnalysisLike],
+    links: SourceLinks | None,
 ) -> list[str]:
     lines = [
         "아래 내용은 LLM이 제안한 **후보**이며 확인된 사실이 아니다. 형식과 근거 ref 실존만"
@@ -381,7 +492,7 @@ def _llm_section(
         if output is not None:
             lines += _candidate_lines(n, output, shown)
         if pack is not None:
-            lines += _evidence_list(n, pack, shown, set(cited))
+            lines += _evidence_list(n, pack, shown, set(cited), links)
         elif output is not None:
             lines.append("  - 근거 목록: 이 클러스터의 pack이 전달되지 않아 링크를 만들 수 없다")
     if len(targets) > _MAX_ITEMS:
@@ -444,6 +555,9 @@ def render_report(
     run_id: int | None = None,
     packs: Mapping[str, EvidencePack] | None = None,
     analyses: Mapping[str, ClusterAnalysisLike] | None = None,
+    source_links: SourceLinks | None = None,
+    pack_notes: Mapping[str, Sequence[str]] | None = None,
+    classify_version: str | None = None,
 ) -> str:
     """The Markdown report of one run (always ends with a newline).
 
@@ -452,14 +566,19 @@ def render_report(
     built for the cluster and the ``ClusterAnalysis`` of its LLM call. Missing entries are
     shown as "no result". Results for clusters the rules already decided are not shown
     (AC-015). Nothing is modified.
+
+    Optional (T-112; when absent the output is the same, byte for byte): ``source_links`` is
+    the trusted repository and head SHA of the run, used only for ``git:`` evidence URLs
+    (DEC-034); ``pack_notes`` (by ``cluster_key``) are the PackBuilder notes shown with the
+    cluster's facts; ``classify_version`` is the Classifier rule version.
     """
     packs = packs or {}
     analyses = analyses or {}
     sections = (
-        _verdict_section(judged, run_id),
+        _verdict_section(judged, run_id, classify_version),
         _not_run_section(judged),
-        _facts_section(judged, classification, packs),
-        _llm_section(classification, packs, analyses),
+        _facts_section(judged, classification, packs, pack_notes or {}),
+        _llm_section(classification, packs, analyses, source_links),
         _hold_section(classification, packs, analyses),
     )
     lines = ["# QA 실패 분석 리포트", "", f"리포트 형식: {code(REPORT_FORMAT)}"]
