@@ -1,6 +1,6 @@
 # 평가 계획 (사전 등록) — QA Agent 분석 성능
 
-상태: APPROVED (2026-12-21) | 버전: 0.8 | 담당: 프로젝트 오너 / 승인: 프로젝트 오너
+상태: APPROVED (2026-12-21) | 버전: 0.9 | 담당: 프로젝트 오너 / 승인: 프로젝트 오너
 연결: IDEA(성공 지표, 실패 가설 H1·H2), PRD REQ-012 / AC-031~033, DEC-010, DEC-011, DEC-012
 
 > 이 문서는 **실험 전에 동결**한다. 실험 후에 바꾸는 내용은 변경 이력에 사유와 함께 남기고, 결과 문서에 공개한다. 측정하지 않은 수치는 성과로 주장하지 않는다.
@@ -37,6 +37,8 @@
 
 - **라벨 형식** (`eval/labels/gt-v1.jsonl`): `case_id, source(REAL|INJ), authored_by(OWNER|INDEPENDENT|NA), run_ref, test_key, category, root_cause_files[], expected_verdict, evidence_links[], labeled_by, labeled_at`
 - **분할**: GT-INJ는 분류별로 층화해 dev 1/3(9건)과 test 2/3(18건)로 나눈다. **test split은 튜닝에 쓰지 않는다.**
+  - 규칙 경로 클러스터의 test_key가 하나라도 같은 주입은 같은 split에 둔다(카탈로그 결정 2의 쌍 포함, 겹침은 이어서 묶음). 시드와 열거 방법은 `eval/labels/splits-v1.method.md`에 적는다(DEC-042).
+  - 실패 테스트·단계가 없는 케이스(필수 검사 미실행)의 test_key는 `check::<정책 검사 id>`다. 그런 NOT_RUN 케이스의 expected_verdict는 BLOCKED다(`Verdict`에 NOT_RUN 없음, DEC-042).
 - **동결**: 라벨 파일의 sha256을 `docs/records/VERIFICATION.md`에 기록하고 커밋한 뒤 채점한다. 채점기는 해시가 다르면 거부한다(AC-031).
 
 ## 3. 비교 조건
@@ -114,6 +116,7 @@
 - "측정 환경: 로컬 1대, 릴리즈 vX, 모델 Y, 일시"
 
 ## 변경 이력
+- 2026-12-26 v0.9(동결 전): split 규칙 확대(같은 클러스터 test_key는 같은 split), 검사 단위 test_key `check::<id>`, 미실행 NOT_RUN 케이스의 기대 판정 BLOCKED(오너 결정, DEC-042)
 - 2026-12-26 v0.8(동결 전): 미전송 케이스 처리(`NO_BASE_DIFF`는 모든 조건의 n에서 빼고 따로 공개, `RUN_CLUSTER_LIMIT`는 기권으로 n에 남김)와 클러스터 0개 run 허용을 등록(Main 판정, DEC-041, DEC-038 B 구현 해석)
 - 2026-12-21 v0.1 최초 작성(동결 전)
 - 2026-12-26 v0.7(동결 전): pack base 규칙(push = 직전 성공 run head, PR = merge-base), base·diff 없는 pack 미전송과 별도 집계, hit@k 러너 경로 접두 제거를 등록(오너 결정, DEC-038 A·B·C, T-112 검수 REV-024). GT-REAL 결과를 보기 전에 정했다

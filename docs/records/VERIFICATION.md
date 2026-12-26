@@ -36,6 +36,7 @@
 | REV-027 | FU-011 `qa-agent analyze` 후속(GT-REAL 거부·`log:` 기준·R-2~R-4) | A | L1 + 외부 전송 차단 장치 | REVISE(blocker 1, should-fix 1, nit 6) → 수정 | PR #76, `8171577` |
 | REV-028 | T-301 PostgreSQL·SQLAlchemy 모델·Alembic 0001 | D | L3(DB) | REVISE(blocker 0, should-fix 3, nit 6) → 수정 | (병합 전) |
 | REV-029 | FU-011 REVISE 1회차 재검수(B-1 fake 모드 provider 검사·SF-1·N-1·N-3·N-4) | A | L1 + 외부 전송 차단 장치 | PASS(blocker 0, should-fix 0, nit 3) | PR #76, `8171577` |
+| REV-030 | T-301 REVISE 1회차 재검수 (SF-1~3·N-1·N-2) | D | L3(DB) | REVISE(blocker 0, should-fix 1, nit 3) → 2회차 | (병합 전) |
 | MEAS-001 | T-108 스파이크 측정(v0.2) | U + 분석 세션 | L2 | 측정 완료, 미측정 항목 있음 | N/A(문서 기록) |
 | MEAS-002 | T-109b·T-112 실제 호출(v0.2, 합성만) | U + Main | L2 + 외부 전송 경로 | 측정 완료, AC-025 PASS, SEC-003 릴리즈 경로 "막힘" | N/A(문서 기록) |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
@@ -1459,6 +1460,91 @@
   - `D:\QA_agent`에서 `git fetch` 1회·`merge-tree` 1회(원격 추적 ref·객체만, 브랜치·파일 변경 없음)
 - **문서 반영 제안**(검수 보고 §5): TASKS FU-011·T-207b·BL-026 행, ARCHITECTURE `report/` 줄, DEC-039 1·4·7·알려진 한계, DEPLOYMENT 10-3 머리말과 2단계 exit 2 목록
 - **Main 판정(2026-12-26)**: PASS를 받아들이고 병합했다(PR #76, `8171577`). nit RC-1은 BL-033, RC-2는 T-207b 인계, RC-3은 BL-026에 넘긴다. 3회차 수정을 하지 않는 이유: RC-1은 지금 코드가 맞고(요청 0·폴더 없음), RC-2는 일부러 하는 구성이 있어야 생긴다. 그래서 테스트·인계 문구로 다루는 편이 비용 대비 맞다.
+
+## REV-030 T-301 REVISE 1회차 독립 재검수 (REQ-010, AC-002·AC-024·AC-028, DEC-008·DEC-040, L3 DB)
+
+> 전체 근거는 저장소 밖 검수 보고 `D:\dev-tmp\review-d-t301-recheck\REVIEW-report.md`에 있다. 아래는 그 요약이다.
+
+- **대상**
+  - `f1c9826` → `e77295b`(5파일 +307/−17, 브랜치 `s-d/t-301-store-schema`, 기준 origin/main `16b1506`)
+  - 범위 원본은 TASKS T-301 행 "REVISE 1회차 범위" ①~⑦, 1차 검수는 REV-028이다.
+  - 브랜치 CI `51923930186` success는 Main 확인을 인용했다. 검수자는 조회하지 않았다.
+- **검수**
+  - 새 세션(Opus, REVIEW, 읽기 전용). 구현·수정 세션, 1차 검수 세션과 분리했다.
+  - worktree `review-d`(detached `e77295b`). 전용 venv의 `qa_agent.__file__`가 review-d `src`를 가리킴을 확인했다. 시작·끝 git status는 깨끗했다(review-d, D:\QA_agent 모두). 패키지 설치 0
+  - be-myagent 호출 0. 키 환경변수 값은 읽지 않았다. GitHub 조회·코멘트 0
+  - Docker는 `qa-agent-postgres`만 `start`/`stop`했다(끝 `Exited (0)`). 볼륨 `qa-agent-pg`는 남겼다. 생성·삭제 0
+  - 시험은 임시 DB에서만 했고 모두 지웠다. 개발 DB `qa_agent`는 전후 스냅샷과 `pg_dump -s`가 `cmp` 동일하다(객체 43, 제약 43, `0001`, 0행).
+  - 변이는 한 번에 하나씩 적용하고 매번 복원해 porcelain 0을 확인했다. 문서 변이는 저장소 밖 사본에서만 했다.
+- **판정**: **REVISE**(blocker 0, should-fix 1, nit 3)
+- **범위**
+  - 허용 경로 5파일뿐이다(store 2, 테스트 3).
+  - `alembic/`·`alembic.ini`·compose·pyproject·docs·CI 변경 0. 0001 DDL·offline SQL 불변
+  - 기존 테스트 약화 0(단언 삭제 없음, ⊆가 =로 강화됨)
+- **REV-028 항목**
+  - SF-1 **해소**
+    - 1차 탐침이 5/5 삽입·SQL NULL이다(1차는 IntegrityError 3).
+    - 새 경로도 모두 SQL NULL이다: ORM bulk insert, `ON CONFLICT DO NOTHING` executemany, `.values()`, `bulk_insert_mappings`, update로 None. ACCEPTED는 `object`다.
+    - 되돌림 변이 V1은 DB 없이 잡힌다.
+  - SF-2 **해소**
+    - 1차 생존 변이 M3·M4·M8·M9·M17·M18·M19를 DB 없이 `test_migration_ddl_equals_model_ddl_without_database` 하나가 모두 잡는다.
+    - 새 어긋남 변이 15/15 KILLED: 인덱스 이름, CHECK 값 추가(마이그레이션·모델), VARCHAR 길이, FK SET NULL, UNIQUE 열 순서, 덧붙인 ALTER, UNIQUE·부분 인덱스, 모델 쪽 기본값·FK, IDENTITY ALWAYS, PRIV-003 CHECK 삭제·약화, NOT NULL 해제
+    - 동치 변이(열 순서)는 예상대로 생존했다.
+  - SF-3 **문서 범위 해소, 남은 위험 있음(RS-1)**
+    - 1차 11경로가 모두 sentinel 0이다. 1차에 조각이 나왔던 "인코딩 안 된 `@`"도 이제 0이다.
+    - 범위 ④ 2형태는 alembic online·offline과 python에서 `DatabaseUrlError`이고, `__cause__`·`__context__` None, 체인 전체 sentinel 0이다.
+    - 되돌림 변이 V2~V5 KILLED
+  - N-1 **해소**
+    - psycopg 3.3.10은 접속 단계에서 `sqlstate`가 None임을 실측했다. 그래서 메시지 매칭이 필요하다는 근거가 맞다.
+    - 실제 서버 9종에서 인증 사유는 틀린 비밀번호·없는 role·로그인 불가 role에만 붙었다. 없는 DB·거부 포트·없는 호스트·timeout·SSL은 "not reachable"이다. 사유에 비밀번호 0
+  - N-2 **해소**: 1차 생존 M13b를 이제 `jsonb_pk_and_value_sets[failure_cluster]`가 잡는다(저장소 밖 사본에서 확인).
+- **should-fix**
+  - RS-1 SF-3 잔여가 수정 보고보다 넓다(`db.py:45-47`·`:59`·`:74`).
+    - 조건: 인코딩 안 된 `@` 뒤에 `/`·`?`(`?k=` 포함)·`[…]`가 오는 비밀번호, 또는 `/`가 든 사용자명. 이런 URL은 거부되지 않는다.
+    - 노출 1: `redact_url`·`repr(URL)`·`repr(Engine)`·pytest skip 사유(`-ra` 기본)에 비밀번호 꼬리가 나온다. 사용자명 `/` 형태에서는 전체가 나온다.
+    - 노출 2: alembic online 명령 오류에 첫 `@` 뒤 조각이 나온다. `[…]` 형태는 꼬리가 나온다.
+    - 조각이 해석되는 호스트면 그 호스트로 접속을 시도한다.
+    - 합성 sentinel로 재현했다. 현재 노출은 0이다(기본 개발 값, CI에 URL 없음).
+    - 수정안: 원문에 `@`가 2개 이상이거나, `@`가 있는데 사용자명이 파싱되지 않으면 URL 없는 `DatabaseUrlError`로 거부한다. `redact_url`(문자열)은 표지 문자열을 준다. 테스트 4형태와 과잉 거부 방지 2형태를 더한다.
+    - 사본 탐침에서 위험 9형태를 거부하고 정상 6형태를 받아들임을 확인했다.
+- **nit**
+  - RN-1 N-1 테스트의 음성 사례가 실제 psycopg 문구가 아니다. 매칭을 `"failed"`로 넓히는 변이(V8)가 산다. 실제 문구(거부 포트·없는 DB·SSL)를 쓰기를 권한다.
+  - RN-2 메시지로 판별한 경우에도 사유에 `28P01`을 적는다(표시, 선택).
+  - RN-3(T-302 인계) NOT NULL JSONB `run_verdict.reasons`·`analysis.output_mask_counts`는 명시적 None을 JSON `null`로 저장한다. 도메인 타입상 None이 오지 않아 위험은 낮다. 로더가 None을 넘기지 않거나, 두 열도 `none_as_null=True`로 해서 크게 실패하게 한다.
+- **검증**
+  - ruff check·format 통과(8 files), `docker compose config -q` exit 0
+  - pytest 전체: `QA_DATABASE_URL` 없음 3081 passed·5 skipped(사유 `QA_DATABASE_URL not set`), 있음 3086 passed
+  - 마이그레이션 왕복(CLI, 임시 DB)
+    - upgrade → `0001 (head)` → downgrade base(`alembic_version`만 남음, 타입·함수·트리거 0) → upgrade → `alembic check` 차이 없음
+    - `pg_dump -s`: 마이그레이션 DB = `create_all` DB = 개발 DB(alembic_version 제외)
+  - 변이 44종(1차 15, 새 어긋남 16, 되돌림 8, 문서 사본 5)과 대조군
+    - DB 없음: KILLED 42, SURVIVED 2(X11 동치·예상, V8 → RN-1)
+    - 1차의 CI 조건 생존 8종은 0이다.
+  - 추가 줄 스캔: 307줄(브랜치 전체 1754줄)에서 실제 비밀·개인정보 0. `@pytest`와 합성 값만 걸렸다.
+  - MANIFEST 시작·끝 145 OK
+- **미실시·한계**
+  - 브랜치 CI 직접 조회(Main 확인 인용)
+  - CREATEDB 없는 role의 skip 경로
+  - 볼륨 D 위치 재확인(1차 간접 확인 인용)
+  - 영어 외 `lc_messages`·PG 17 외 버전·Linux CI 통합 테스트
+  - RS-1 수정안을 실제 `db.py`에 넣은 상태(규칙 함수만 사본 확인)
+  - 조각 호스트가 실제로 해석될 때의 자격증명 전송(timeout까지만 확인, 나머지는 추론)
+- **2회차 범위 제안(Main이 확정)**
+  - 같은 브랜치, 허용 경로 `src/qa_agent/store/db.py`·`tests/unit/store/test_store_db.py`·(RN-1) `tests/unit/store/test_store_migration_pg.py`. 0001 DDL 불변
+  - RS-1 수정과 테스트. RN-1은 같은 파일에서 1~3줄이다. RN-2는 선택이고 RN-3은 T-302 인계로 둔다.
+  - 재검증: ruff, `tests/unit/store`(DB 있음·없음), pytest 전체, 검수 탐침 `probe_sf3.py`·`probe_secret_cli.sh` 재실행(노출 0), 변이 V2~V5와 RS-1 되돌림, 추가 줄 스캔
+  - 재검수 범위: `db.py`·테스트 diff와 탐침으로 좁힌다(SF-1·SF-2·N-1·N-2·마이그레이션은 이번 회차에서 확인을 마침).
+
+- **Main 판정(2026-12-26)**: REVISE를 받아들인다. 같은 브랜치에서 2회차 수정을 하고, 범위는 TASKS T-301 행의 "REVISE 2회차 범위"다.
+  - RS-1을 고친다. 비밀번호 조각이 오류·skip 사유·`repr`로 나오는 경로라 SECURITY S2에 해당한다. 수정은 `db.py` 몇 줄과 테스트다.
+    - 위험을 받아들이고 FOUNDATION 안내만 하는 안은 기각한다. 지금 노출은 0이지만, 안내는 실수를 막지 못하고 검수가 재현한 경로가 남는다.
+    - 수정 범위가 작고 검수가 규칙(위험 9형태 거부, 정상 6형태 수용)을 사본에서 확인해 두었다.
+  - RN-1(실제 psycopg 문구로 음성 사례)과 RN-2(메시지로 판별한 경우 사유에 `28P01`을 적지 않음)는 같은 파일 1~3줄이라 이번에 넣는다.
+  - RN-3(NOT NULL JSONB에 명시적 None)은 T-302 인계다. 로더가 이 두 열에 None을 넘기지 않게 하고 테스트로 확인한다.
+  - 수정 루프 2회차다(AGENTS 기본 2회). 2회차 재검수에서 또 REVISE가 나오면 원인과 대안을 오너에게 보고한다.
+  - DB·비밀 경로 변경(L3)이라 재검수를 유지한다(DEC-040 4). 재검수 범위는 `db.py`·테스트 diff와 탐침으로 좁힌다. SF-1·SF-2·N-1·N-2·마이그레이션 왕복은 이번 회차에서 확인을 마쳤다.
+  - 문서 반영(검수 보고 §5의 ARCHITECTURE·FOUNDATION 문구)은 병합 기록에서 한다.
+
 
 ## 병렬 실행 지표 (DEC-014, 줄기 A·B·C 첫 Task)
 시각은 2026-12-21 KST이고 GitHub PR 기록 기준이다. 줄기 세션의 시작 시각은 기록하지 않아 구현 소요 시간은 미정이다.
