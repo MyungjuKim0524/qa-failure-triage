@@ -1412,3 +1412,13 @@ def test_fu013_the_classifier_reads_an_environment_signature_in_the_tail() -> No
     ]
     assert tail_step.rule is not None and tail_step.rule.startswith("env:")
     assert middle_step.rule is None  # the left-out middle is not read (bounded, DEC-044)
+
+
+# ---- REV-037 SF-1: a window that starts at the first output line keeps L1
+@pytest.mark.parametrize(("total", "at", "window"), [(23, 3, (1, 23)), (3300, 5, (1, 30))])
+def test_fu013_a_window_near_the_first_line_starts_at_line_1(total, at, window) -> None:
+    marks = {at: FAIL_LINE}
+    log = log_item(vitest_long_build(total, marks))
+    assert log.source.endswith(f"#L{window[0]}-L{window[1]}")
+    assert assert_numbers_match_text(log, total, marks) == window
+    assert log.text.splitlines()[0] == "output line 1"  # the first printed line is in the window

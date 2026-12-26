@@ -11,6 +11,7 @@ from qa_agent.evidence.step_logs import (
     TAIL_LINES,
     UNKNOWN_STEP,
     StepLines,
+    _Step,
     parse_combined_log,
     parse_step_logs,
 )
@@ -247,3 +248,13 @@ def test_step_lines_must_have_one_rising_number_per_line() -> None:
     assert kept == ("a", "b") and isinstance(kept, tuple)
     copy = pickle.loads(pickle.dumps(kept))
     assert copy == kept and copy.numbers == (1, 900)
+
+
+def test_the_tail_buffer_itself_is_bounded() -> None:
+    """REV-037 N-1: memory stays bounded while reading, not only in the result."""
+    step = _Step()
+    for i in range(1, 2001):
+        step.add(f"l{i}")
+    assert step.tail.maxlen == TAIL_LINES
+    assert len(step.tail) == TAIL_LINES
+    assert len(step.head) == HEAD_LINES
