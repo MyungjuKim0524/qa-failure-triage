@@ -1,0 +1,8 @@
+{
+  "case_count": 33,
+  "labels_file": "gt-v1.jsonl",
+  "labels_sha256": "fae51443110646f0fe64806a8053db1d486995436c470d2515d4420f59482842",
+  "schema_version": 1,
+  "splits_file": "splits-v1.json",
+  "splits_sha256": "0f359c4ab3219ed4ec7a36a4f09e1803e5ca27eee603e324f090aa204d245503"
+}

@@ -45,6 +45,9 @@
   - 표준 라이브러리로 대체: `tomllib`(설정), `argparse`(CLI)
   - 목록 밖의 추가는 별도 승인(SEC-006)
 - **환경변수 이름(값은 기록하지 않음)**: `QA_GITHUB_TOKEN`, `QA_BEMYAGENT_URL`, `QA_BEMYAGENT_API_KEY`, `QA_DATABASE_URL`(P3), `QA_DATA_DIR`
+  - `QA_PG_PASSWORD`: compose 전용이다. 볼륨을 처음 만들 때만 적용된다. 바꾸면 `QA_DATABASE_URL`도 함께 바꾼다.
+  - `QA_DATABASE_URL` 안의 비밀번호(그리고 사용자명·DB 이름·query 값)의 특수문자는 반드시 퍼센트 인코딩한다: `@`→`%40`, `/`→`%2F`, `?`→`%3F`, `:`→`%3A`, `#`→`%23`, `[`·`]`→`%5B`·`%5D`, `%`→`%25`. 인코딩하지 않은 `@`(원문에 `@`가 2개 이상)나 사용자명이 파싱되지 않는 `@`는 `DatabaseUrlError`로 거부된다. alembic online·offline(`--sql`)은 exit 1이고, pytest는 skip이 아니라 fixture ERROR다. 메시지에 URL은 나오지 않는다.
+  - `QA_DATABASE_URL`을 넣은 채로 pytest `-l`/`--showlocals`를 쓰지 않는다. traceback 지역변수에 원문 URL이 출력된다(기본 옵션·CI에는 없음).
 - **고정된 버전(2026-12-21 실제 설치, `pyproject.toml`에 `==` 고정)**: pydantic 2.14.4, httpx 0.29.0, defusedxml 0.7.1, sqlalchemy 2.1.10, alembic 1.20.1, psycopg[binary] 3.3.10, fastapi 0.168.3, uvicorn 0.58.0, jinja2 3.1.6 / 개발: pytest 9.2.0, ruff 0.17.8. 전이 의존성은 pip가 함께 설치(예: starlette 1.11.2, opentelemetry-api 1.46.2). 전이 의존성은 고정하지 않았다(락 파일은 미도입).
 - **명령(PowerShell, 세션 환경변수는 매 세션 설정)**
   ```powershell
@@ -56,7 +59,20 @@
   D:\QA_agent\.venv\Scripts\pytest.exe --junitxml=reports/junit.xml
   D:\QA_agent\.venv\Scripts\qa-agent.exe --help
   ```
-- **포트**: API는 127.0.0.1:8100 예정(미기동). PG는 55441(`docker-compose.yml` 작성만, 기동은 T-301). 볼륨은 named volume `qa-agent-pg`로 정했다(DEC-040, bind mount 제안값 `D:/dev-data/qa-agent-pg`는 쓰지 않음).
+- **포트**: API는 127.0.0.1:8100 예정(미기동). PG는 `127.0.0.1:55441`이다. 컨테이너는 `qa-agent-postgres`, compose 프로젝트는 `qa-agent`(고정, 모든 worktree 공용), 이미지는 `postgres:17`이다. 볼륨은 named volume `qa-agent-pg`(이름 고정, 컨테이너 `/var/lib/postgresql/data`)다(DEC-040, bind mount 제안값 `D:/dev-data/qa-agent-pg`는 쓰지 않음).
+- **PostgreSQL 재현 명령(T-301, 저장소 루트, venv)**
+  ```
+  docker compose config -q
+  docker start qa-agent-postgres            # 또는 docker compose up -d (같은 프로젝트 qa-agent)
+  docker inspect -f '{{.State.Health.Status}}' qa-agent-postgres   # healthy
+  alembic upgrade head && alembic current && alembic check         # 0001 (head) / No new upgrade operations detected.
+  pytest tests/unit/store                   # DB 없음: 81 passed, 5 skipped (QA_DATABASE_URL not set)
+  QA_DATABASE_URL=postgresql+psycopg://qa:<로컬 개발 값>@127.0.0.1:55441/qa_agent pytest tests/unit/store   # 86 passed. CREATEDB 권한 필요
+  docker stop qa-agent-postgres             # 또는 docker compose stop. down·down -v 금지(DEC-008). 어느 worktree의 down도 공용 컨테이너를 지운다
+  ```
+  - 모델=마이그레이션 비교와 잘못된 URL 자식 pytest(약 16초)는 DB 없이 돈다. pytest 전체는 DB 없음 3105 passed·5 skipped, DB 있음 3110 passed다(T-301 수정 2회차, Windows). CI는 DB 없이 돈다.
+  - 통합 테스트 skip 사유: `QA_DATABASE_URL not set`(미설정), `PostgreSQL authentication failed for <가린 URL> (password authentication failed): check the QA_DATABASE_URL credentials`(인증 실패, 서버 문구로 판별. psycopg가 sqlstate를 주면 괄호는 `(invalid_password, 28P01)`), `PostgreSQL not reachable at <가린 URL> (<예외 종류>)`(접속 불가·없는 DB·SSL·timeout 등), `cannot create a scratch database (…)`(권한). 잘못된 URL은 skip이 아니라 오류다. 인증 판별은 서버 `lc_messages`가 영어라는 전제에 기댄다.
+  - 정리: 통합 테스트가 중단되면 `SELECT datname FROM pg_database WHERE datname LIKE 'qa_agent_t301_%'`로 남은 임시 DB를 확인하고, `DROP DATABASE "<이름>" WITH (FORCE)`로 지운다(개발 DB `qa_agent` 제외).
 
 ### B-2. 병렬 작업 공간(git worktree) — DEC-014, TASKS §병렬 실행 묶음
 줄기(A·B·C·D)마다 별도 worktree와 **별도 venv**를 쓴다. 메인 폴더의 venv는 `D:\QA_agent\src`를 가리키는 editable 설치라서, worktree에서 그 venv를 쓰면 **엉뚱한 코드를 테스트하고도 통과**한다.
@@ -86,7 +102,7 @@ D:\QA_agent_wt\stream-a\.venv\Scripts\python.exe -c "import qa_agent; print(qa_a
   - `qa-agent --help`: 사용법 출력, exit 0
   - 저장 위치: venv·pip 캐시·임시 모두 D. 작업 후 C 여유 66.5GB(작업 전 67GB, Python 설치 자체는 기존 C 경로의 기존 설치)
   - Actions: run 50744444569 success(ubuntu, Python 3.12, 26초), artifact `junit` 존재
-  - 미검증: 컨테이너 기동(T-301; `docker compose config -q`는 문법만 통과, rc=0), Linux에서의 설치
+  - 미검증: Linux에서의 설치. 컨테이너 기동은 T-301에서 확인했다(REV-028·030·032)
 - 끝까지 실행 재현(T-112, DEC-039): `.venv\Scripts\qa-agent.exe analyze --run-dir D:\QA_agent\evidence-archive\runs\<run id> --out D:\dev-tmp\<새 폴더> [--llm none|fake]` — 네트워크 없음(기본 `--llm none`, `--diff-source none`). `--out`은 아직 없거나 빈 폴더여야 한다. 쓴 폴더, run 폴더의 root와 그 안, Git 작업 트리(`data/` 제외), `evidence-archive` 아래는 거부된다(exit 2, 폴더를 만들지 않음). 종료 코드 0 리포트 씀, 1 분석 불가·예상 밖 오류(형식 이름만), 2 사용 오류. 보관본 테스트는 `QA_EVIDENCE_ARCHIVE`(기본 `D:\QA_agent\evidence-archive`)가 없으면 skip. 합성 run은 `tests\unit\report\run_folders.py`의 `make_backup(root, failing_spec())`로 만든다(MANIFEST LF).
 - 관련 결정: DEC-001, DEC-008, DEC-009, DEC-012
 
