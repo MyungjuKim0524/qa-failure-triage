@@ -23,7 +23,7 @@
 | 기술 설계 | `docs/engineering/ARCHITECTURE.md` | v0.1 APPROVED |
 | 기반 | `docs/engineering/FOUNDATION.md` | A 확인 / B 실행(T-002) / B-2 병렬 작업 공간 절차 추가 |
 | 작업 | `docs/engineering/TASKS.md` | **v0.2** 병렬 실행 묶음 추가 |
-| 결정 | `docs/records/DECISIONS.md` | DEC-001~037 (DEC-020 SafeXml 상한, DEC-021 입력 가드레일 해석, DEC-022 릴리즈 검수 지연 대응, DEC-023 T-202 준비·lab 저장소, DEC-024 T-104 판정 해석·카탈로그 중복, DEC-025 모델 후보 결원 규칙, DEC-026 출력 가드레일 해석, DEC-027 attempt 이력 판정·분류 해석, DEC-028 FU-005 병합과 S-1 처리 순서, DEC-029 T-107 PackBuilder 해석, DEC-030 FU-006 검수 처리·외부 전송 조건, DEC-031 마스킹 합성 규칙, DEC-032 SECRET_KV bare 값 정지 규칙, DEC-033 FU-010·T-111 병렬과 전송 조건, DEC-034 리포트 근거 링크 대상(AC-027), DEC-035 비신뢰 문자열 표시 규칙, DEC-036 토큰 앞 경계, DEC-037 GT-REAL 실제 LLM 실행 시점) |
+| 결정 | `docs/records/DECISIONS.md` | DEC-001~038 (DEC-020 SafeXml 상한, DEC-021 입력 가드레일 해석, DEC-022 릴리즈 검수 지연 대응, DEC-023 T-202 준비·lab 저장소, DEC-024 T-104 판정 해석·카탈로그 중복, DEC-025 모델 후보 결원 규칙, DEC-026 출력 가드레일 해석, DEC-027 attempt 이력 판정·분류 해석, DEC-028 FU-005 병합과 S-1 처리 순서, DEC-029 T-107 PackBuilder 해석, DEC-030 FU-006 검수 처리·외부 전송 조건, DEC-031 마스킹 합성 규칙, DEC-032 SECRET_KV bare 값 정지 규칙, DEC-033 FU-010·T-111 병렬과 전송 조건, DEC-034 리포트 근거 링크 대상(AC-027), DEC-035 비신뢰 문자열 표시 규칙, DEC-036 토큰 앞 경계, DEC-037 GT-REAL 실제 LLM 실행 시점, DEC-038 T-112 선택지 A~G(pack base·빈 변경 수·러너 경로·리포트 값 표시·BL-014·`log:` 줄 기준·GT-REAL 실호출 방지)) |
 | 배포 | `docs/engineering/DEPLOYMENT.md` | 작성됨(T-108 진행 중, 1~6단계 결과 반영, 릴리즈 2건 검수 중) |
 | 검증 기록 | `docs/records/VERIFICATION.md` | v0.1 REV-001~003(줄기 첫 Task 독립 검수), REV-004(T-102 재검증), REV-005·006(줄기 B), REV-007·008(줄기 C), REV-009(T-104), REV-010(독립 설계 검토), REV-011(T-110), REV-012(T-105), REV-013(FU-005), REV-014(T-107), REV-015(FU-006 1차 검수), REV-016(FU-006 재검수), REV-017(FU-009 1차 검수), REV-018(FU-009 재검수), REV-019·REV-020(T-111), REV-021(FU-010), REV-022·REV-023(T-109b), REV-024(T-112), 병렬 실행 지표 |
 
@@ -101,7 +101,7 @@
 - 읽을 문서: AGENTS.md, 이 문서, TASKS.md의 해당 행과 §병렬 실행 묶음, FOUNDATION B-2(작업 공간), PRD의 해당 AC, ARCHITECTURE의 해당 절
 
 ## 마지막 갱신 시점
-- 2026-12-25(FU-007·T-107 병합, REV-014·REV-015, DEC-029, ARCHITECTURE Evidence Pack 규칙, FU-008, BL-008·BL-009; FU-006 오너 결정 DEC-030, FU-009; FU-006 병합 REV-016·DEC-031, BL-010; FU-009 시작; 2026-12-26 FU-009 검수 REV-017, BL-011·BL-012; FU-009 병합 REV-018·DEC-032; DEC-033 FU-010·T-111 시작; T-111 검수 REV-019 REVISE; DEC-034 AC-027 링크 대상, PRD AC-027 갱신; T-111 병합 REV-020·DEC-035, BL-013·BL-014; 다음 단계 사전 승인(DEC-033 갱신); FU-010 병합 REV-021·DEC-036, BL-015~019; T-109b·T-112 시작; DEC-037 GT-REAL 실행 시점; T-109b 검수 REV-022 REVISE, BL-020·BL-021; T-109b 재검수 REV-023 REVISE, BL-022·BL-023; T-112 검수 REV-024 REVISE, BL-024~026)
+- 2026-12-25(FU-007·T-107 병합, REV-014·REV-015, DEC-029, ARCHITECTURE Evidence Pack 규칙, FU-008, BL-008·BL-009; FU-006 오너 결정 DEC-030, FU-009; FU-006 병합 REV-016·DEC-031, BL-010; FU-009 시작; 2026-12-26 FU-009 검수 REV-017, BL-011·BL-012; FU-009 병합 REV-018·DEC-032; DEC-033 FU-010·T-111 시작; T-111 검수 REV-019 REVISE; DEC-034 AC-027 링크 대상, PRD AC-027 갱신; T-111 병합 REV-020·DEC-035, BL-013·BL-014; 다음 단계 사전 승인(DEC-033 갱신); FU-010 병합 REV-021·DEC-036, BL-015~019; T-109b·T-112 시작; DEC-037 GT-REAL 실행 시점; T-109b 검수 REV-022 REVISE, BL-020·BL-021; T-109b 재검수 REV-023 REVISE, BL-022·BL-023; T-112 검수 REV-024 REVISE, BL-024~026; DEC-038 T-112 선택지 A~G, EVALUATION_PLAN v0.7, BL-014 닫음, FU-011)
 
 ## 기반 및 서비스 생명주기 상태
 - FOUNDATION A 확인, B 실행(2026-12-21)
