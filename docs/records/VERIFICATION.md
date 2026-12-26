@@ -43,6 +43,7 @@
 | REV-034 | FU-012 수집 run 단계 로그 로더(`report/cli.py` `_load_run`, `evidence/step_logs.py`) | A | L2 | REVISE(blocker 0, should-fix 2 테스트만, nit 4, pre-existing 1) → 1회차 → Main 재확인 PASS(DEC-045) | PR #86, `207b723` |
 | REV-035 | T-302 적재 리포지토리·`qa-agent db rebuild` | D | L2 | REVISE(blocker 0, should-fix 4, nit 10) → 1회차(FU-013 뒤) | (병합 전) |
 | REV-036 | T-207b REVISE 1회차 재검수(B-1 PR base, SF-1 limiter, 전송 게이트 회귀) | E | L2 + 외부 전송 게이트 | PASS(blocker 0, should-fix 0, nit 5) | PR #88, `72db528` |
+| REV-037 | FU-013 step 로그 앞+뒤 줄 유지(`evidence/step_logs.py`, `pack_builder.py`) | A | L2 | REVISE(blocker 0, should-fix 1 테스트만, nit 3) → 1회차 | (병합 전) |
 | MEAS-001 | T-108 스파이크 측정(v0.2) | U + 분석 세션 | L2 | 측정 완료, 미측정 항목 있음 | N/A(문서 기록) |
 | MEAS-002 | T-109b·T-112 실제 호출(v0.2, 합성만) | U + Main | L2 + 외부 전송 경로 | 측정 완료, AC-025 PASS, SEC-003 릴리즈 경로 "막힘" | N/A(문서 기록) |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
@@ -1901,6 +1902,31 @@
   - RN-4(재동결 사본)는 EVALUATION_PLAN v1.0 §2에 문장으로 적는다. 오너 명령은 공개 해시를 상수로 쓴다(DEC-043 5).
   - RN-5: T-208 오너 안내는 검수 보고 §6 확정안(`t208-owner-block.ps1`, 저장소 밖)을 기준으로 한다. 병합된 main 커밋·1-a sha·클러스터 수는 FU-013 병합 뒤 다시 계산해서 넣는다(FU-013이 step 로그와 pack을 바꾼다).
   - EVALUATION_PLAN v1.0 반영 문구(검수 보고 §7: §1 PR base 규칙, §2 live 동결 기준, §8 schema 4, 변경 이력)는 FU-013 병합 뒤 동결 PR에서 넣는다.
+
+## REV-037 FU-013 step 로그 앞+뒤 줄 유지 — 독립 검수 (L2, DEC-044)
+
+- **대상**: `s-a/fu-013-step-log-tail` `3dea126`(5파일 +343/−16), 기준 `7bb6077`. 브랜치 CI `51965891127` success(직접 조회)
+- **판정**: **REVISE** (blocker 0, should-fix 1, nit 3, 2026-12-27)
+- **범위**: 허용 경로 안이다. `eval/`·`rules/` 코드·guardrails·llm·docs·의존성 변경 0이다. 바뀐 기존 테스트 1개(`test_step_file_lines_are_bounded`)는 옛 "앞 400만" 단언을 고친 것이고 단언이 더 강해졌다(약화 아님)
+- **규칙(DEC-044)**: 앞 400 + 뒤 400(800 이하 전부), 줄당 400자, echo 제외 원래 번호. 두 형식이 같다. 800·801줄 경계, 뒤 구간 echo, 합본 step 섞임, 200k줄 상한 탐침이 모두 맞다(12/12)
+- **pack**: `#L`은 원래 번호이고 창은 구간 하나 안이다. STEP 창은 실제 끝 30줄이다. TEST 검색은 첫 일치 그대로다. `_recut`은 start를 유지한다. `_line_numbers` 1..n 폴백은 현재 실호출(`report/cli.py`만)에서 틀린 번호를 내지 않는다
+- **골든**: 보관본 8 run × none·fake 58파일 중 벽시계·uuid 필드를 빼면 바뀐 파일은 **GT-REAL 50690726798의 8개뿐**이다(E3 `#L3152-L3181` 추가). rules·report 골든 변화 0, 규칙 결과 변화 0(보관본 16, dev 9)
+- **AC-027 수동 대조**: 원본을 따로 파싱해 줄마다 비교했다. 50690726798 `#L3152-L3181`(step 3323줄, 뒤 구간 2924~) 30/30, INJ-P08 `#L3185-L3214`(3228줄, 2829~) 30/30 일치
+- **dev 9 `--llm none`**: 로그 근거 pack 8/9 → 9/9(P08만 바뀜), 다른 `#L`은 같다. test split은 실행하지 않았다
+- **검증**: ruff 통과, pytest 3337 passed·5 skipped, 소켓 차단 report+evidence 687 passed, 추가 343줄 비밀 0, MANIFEST 시작·끝 145 OK
+- **변이**: 새 10종 중 8 KILLED. 생존 X1(`deque(maxlen)` 제거, 출력 같음 → N-1), **X3(`_segment_of` lo가 1에서 멈춤 → SF-1)**
+- **SF-1**: X3은 968 테스트에서 살아남는데, 실제 dev 출력을 바꾼다(INJ-P06 `#L1-L23` → `#L2-L23`). 검색어가 2~9번째 줄인 TEST 창 테스트가 없다
+- **nit**: N-1 메모리 상한 테스트 없음, N-2 `_line_numbers` 폴백이 자른 StepLines를 조용히 받음(FU-014 주의), N-3 보관본 로그의 `^[[` 글자형 ANSI를 step_logs가 지우지 않음(기존 동작, 범위 밖)
+- **T-208 값(병합 전)**: 1-a predictions `2693f199143f5e20c1bc7ed2a0d86c2c70f8a77922c8385b4b9120d365ff8f45` rows 18(7bb6077과 같음), dev LLM 대상 9
+- **REVISE 1회차**: 테스트만(`tests/unit/evidence/**`), SF-1 + N-1, 변이 X3·X1 KILLED. 재검수는 Main 확인(DEC-045)
+- **미실시**: 실제 LLM, `--diff-source github`(1-b), test split
+- **Main 판정(2026-12-27)**: REVISE를 받아들인다. 같은 브랜치에서 테스트만 더하는 1회차 수정을 한다. 범위는 TASKS FU-013 행의 "REVISE 1회차 범위"다.
+  - SF-1은 고친다. 코드는 맞지만 이 경계가 회귀하면 dev·T-208 pack의 `#L`과 근거 내용이 조용히 바뀐다(dev 9건 중 5개 pack이 이 경우).
+  - N-1도 같은 수정에 넣는다. DEC-044의 메모리 상한(step당 800줄 × 400자)을 지키는 장치다.
+  - N-2는 FU-014 행에 주의 한 줄로 남긴다(로더를 옮길 때 StepLines 유지 동치 테스트).
+  - N-3(보관본 로그의 글자형 `^[[` ANSI)은 FU-013 전부터 있던 동작이고 규칙 결과를 바꾸지 않는다. BL-037로 둔다.
+  - 재검수: diff가 테스트만이면 Main이 변이 X3·X1 KILLED를 직접 확인하고 닫는다(DEC-045).
+- **증거**: `D:\dev-tmp\review-b-fu013\REVIEW-report.md`, `mutate-out.txt`, `out/`
 
 ## 병렬 실행 지표 (DEC-014, 줄기 A·B·C 첫 Task)
 시각은 2026-12-21 KST이고 GitHub PR 기록 기준이다. 줄기 세션의 시작 시각은 기록하지 않아 구현 소요 시간은 미정이다.
