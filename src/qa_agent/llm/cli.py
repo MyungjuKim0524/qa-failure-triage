@@ -12,14 +12,25 @@ one request per attempt, output guardrail, analysis record), like every other se
 - Output: ``<out>/<name>.json`` (format ``qa-agent-llm-call/1``) and ``<out>/logs/``
   (transmission audit, analysis records). The result holds metadata, HTTP status,
   platform guardrail summary, response diagnostics and, only for an ACCEPTED answer
-  that the output guardrail did not mask, the canonical answer text. It never holds the
+  that the output guardrail did not mask, the canonical answer text. The text is kept
+  only when it is exactly the checked output: one whole fence removed (the Validator's
+  rule), parsed with duplicate keys refused, equal to ``output``. Otherwise ``text`` is
+  null and ``text_dropped`` names why (the guardrail reads the last of duplicate keys,
+  so a raw text could hold values it never checked, REV-022 SF-1). It never holds the
   request, the full response, the echoed pack, session ids, the key, the URL or local
-  paths. Before writing, the result is checked for the key, the URL, its host and local
-  path patterns; on a hit nothing is written (exit 3).
-- ``--out`` inside the working directory must be under ``data/`` (Git excluded).
+  paths.
+- Leak check: the result and the lines this run appended to ``<out>/logs/*.jsonl`` are
+  checked for the key, the URL, its host, account and machine names (case-insensitive,
+  raw and JSON-escaped) and local path patterns. On a hit the result is not written,
+  the log file names (never values) are printed with a do-not-share notice, exit 3.
+  The log lines stay where they are: the transmission audit is not deleted (AC-037).
+- ``--out`` inside the repository (the nearest folder above the working directory
+  holding ``.git`` or ``pyproject.toml``) must be under ``<root>/data/`` (Git excluded).
+- With ``--provider bemyagent`` the sanitizer config must list ``QA_BEMYAGENT_API_KEY``
+  in ``[secret_env].names`` (the key is masked if it ever reaches a pack).
 
-Exit codes: 0 ACCEPTED, 1 another outcome, 2 usage or configuration error, 3 the result
-failed the leak check and was not written.
+Exit codes: 0 ACCEPTED, 1 another outcome, 2 usage, configuration or write error, 3 the
+leak check failed (result not written).
 """
 
 from __future__ import annotations
@@ -38,7 +49,13 @@ from urllib.parse import urlsplit
 from pydantic import ValidationError
 
 from qa_agent.domain.models import AnalysisOutcome, EvidencePack
-from qa_agent.llm.analysis import AnalysisRecord, TriageAnalyzer
+from qa_agent.guardrails.sanitizer import load_secret_env_names
+from qa_agent.llm.analysis import (
+    ANALYSIS_LOG_FILE,
+    TRANSMISSION_AUDIT_FILE,
+    AnalysisRecord,
+    TriageAnalyzer,
+)
 from qa_agent.llm.bemyagent import KEY_ENV, URL_ENV, BeMyAgentProvider, ProviderConfigError
 from qa_agent.llm.limits import CallLimiter
 from qa_agent.llm.provider import LLMProvider, ProviderReply
@@ -57,6 +74,17 @@ LOCAL_PATH_PATTERNS = (
     re.compile(r"\\\\[^\\\s]+\\"),
     re.compile(r"(?i)(?:^|[\\/])(?:Users|home)[\\/][^\\/\s]+"),
 )
+LOG_FILES = (ANALYSIS_LOG_FILE, TRANSMISSION_AUDIT_FILE)
+REPO_MARKERS = (".git", "pyproject.toml")
+# Why an attempt's ``text`` is null (REV-022 SF-1).
+TEXT_NOT_ACCEPTED, TEXT_OUTPUT_MASKED, TEXT_NOT_CANONICAL = (
+    "NOT_ACCEPTED",
+    "OUTPUT_MASKED",
+    "NOT_CANONICAL",
+)
+# Same whole-fence rule as the output guardrail (qa_agent.guardrails.validator); a test
+# pins the two patterns together.
+_WHOLE_FENCE = re.compile(r"\A\s*```(?:json)?[ \t]*\r?\n(.*?)\r?\n[ \t]*```\s*\Z", re.DOTALL)
 
 
 def register(subparsers: argparse._SubParsersAction) -> None:
@@ -93,9 +121,31 @@ def _is_within(path: Path, root: Path) -> bool:
     return True
 
 
+def _repo_root(start: Path) -> Path | None:
+    """Nearest folder at or above ``start`` holding ``.git`` or ``pyproject.toml``."""
+    for folder in (start, *start.parents):
+        if any((folder / marker).exists() for marker in REPO_MARKERS):
+            return folder
+    return None
+
+
+def _forms(value: str) -> set[str]:
+    """``value`` as written raw and inside a JSON string, case-folded."""
+    forms = {value}
+    for ascii_only in (False, True):
+        forms.add(json.dumps(value, ensure_ascii=ascii_only)[1:-1])
+    return {form.casefold() for form in forms}
+
+
+def _seen(value: str, folded_text: str) -> bool:
+    return bool(value) and any(form in folded_text for form in _forms(value))
+
+
 def leak_findings(text: str, secrets: tuple[str, ...]) -> list[str]:
-    """Names of the checks that ``text`` fails (never the matched values)."""
-    found = [f"secret-{i}" for i, value in enumerate(secrets) if value and value in text]
+    """Names of the checks that ``text`` fails (never the matched values). Values are
+    compared case-insensitively, raw and JSON-escaped (REV-022 N-1)."""
+    folded = text.casefold()
+    found = [f"secret-{i}" for i, value in enumerate(secrets) if _seen(value, folded)]
     for i, pattern in enumerate(LOCAL_PATH_PATTERNS):
         if pattern.search(text):
             found.append(f"local-path-{i}")
@@ -146,13 +196,49 @@ def _response_json(reply: ProviderReply | None) -> dict[str, Any] | None:
     }
 
 
-def _attempt_json(record: AnalysisRecord, reply: ProviderReply | None) -> dict[str, Any]:
+def _refuse_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    keys = [key for key, _ in pairs]
+    if len(set(keys)) != len(keys):
+        raise ValueError("duplicate key")
+    return dict(pairs)
+
+
+def _is_canonical(text: str, output: Mapping[str, Any] | None) -> bool:
+    """``text`` is exactly the checked ``output``: one whole fence removed, no
+    duplicate key at any level, nothing else in it."""
+    if output is None:
+        return False
+    match = _WHOLE_FENCE.match(text)
+    body = match.group(1) if match else text
+    try:
+        data = json.loads(body, object_pairs_hook=_refuse_duplicate_keys)
+    except (ValueError, RecursionError):
+        return False
+    return isinstance(data, dict) and data == dict(output)
+
+
+def _kept_text(
+    record: AnalysisRecord, reply: ProviderReply | None
+) -> tuple[str | None, str | None]:
+    """(text, None) when the answer text may be kept, else (None, reason code)."""
     keep_text = (
         record.outcome is AnalysisOutcome.ACCEPTED
         and not record.output_masked
         and reply is not None
         and reply.text is not None
     )
+    if not keep_text or reply is None or reply.text is None:
+        answered = reply is not None and reply.text is not None
+        if record.outcome is AnalysisOutcome.ACCEPTED and answered:
+            return None, TEXT_OUTPUT_MASKED
+        return None, TEXT_NOT_ACCEPTED
+    if not _is_canonical(reply.text, record.output):
+        return None, TEXT_NOT_CANONICAL
+    return reply.text, None
+
+
+def _attempt_json(record: AnalysisRecord, reply: ProviderReply | None) -> dict[str, Any]:
+    text, dropped = _kept_text(record, reply)
     return {
         "attempt": record.attempt,
         "http_status": record.http_status,
@@ -162,7 +248,8 @@ def _attempt_json(record: AnalysisRecord, reply: ProviderReply | None) -> dict[s
         "reply_kind": str(reply.kind) if reply is not None else None,
         "platform_guardrail": _guardrail_json(reply),
         "response": _response_json(reply),
-        "text": reply.text if keep_text and reply is not None else None,
+        "text": text,
+        "text_dropped": dropped,
     }
 
 
@@ -181,21 +268,24 @@ def run_call(
     env: Mapping[str, str] = os.environ if environ is None else environ
     out_stream = sys.stdout if stdout is None else stdout
     err_stream = sys.stderr if stderr is None else stderr
-    base = (Path.cwd() if cwd is None else cwd).resolve()
+    here = (Path.cwd() if cwd is None else cwd).resolve()
+    # The data/ rule is anchored at the repository root, not the working directory, so
+    # a run from a subfolder cannot write into tracked paths (REV-022 N-2).
+    base = _repo_root(here) or here
 
     def usage(message: str) -> int:
         print(f"qa-agent llm call: {message}", file=err_stream)
         return EXIT_USAGE
 
     def resolve(path: Path) -> Path:
-        return (path if path.is_absolute() else base / path).resolve()
+        return (path if path.is_absolute() else here / path).resolve()
 
     name = args.name or Path(args.pack).stem
     if not _NAME.fullmatch(name):
         return usage("--name must be 1-64 letters, digits, '_', '.', '-'")
     out_dir = resolve(args.out)
     if _is_within(out_dir, base) and not _is_within(out_dir, base / "data"):
-        return usage("--out inside the working directory must be under data/ (Git excluded)")
+        return usage("--out inside the repository must be under data/ (Git excluded)")
     if out_dir.exists() and not out_dir.is_dir():
         return usage("--out is not a directory")
     result_path = out_dir / f"{name}.json"
@@ -213,9 +303,16 @@ def run_call(
 
     provider: LLMProvider
     model: str | None = args.model
+    sanitizer_config = resolve(args.sanitizer_config)
     if args.provider == "bemyagent":
         if not args.release:
             return usage("--release is required with --provider bemyagent")
+        try:
+            secret_names = load_secret_env_names(sanitizer_config)
+        except Exception:  # config errors may quote file content; report the option only
+            return usage("--sanitizer-config could not be loaded")
+        if KEY_ENV not in secret_names:  # REV-022 N-3: the key detector must stay on
+            return usage(f"--sanitizer-config must list {KEY_ENV} in [secret_env].names")
         try:
             kwargs: dict[str, Any] = {} if transport is None else {"transport": transport}
             provider = BeMyAgentProvider.from_env(
@@ -240,12 +337,13 @@ def run_call(
     def observe(record: AnalysisRecord, reply: ProviderReply | None) -> None:
         attempts.append(_attempt_json(record, reply))
 
+    log_dir = out_dir / "logs"
     try:
         analyzer = TriageAnalyzer(
             provider,
-            sanitizer_config=resolve(args.sanitizer_config),
+            sanitizer_config=sanitizer_config,
             limiter=CallLimiter(),
-            log_dir=out_dir / "logs",
+            log_dir=log_dir,
             environ=environ,
             clock=clock,
             reply_observer=observe,
@@ -254,7 +352,11 @@ def run_call(
         _close(provider)
         return usage("--sanitizer-config could not be loaded")
     try:
+        # Where this run's log lines start: only they are checked below (SF-2).
+        offsets = {log: _size(log_dir / log) for log in LOG_FILES}
         result = analyzer.analyze(pack, cluster_ref=name)
+    except OSError:  # the message would hold an absolute path; name the option only
+        return usage("--out: could not write the logs")
     finally:
         _close(provider)
 
@@ -281,17 +383,46 @@ def run_call(
         "recorded_at": clock(),
     }
     text = json.dumps(document, ensure_ascii=False, indent=2) + "\n"
-    hits = leak_findings(text, _secrets(env, mode == "LIVE"))
-    if hits:
-        print(f"qa-agent llm call: result not written, leak check failed: {hits}", file=err_stream)
+    secrets = _secrets(env, mode == "LIVE")
+    hits = leak_findings(text, secrets)
+    try:
+        log_hits = {
+            log: found
+            for log in LOG_FILES
+            if (found := leak_findings(_appended(log_dir / log, offsets[log]), secrets))
+        }
+    except OSError:
+        return usage("--out: could not read back the logs")
+    if hits or log_hits:
+        # File and check names only, never the matched values.
+        if hits:
+            note = f"result not written, leak check failed: {hits}"
+        else:
+            note = "result not written, log leak check failed"
+        print(f"qa-agent llm call: {note}", file=err_stream)
+        for log, found in log_hits.items():
+            print(
+                f"qa-agent llm call: lines this run added to logs/{log} failed the leak check:"
+                f" {found}",
+                file=err_stream,
+            )
+        if log_hits:
+            print(
+                "qa-agent llm call: do not share the logs/ files of this --out;"
+                " tell Main the check names only",
+                file=err_stream,
+            )
         return EXIT_LEAK
-    out_dir.mkdir(parents=True, exist_ok=True)
-    result_path.write_text(text, encoding="utf-8", newline="\n")
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        result_path.write_text(text, encoding="utf-8", newline="\n")
+    except OSError:  # the message would hold an absolute path; name the option only
+        return usage("--out: could not write the result file")
 
     status = last.http_status if last.http_status is not None else "-"
     latency = last.latency_ms if last.latency_ms is not None else "-"
     # Never print an absolute path: relative to the working directory, else the name only.
-    shown = result_path.relative_to(base) if _is_within(result_path, base) else result_path.name
+    shown = result_path.relative_to(here) if _is_within(result_path, here) else result_path.name
     if mode == "REPLAY":
         print(f"{REPLAY_LABEL}: recorded answer, not a live call", file=out_stream)
     print(
@@ -300,6 +431,22 @@ def run_call(
         file=out_stream,
     )
     return EXIT_ACCEPTED if last.outcome is AnalysisOutcome.ACCEPTED else EXIT_NOT_ACCEPTED
+
+
+def _size(path: Path) -> int:
+    try:
+        return path.stat().st_size
+    except FileNotFoundError:
+        return 0
+
+
+def _appended(path: Path, offset: int) -> str:
+    """Text written to ``path`` after byte ``offset`` (this run's lines)."""
+    if not path.exists():
+        return ""
+    with path.open("rb") as fh:
+        fh.seek(offset)
+        return fh.read().decode("utf-8", errors="replace")
 
 
 def _close(provider: LLMProvider) -> None:

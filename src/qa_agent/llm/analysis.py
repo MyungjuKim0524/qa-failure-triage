@@ -107,7 +107,9 @@ class AnalysisSink(Protocol):
 class ReplyObserver(Protocol):
     """Read-only hook called after each attempt is recorded, with the provider reply
     (None when the input guardrail blocked the send). It cannot change the record or
-    the outcome; it is for callers that keep reply metadata (``qa-agent llm call``)."""
+    the outcome; it is for callers that keep reply metadata (``qa-agent llm call``).
+    It is not guarded: an exception it raises propagates out of ``analyze`` (the
+    attempt's record is already logged) and no further attempt is made."""
 
     def __call__(self, record: AnalysisRecord, reply: ProviderReply | None) -> None: ...
 

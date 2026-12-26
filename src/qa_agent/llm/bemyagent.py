@@ -52,7 +52,8 @@ _WORD = re.compile(r"^[A-Za-z0-9_\-]{1,32}$")
 _CODE = re.compile(r"^[A-Za-z0-9_.:\-]{1,64}$")
 _HEADER_VALUE = re.compile(r"^[A-Za-z0-9 ._/;=+,()\-]{1,100}$")
 _MAX_CATEGORIES = 10
-_KEY_OK = re.compile(r"^[\x21-\x7e]+$")  # printable ASCII, no spaces (header-safe)
+# printable ASCII, no spaces (header-safe); fullmatch, so no trailing newline (REV-022 N-4)
+_KEY_OK = re.compile(r"[\x21-\x7e]+")
 _RETRY_AFTER = re.compile(r"^\s*([0-9]{1,6})(?:\.[0-9]+)?\s*$")
 
 
@@ -193,7 +194,7 @@ class BeMyAgentProvider:
         transport: httpx.BaseTransport | None = None,
         perf_counter: Callable[[], float] = time.perf_counter,
     ) -> None:
-        if not api_key or not _KEY_OK.match(api_key):
+        if not api_key or not _KEY_OK.fullmatch(api_key):
             raise ProviderConfigError(f"{KEY_ENV} is empty or contains unusable characters")
         if not release_version:
             raise ProviderConfigError("release_version is required (analysis record, AC-025)")

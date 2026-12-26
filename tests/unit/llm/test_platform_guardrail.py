@@ -21,6 +21,7 @@ from llm_fixtures import (
     FakeTime,
     fenced,
     platform_guardrail,
+    read_jsonl,
     spike_envelope,
 )
 
@@ -241,6 +242,22 @@ def test_reply_observer_gets_none_when_the_input_guardrail_blocks(make_analyzer,
     assert seen == []
     assert result.outcome is AnalysisOutcome.BLOCKED_BY_GUARDRAIL
     assert calls == [(AnalysisOutcome.BLOCKED_BY_GUARDRAIL, None)]
+
+
+def test_reply_observer_exception_propagates_after_the_record(make_analyzer, pack01):
+    """REV-022 N-5 (documented behaviour): the observer is not guarded; its exception
+    leaves ``analyze`` after the attempt is logged, and nothing is retried."""
+    seen: list[httpx.Request] = []
+    bad = httpx.Response(200, text="Session limit reached.")
+
+    def observe(record, reply):
+        raise RuntimeError("observer failed")
+
+    analyzer = make_analyzer(provider_for([bad, ok_body()], seen), reply_observer=observe)
+    with pytest.raises(RuntimeError, match="observer failed"):
+        analyzer.analyze(pack01)
+    assert len(seen) == 1
+    assert len(read_jsonl(analyzer.analysis_log_path)) == 1
 
 
 def test_fake_time_is_unused_by_platform_block(make_analyzer, pack01, fake_time: FakeTime):
