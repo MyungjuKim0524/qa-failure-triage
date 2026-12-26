@@ -1,6 +1,6 @@
 # 현재 상태
 
-상태: BUILD 진행(P0·G0 완료, 줄기 A T-103·T-102·T-104, B T-106·FU-001·T-109a·T-110, C T-201·FU-002·003·T-207a·T-202·T-203 병합. 줄기 A T-105·T-107·T-111, B FU-005·FU-006·FU-009·FU-010, C T-204·T-205·FU-007 병합. 실제 데이터 pack 외부 전송 조건 충족(FU-010 병합, DEC-033). 진행(오너 사전 승인, DEC-033 갱신): B T-109b 병합(PR #67), A T-112 병합(PR #69), 오너 실제 호출 완료(2026-12-26, T-109b 3회·T-112 합성 1건, MEAS-002, AC-025 PASS), A FU-011 검수 REV-027 REVISE(blocker 1, 라이브러리 경로) → 같은 브랜치 1회차 수정. 실제 호출은 오너가 자기 PowerShell 창에서 실행(MEAS-001 방식). GT-REAL(test split)은 v1.0 동결 전 실제 LLM 실행 없음, 실제 전송 스모크는 PROBE·합성(DEC-037). 새 Task 시작은 사용자 지시로 보류(2026-12-25). T-108 스파이크 완료(v0.2), v0.1·v0.3 검수 상태 확인 필요, DEC-022) | 버전: 0.2 | 담당/승인: 프로젝트 오너
+상태: BUILD 진행(P0·G0 완료, 줄기 A T-103·T-102·T-104, B T-106·FU-001·T-109a·T-110, C T-201·FU-002·003·T-207a·T-202·T-203 병합. 줄기 A T-105·T-107·T-111, B FU-005·FU-006·FU-009·FU-010, C T-204·T-205·FU-007 병합. 실제 데이터 pack 외부 전송 조건 충족(FU-010 병합, DEC-033). 진행(오너 사전 승인, DEC-033 갱신): B T-109b 병합(PR #67), A T-112 병합(PR #69), 오너 실제 호출 완료(2026-12-26, T-109b 3회·T-112 합성 1건, MEAS-002, AC-025 PASS), A FU-011 검수 REV-027 REVISE(blocker 1, 라이브러리 경로) → 같은 브랜치 1회차 수정. 실제 호출은 오너가 자기 PowerShell 창에서 실행(MEAS-001 방식). GT-REAL(test split)은 v1.0 동결 전 실제 LLM 실행 없음, 실제 전송 스모크는 PROBE·합성(DEC-037). 일정 만회(오너 승인 2026-12-26, DEC-040): 줄기 D T-301 시작, T-206 준비(줄기 C), T-207b는 FU-011 병합 직후, L1 REVISE는 Main 확인으로 병합. T-108 스파이크 완료(v0.2), v0.1·v0.3 검수 상태 확인 필요, DEC-022) | 버전: 0.2 | 담당/승인: 프로젝트 오너
 
 ## 프로젝트 목적 / 대상 / 제약 / 비목표
 - **목적**: CI 테스트 증적을 보존하고 결정적으로 판정한다. 실패 원인 후보는 근거가 검증된 LLM 분석으로 제시하는 Evidence-driven QA Agent(`qa-failure-triage`)다. 1인 개발 공개 프로젝트다.
@@ -23,7 +23,7 @@
 | 기술 설계 | `docs/engineering/ARCHITECTURE.md` | v0.1 APPROVED |
 | 기반 | `docs/engineering/FOUNDATION.md` | A 확인 / B 실행(T-002) / B-2 병렬 작업 공간 절차 추가 |
 | 작업 | `docs/engineering/TASKS.md` | **v0.2** 병렬 실행 묶음 추가 |
-| 결정 | `docs/records/DECISIONS.md` | DEC-001~039 (DEC-020 SafeXml 상한, DEC-021 입력 가드레일 해석, DEC-022 릴리즈 검수 지연 대응, DEC-023 T-202 준비·lab 저장소, DEC-024 T-104 판정 해석·카탈로그 중복, DEC-025 모델 후보 결원 규칙, DEC-026 출력 가드레일 해석, DEC-027 attempt 이력 판정·분류 해석, DEC-028 FU-005 병합과 S-1 처리 순서, DEC-029 T-107 PackBuilder 해석, DEC-030 FU-006 검수 처리·외부 전송 조건, DEC-031 마스킹 합성 규칙, DEC-032 SECRET_KV bare 값 정지 규칙, DEC-033 FU-010·T-111 병렬과 전송 조건, DEC-034 리포트 근거 링크 대상(AC-027), DEC-035 비신뢰 문자열 표시 규칙, DEC-036 토큰 앞 경계, DEC-037 GT-REAL 실제 LLM 실행 시점, DEC-038 T-112 선택지 A~G(pack base·빈 변경 수·러너 경로·리포트 값 표시·BL-014·`log:` 줄 기준·GT-REAL 실호출 방지), DEC-039 T-112 구현 해석) |
+| 결정 | `docs/records/DECISIONS.md` | DEC-001~040 (DEC-020 SafeXml 상한, DEC-021 입력 가드레일 해석, DEC-022 릴리즈 검수 지연 대응, DEC-023 T-202 준비·lab 저장소, DEC-024 T-104 판정 해석·카탈로그 중복, DEC-025 모델 후보 결원 규칙, DEC-026 출력 가드레일 해석, DEC-027 attempt 이력 판정·분류 해석, DEC-028 FU-005 병합과 S-1 처리 순서, DEC-029 T-107 PackBuilder 해석, DEC-030 FU-006 검수 처리·외부 전송 조건, DEC-031 마스킹 합성 규칙, DEC-032 SECRET_KV bare 값 정지 규칙, DEC-033 FU-010·T-111 병렬과 전송 조건, DEC-034 리포트 근거 링크 대상(AC-027), DEC-035 비신뢰 문자열 표시 규칙, DEC-036 토큰 앞 경계, DEC-037 GT-REAL 실제 LLM 실행 시점, DEC-038 T-112 선택지 A~G(pack base·빈 변경 수·러너 경로·리포트 값 표시·BL-014·`log:` 줄 기준·GT-REAL 실호출 방지), DEC-039 T-112 구현 해석) |
 | 배포 | `docs/engineering/DEPLOYMENT.md` | 작성됨(T-108 진행 중, 1~6단계 결과 반영, 릴리즈 2건 검수 중) |
 | 검증 기록 | `docs/records/VERIFICATION.md` | v0.1 REV-001~003(줄기 첫 Task 독립 검수), REV-004(T-102 재검증), REV-005·006(줄기 B), REV-007·008(줄기 C), REV-009(T-104), REV-010(독립 설계 검토), REV-011(T-110), REV-012(T-105), REV-013(FU-005), REV-014(T-107), REV-015(FU-006 1차 검수), REV-016(FU-006 재검수), REV-017(FU-009 1차 검수), REV-018(FU-009 재검수), REV-019·REV-020(T-111), REV-021(FU-010), REV-022·REV-023·REV-025(T-109b), REV-024·REV-026(T-112), 병렬 실행 지표 |
 
@@ -83,7 +83,7 @@
 | 1 | 2027-01-01 이후 be-myagent 요금 | 오너 확인(평가는 12/28 완료 목표라 영향 작음) |
 | 2 | be-myagent 플로우에 쓸 모델(Opus vs Sonnet) | **측정으로 결정**(DEC-019): T-108에서는 두 모델 모두 합성 pack 5종으로 형식·인젝션 시험, 최종 선택은 T-208에서 dev split 비교(사전 등록 규칙). v0.1은 둘 다 통과하면 Sonnet. 평가 v1.0 동결 후에는 바꾸지 않음 |
 | 3 | 실제 실패 5건의 정답 라벨 | T-206에서 함께 진행 |
-| 4 | Docker 데몬 미기동 | 줄기 D 시작(12/24 예상) 전에 사용자가 Docker Desktop 기동 |
+| 4 | Docker 데몬 미기동 | **해소(2026-12-26)**: 오너가 Docker Desktop 기동. PG는 named volume `qa-agent-pg`(D 드라이브, DEC-040) |
 | 5 | be-myagent 릴리즈 검수: v0.2(Opus) 완료(3분), Sonnet 계열 v0.1·v0.3 미완료(원인 미상) | 사용자가 검수 상태를 알려 준다. T-208 시작까지 Sonnet 릴리즈가 없으면 Opus 단일 후보로 진행하고 AC-050은 BLOCKED(DEC-025) |
 | 6 | 실제 데이터 pack 외부 전송 단계 시작(T-109b 실제 pack, T-112, 평가 배치) | FU-006(PR #47)·FU-009(PR #51)·FU-010(PR #59) 병합으로 조건 충족(DEC-033 2번). **오너 사전 승인(2026-12-26, DEC-033 갱신)**: FU-010 병합 뒤 T-109b·T-112를 시작하고, 평가 배치는 의존 충족 때 시작한다. be-myagent 배포·API 키 설정은 실제 호출 직전에 오너에게 요청하고 끝나면 중지한다(DEC-013) |
 
@@ -103,7 +103,7 @@
 - 읽을 문서: AGENTS.md, 이 문서, TASKS.md의 해당 행과 §병렬 실행 묶음, FOUNDATION B-2(작업 공간), PRD의 해당 AC, ARCHITECTURE의 해당 절
 
 ## 마지막 갱신 시점
-- 2026-12-25(FU-007·T-107 병합, REV-014·REV-015, DEC-029, ARCHITECTURE Evidence Pack 규칙, FU-008, BL-008·BL-009; FU-006 오너 결정 DEC-030, FU-009; FU-006 병합 REV-016·DEC-031, BL-010; FU-009 시작; 2026-12-26 FU-009 검수 REV-017, BL-011·BL-012; FU-009 병합 REV-018·DEC-032; DEC-033 FU-010·T-111 시작; T-111 검수 REV-019 REVISE; DEC-034 AC-027 링크 대상, PRD AC-027 갱신; T-111 병합 REV-020·DEC-035, BL-013·BL-014; 다음 단계 사전 승인(DEC-033 갱신); FU-010 병합 REV-021·DEC-036, BL-015~019; T-109b·T-112 시작; DEC-037 GT-REAL 실행 시점; T-109b 검수 REV-022 REVISE, BL-020·BL-021; T-109b 재검수 REV-023 REVISE, BL-022·BL-023; T-112 검수 REV-024 REVISE, BL-024~026; DEC-038 T-112 선택지 A~G, EVALUATION_PLAN v0.7, BL-014 닫음, FU-011; T-109b 병합 REV-025, DEPLOYMENT 10-2, BL-027~030; T-112 병합 REV-026, DEC-039, DEPLOYMENT 10-3; FU-011 시작; 오너 실제 호출 MEAS-002, DEPLOYMENT 10-4, BL-031; FU-011 검수 REV-027 REVISE, T-207b 인계, BL-032)
+- 2026-12-25(FU-007·T-107 병합, REV-014·REV-015, DEC-029, ARCHITECTURE Evidence Pack 규칙, FU-008, BL-008·BL-009; FU-006 오너 결정 DEC-030, FU-009; FU-006 병합 REV-016·DEC-031, BL-010; FU-009 시작; 2026-12-26 FU-009 검수 REV-017, BL-011·BL-012; FU-009 병합 REV-018·DEC-032; DEC-033 FU-010·T-111 시작; T-111 검수 REV-019 REVISE; DEC-034 AC-027 링크 대상, PRD AC-027 갱신; T-111 병합 REV-020·DEC-035, BL-013·BL-014; 다음 단계 사전 승인(DEC-033 갱신); FU-010 병합 REV-021·DEC-036, BL-015~019; T-109b·T-112 시작; DEC-037 GT-REAL 실행 시점; T-109b 검수 REV-022 REVISE, BL-020·BL-021; T-109b 재검수 REV-023 REVISE, BL-022·BL-023; T-112 검수 REV-024 REVISE, BL-024~026; DEC-038 T-112 선택지 A~G, EVALUATION_PLAN v0.7, BL-014 닫음, FU-011; T-109b 병합 REV-025, DEPLOYMENT 10-2, BL-027~030; T-112 병합 REV-026, DEC-039, DEPLOYMENT 10-3; FU-011 시작; 오너 실제 호출 MEAS-002, DEPLOYMENT 10-4, BL-031; FU-011 검수 REV-027 REVISE, T-207b 인계, BL-032; DEC-040 일정 만회, T-301·T-206 준비 범위)
 
 ## 기반 및 서비스 생명주기 상태
 - FOUNDATION A 확인, B 실행(2026-12-21)

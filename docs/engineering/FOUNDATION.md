@@ -34,7 +34,7 @@
   - venv `D:\QA_agent\.venv`
   - pip 캐시 `D:\dev-cache\pip`(세션 환경변수 `PIP_CACHE_DIR`)
   - 임시 `D:\dev-tmp`
-  - DB 볼륨: Docker Desktop의 D 드라이브 데이터 경로 — 실제 위치를 T-301에서 확인
+  - DB 볼륨: Docker named volume `qa-agent-pg`. Docker Desktop 데이터 경로가 `D:\DockerData\DockerDesktopWSL`(D 드라이브, 2026-12-26 확인)이라 볼륨도 D에 있다(DEC-040)
 
 ## B. 기술 확정 후 실행 기반 (T-002에서 실행)
 - **승인된 설계**: ARCHITECTURE v0.1, DEC-001~013
@@ -56,7 +56,7 @@
   D:\QA_agent\.venv\Scripts\pytest.exe --junitxml=reports/junit.xml
   D:\QA_agent\.venv\Scripts\qa-agent.exe --help
   ```
-- **포트**: API는 127.0.0.1:8100 예정(미기동). PG는 55441(`docker-compose.yml` 작성만, 기동은 T-301). 볼륨 경로 `D:/dev-data/qa-agent-pg`는 **임시 제안값**이며 T-301에서 실제 위치를 확인한다.
+- **포트**: API는 127.0.0.1:8100 예정(미기동). PG는 55441(`docker-compose.yml` 작성만, 기동은 T-301). 볼륨은 named volume `qa-agent-pg`로 정했다(DEC-040, bind mount 제안값 `D:/dev-data/qa-agent-pg`는 쓰지 않음).
 
 ### B-2. 병렬 작업 공간(git worktree) — DEC-014, TASKS §병렬 실행 묶음
 줄기(A·B·C·D)마다 별도 worktree와 **별도 venv**를 쓴다. 메인 폴더의 venv는 `D:\QA_agent\src`를 가리키는 editable 설치라서, worktree에서 그 venv를 쓰면 **엉뚱한 코드를 테스트하고도 통과**한다.
