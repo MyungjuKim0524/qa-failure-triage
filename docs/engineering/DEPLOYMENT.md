@@ -392,7 +392,7 @@ Remove-Item Env:QA_BEMYAGENT_API_KEY, Env:QA_BEMYAGENT_URL -ErrorAction Silently
 결과 파일(`qa-agent-llm-call/1`): `mode`·`label`·`name`·`pack_file`·`provider`·`release`·`model`·`prompt_version`·`input_hash`·`pack_size`·`masked_count`·`outcome`·`reason`·`attempt_count`·`attempts[]`(`attempt`·`http_status`·`latency_ms`·`outcome`·`reason`·`reply_kind`·`platform_guardrail`·`response`·`text`·`text_dropped`)·`output`·`output_masked`·`recorded_at`. `text`는 `output`과 같은 내용일 때만 남는다. 결과와 이번 실행이 덧붙인 로그 줄에서 다음이 보이면 결과를 쓰지 않고 exit 3이다. 하나는 키·URL·host·사용자 폴더·계정·PC 이름이다(직렬화 텍스트에서, 대소문자 무시, JSON 이스케이프 포함). 다른 하나는 로컬 경로 모양이다(디코드된 문자열 키·값에서, 로그는 줄마다, JSON이 아닌 줄은 원문). 화면에는 고정 검사 이름(값 없음)과 로그 파일 이름만 나온다. 로그는 지우지 않는다(AC-037). 한 번이라도 exit 3이면 그 `--out`의 `logs\`는 공유하지 않는다.
 
 ### 10-3. T-112 실제 호출(합성 run 1건, 오너 실행)
-T-112 병합(PR #69) 뒤 오너가 자기 PowerShell 창에서 실행한다(MEAS-001 방식). AI 세션은 키·주소를 보지 않는다. 블록과 기대 출력은 독립 재검수(REV-026)가 PowerShell 5.1 파서와 오프라인 대체 실행(`--llm fake`)으로 확인했다. GT-REAL은 보내지 않는다(DEC-037). 10-2와 같은 배포 시간에 이어서 실행할 수 있다(1단계 키·주소 입력은 같은 창이면 다시 하지 않아도 된다).
+T-112 병합(PR #69) 뒤 오너가 자기 PowerShell 창에서 실행한다(MEAS-001 방식). AI 세션은 키·주소를 보지 않는다. 블록과 기대 출력은 독립 재검수(REV-026)가 PowerShell 5.1 파서와 오프라인 대체 실행(`--llm fake`)으로 확인했다. GT-REAL은 보내지 않는다(DEC-037). FU-011 병합 뒤에는 CLI가 GT-REAL(ROLE FAIL·RERUN)과 ROLE 없음·알 수 없는 ROLE을 exit 2로 거부한다(DEC-038 G). 0단계가 만드는 합성 run의 ROLE은 SYNTHETIC이다. 블록과 기대 출력은 FU-011 재검수(REV-029)가 병합 트리에서 `--llm bemyagent` stand-in 오프라인 대체 실행으로 다시 확인했다. 10-2와 같은 배포 시간에 이어서 실행할 수 있다(1단계 키·주소 입력은 같은 창이면 다시 하지 않아도 된다).
 
 ```powershell
 # T-112 실제 호출(합성 run 1건, 오너 실행). PowerShell 5.1.
@@ -502,6 +502,9 @@ Remove-Item Env:QA_BEMYAGENT_API_KEY, Env:QA_BEMYAGENT_URL -ErrorAction Silently
     - `… is empty or contains unusable characters`
     - `error: --sanitizer-config must list QA_BEMYAGENT_API_KEY in [secret_env].names`(기본 설정이면 나지 않음)
     - `error: the output folder is not empty, use a new one: <경로>`(이 블록에서는 나지 않음)
+    - `error: run <id>: refusing --llm bemyagent: GT-REAL test-split run (ROLE FAIL)`(또는 `RERUN`) `; only the evaluation harness sends it (DEC-037, DEC-038 G)`. 이 블록에서는 나지 않는다. FU-011 병합 전에 만든 합성 폴더(ROLE FAIL)를 다시 쓰면 난다. 그러면 0단계부터 새 창에서 다시 한다
+    - `error: run <id>: refusing --llm bemyagent: ROLE.txt is missing or unreadable (fail closed, DEC-038 G)`
+    - `error: run <id>: refusing --llm bemyagent: ROLE.txt holds no known role (fail closed, DEC-038 G)`
   - `exit=1`: `error: unexpected error (<형식 이름>)` 또는 `error: backup import failed: …`. 폴더와 로그가 남을 수 있다. 다시 보내지 않고 화면 줄만 알린다.
 - 3단계(정상)
   ```

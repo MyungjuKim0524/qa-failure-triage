@@ -33,8 +33,9 @@
 | REV-024 | T-112 CLI `qa-agent analyze`, P1 검수 | A | L3 | REVISE(블로커 0, should-fix 3) → 수정 | PR #69, `ef1b64b` |
 | REV-025 | T-109b REVISE 2회차 재검수 | B | L2 + 외부 전송 경로 | PASS(nit 6), 거짓 양성 2종 백로그 | PR #67, `2777a50` |
 | REV-026 | T-112 REVISE 1회차 재검수 | A | L3 | PASS(nit 5) | PR #69, `ef1b64b` |
-| REV-027 | FU-011 `qa-agent analyze` 후속(GT-REAL 거부·`log:` 기준·R-2~R-4) | A | L1 + 외부 전송 차단 장치 | REVISE(blocker 1, should-fix 1, nit 6) → 수정 | (병합 전) |
+| REV-027 | FU-011 `qa-agent analyze` 후속(GT-REAL 거부·`log:` 기준·R-2~R-4) | A | L1 + 외부 전송 차단 장치 | REVISE(blocker 1, should-fix 1, nit 6) → 수정 | PR #76, `8171577` |
 | REV-028 | T-301 PostgreSQL·SQLAlchemy 모델·Alembic 0001 | D | L3(DB) | REVISE(blocker 0, should-fix 3, nit 6) → 수정 | (병합 전) |
+| REV-029 | FU-011 REVISE 1회차 재검수(B-1 fake 모드 provider 검사·SF-1·N-1·N-3·N-4) | A | L1 + 외부 전송 차단 장치 | PASS(blocker 0, should-fix 0, nit 3) | PR #76, `8171577` |
 | MEAS-001 | T-108 스파이크 측정(v0.2) | U + 분석 세션 | L2 | 측정 완료, 미측정 항목 있음 | N/A(문서 기록) |
 | MEAS-002 | T-109b·T-112 실제 호출(v0.2, 합성만) | U + Main | L2 + 외부 전송 경로 | 측정 완료, AC-025 PASS, SEC-003 릴리즈 경로 "막힘" | N/A(문서 기록) |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
@@ -1403,6 +1404,61 @@
     - (A) run 전체 삭제 후 재적재는 `ci_run.id`가 바뀌어 API 링크가 깨진다.
     - (B) 자연 키 UNIQUE를 추가하는 0002는 스키마·문서 변경과 L3 재검수가 든다. 게다가 `test_result`는 재시도·샤드 때문에 자연 키가 불확실하다.
     - 방어용 UNIQUE(check_result·failure_cluster) 추가는 하지 않는다. T-302 테스트(두 번 적재 행 수 동일)로 확인한다.
+
+
+## REV-029 FU-011 REVISE 1회차 재검수 (REV-027 B-1·SF-1·N-1·N-3·N-4, DEC-037·DEC-038 G·DEC-040 4, L1 + 외부 전송 차단 장치)
+
+> 전체 근거는 저장소 밖 검수 보고 `D:\dev-tmp\review-a-fu011-recheck\REVIEW-report.md`에 있다. 아래는 그 요약이다.
+
+- **대상**: `4834543` → `bb51cdf`(3파일 +162/−9, 브랜치 `s-a/fu-011-analyze-followups`, 브랜치 CI `51916189737` success). 기준은 `405f1af`, origin/main은 `c6c6a83`(그 뒤 docs만 바뀜)이다. 범위 원본은 TASKS FU-011 행 "REVISE 1회차 범위" ①~⑤다.
+- **검수**
+  - 새 세션(Opus, REVIEW, 읽기 전용). 구현·수정 세션과 1차 검수(REV-027) 세션과 분리했다.
+  - worktree `review-a-111`(detached `bb51cdf`). 전용 venv에서 `qa_agent.__file__`를 확인했고, 시작·끝 git status는 깨끗했다. 패키지 설치는 0이다.
+  - 실제 be-myagent·GitHub API 호출은 0이다. CI는 다시 조회하지 않았다.
+  - 네트워크는 FakeProvider·stand-in·`httpx.MockTransport`와 소켓 차단만 썼다. 비밀 환경변수는 지웠고 값을 읽지 않았다. be-myagent 설정에는 합성 값만 넣었다.
+  - 실제 보관본은 `--llm none`·`fake`와 게이트 함수 직접 호출로만 읽었다. MANIFEST는 시작·끝 145 OK다.
+- **판정**: **PASS**(blocker 0, should-fix 0, nit 3)
+- **범위**
+  - 허용 경로 3파일(`report/cli.py`, `tests/unit/report/test_analyze_{cli_guards,gt_real_guard}.py`)뿐이다. guardrails·llm·docs·의존성·골든 변경은 0이다.
+  - 제거 9줄은 docstring과 import 확장이고, 기존 테스트 단언 약화는 0이다.
+  - origin/main과 변경 파일 교집합 0, 충돌 0이다.
+- **REV-027 해소**
+  - B-1
+    - `analyze_run(llm="fake")`는 FakeProvider(하위 클래스 포함)만 받는다(`cli.py:539-541`).
+    - 1차 탐침 E02가 거부로 바뀌었다(70/70).
+    - 새 탐침에서 불일치 조합 30종이 모두 `_protected`·`_run_id_of`·ROLE 게이트·출력 폴더 검사·mkdir 전에 거부됐고, 요청 0·폴더 없음이다. 조합: 실제 provider(MockTransport), 덕 타이핑, 감싼 객체, `Mock(wraps)`, be-myagent 하위 클래스, ReplayProvider, `none`+provider, 대소문자·공백 mode, `bemyagent`+FakeProvider, 참 값 플래그 8종.
+    - 변이 Z01·Z02·Z04~Z08 KILLED
+  - SF-1: ROLE 없는 store run 테스트(`test_analyze_gt_real_guard.py:178`)가 X05(ci·local)와 새 Z14·Z15를 잡는다.
+  - N-1: `allow_gt_real is True`만 연다. 플래그 8종이 거부되고 Z09~Z11 KILLED다.
+  - N-3: `4834543`은 stdout None에서 exit 1, `bb51cdf`는 exit 0이다. 실제 pythonw(콘솔 없음, stdout·stderr None)에서 none·fake 모두 exit 0이고 파일이 다 써졌다. Z12·Z13 KILLED
+  - N-4: X09·X10 KILLED
+  - N-2·N-5·N-6은 Main 판정대로 코드 변경이 없다. 탐침 B09·D03 결과도 REV-027과 같다.
+- **검증**
+  - ruff check·format 통과. pytest 전체 3079 passed(소켓 차단, skip 0)
+  - 소켓 차단 `tests/unit/report`: 보관본 있음 490 passed, 숨김 454 passed·36 skipped(보관본 부재 사유만). 새 15건은 숨김 조건에서도 실행·통과했다.
+  - 추가 162줄 스캔에서 비밀·개인정보는 0이다(`@pytest` 4건, 합성 상수 이름 `api_key=SYN_KEY` 1건).
+  - 변이(한 번에 하나, 매번 복원 clean)
+    - 1차 G 13/13, X 13/14(생존 X01은 동등 변이)
+    - 새 Z 16종 중 15 KILLED(생존 Z03 = RC-1)
+    - 회귀 19/19 KILLED(K01·K02·K04b-ci·K06-ci·N01~N15)
+  - 보관본 오프라인 32회: rc=0, 2회 byte 동일. report sha 16/16이 REV-027 "새" 값과 같고, REV-027 산출물과 report byte 동일·summary 차이 0이다.
+  - 오너 블록 10-3
+    - 병합 트리(`merge-tree` origin/main `c6c6a83` + `bb51cdf`)에서 PS 5.1 파서 오류 0이다.
+    - `--llm bemyagent` stand-in 오프라인 대체 실행에서 0~5단계 기대 출력이 그대로 나왔다.
+    - 같은 창에서 ROLE FAIL·없음은 exit 2이고 폴더가 없다. ROLE FAIL 합성 run의 `--llm fake`·`none`은 exit 0이다.
+- **nit**
+  - RC-1: B-1 검사가 출력 폴더 검사보다 먼저라는 점을 고정하는 테스트가 없다(변이 Z03 생존). 지금 코드는 맞고, 옮겨져도 요청 0·폴더 없음은 유지된다.
+  - RC-2: B-1 검사는 provider 형식만 본다. `FakeProvider(script=live.transmit)`와 `MagicMock(spec=FakeProvider)`는 통과해 ROLE 게이트를 건너뛴다(탐침에서 MockTransport 요청 4건·1건). 일부러 하는 구성이라 T-207b 인계 문구로 다룬다.
+  - RC-3: ReplayProvider는 `llm="fake"`에서 거부되고 자기 mode가 없다. BL-026 `--llm replay`에서 mode↔provider 검사와 ROLE 게이트 적용 여부를 같이 정한다.
+- **미실시·한계**
+  - 브랜치 CI 재조회(GitHub API 금지), Linux 직접 실행
+  - 원본 변이 57종 중 38종 재실행(수정 보고값 55/2)
+  - 파일 symlink ROLE(권한 없음)
+  - 실제 GT-REAL `--llm bemyagent` CLI 실행(DEC-037)
+  - T-207b 하네스 실제 사용처
+  - `D:\QA_agent`에서 `git fetch` 1회·`merge-tree` 1회(원격 추적 ref·객체만, 브랜치·파일 변경 없음)
+- **문서 반영 제안**(검수 보고 §5): TASKS FU-011·T-207b·BL-026 행, ARCHITECTURE `report/` 줄, DEC-039 1·4·7·알려진 한계, DEPLOYMENT 10-3 머리말과 2단계 exit 2 목록
+- **Main 판정(2026-12-26)**: PASS를 받아들이고 병합했다(PR #76, `8171577`). nit RC-1은 BL-033, RC-2는 T-207b 인계, RC-3은 BL-026에 넘긴다. 3회차 수정을 하지 않는 이유: RC-1은 지금 코드가 맞고(요청 0·폴더 없음), RC-2는 일부러 하는 구성이 있어야 생긴다. 그래서 테스트·인계 문구로 다루는 편이 비용 대비 맞다.
 
 ## 병렬 실행 지표 (DEC-014, 줄기 A·B·C 첫 Task)
 시각은 2026-12-21 KST이고 GitHub PR 기록 기준이다. 줄기 세션의 시작 시각은 기록하지 않아 구현 소요 시간은 미정이다.

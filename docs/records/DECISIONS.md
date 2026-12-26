@@ -708,6 +708,7 @@
 - **알려진 한계**: `\\?\`·UNC 관리 공유 표기로 root 검사를 지날 수 있다(덮어쓰기 없음, 실제 evidence-archive는 이름·Git 검사가 막음, REV-026 R-1 → BL-024). UTF-8이 아닌 sanitizer 설정은 exit 1이다(R-5 → BL-024). 리포트를 다 쓴 뒤의 출력 실패도 exit 1이다(R-4 → FU-011).
 - **재검토 조건**: 리포트를 다른 도구가 읽게 되면(T-405) 형식 번호 기준을 다시 본다. 감사와 pack 연결을 폴더 밖에서 해야 하면 감사 형식 변경을 L3로 제안한다.
 - **증거**: VERIFICATION REV-024·REV-026, 검수 보고(저장소 밖) §2·§6
+- **갱신(2026-12-26, FU-011 병합 PR #76, `8171577`, REV-027·029)**: 1 종료 코드 2(사용 오류)에는 GT-REAL·ROLE 없음·알 수 없는 ROLE 거부와 `analyze_run`의 mode·provider 불일치가 포함된다. 리포트를 다 쓴 뒤 요약 줄 출력 실패(인코딩·끊긴 파이프·닫힌 stdout·stdout 없음)는 exit 0이고, exit 1은 출력 폴더·로그를 남길 수 있다. 4 `report-1` 유지: 5절 끝에 `log:` 줄 번호 기준 안내 1줄(고정 문구, DEC-038 F)이 모든 리포트에 더해졌지만 기존 줄의 의미는 그대로다. 선택 인자가 없으면 'T-111 출력 + 이 1줄'과 byte 동일하다. 7 `--llm bemyagent`는 키 검사보다 먼저 ROLE 게이트를 거치고, 거부도 사용 오류라 폴더를 만들지 않는다. 합성 테스트 run의 ROLE은 SYNTHETIC(실제 보관본에는 없음)이다. 알려진 한계 갱신: R-4는 해소, provider `close()` 예외는 여전히 exit 1. `llm="fake"` 검사는 provider 형식만 본다(FakeProvider script가 live provider로 보내는 구성은 막지 못함, 일부러 하는 구성, T-207b 인계). 보관본 ROLE 변조 사본은 게이트를 지난 뒤 MANIFEST 검증이 막는다(요청 0, exit 1). RawStore 사본은 제자리에서 읽어 무결성 검사가 없다(일부러 고친 경우만).
 
 ## DEC-040 일정 만회: 줄기 D 시작, T-206 준비 방식, T-207b 시작 시점, L1 검수 규칙
 - **연결**: TASKS T-206·T-207b·T-301~T-305·T-401, FOUNDATION Windows 저장 경로 정책·포트, ARCHITECTURE 데이터 보존, EVALUATION_PLAN §2·§6, DEC-008·DEC-014·DEC-022·DEC-033·DEC-037, VERIFICATION REV-019·REV-022·REV-024·REV-027
