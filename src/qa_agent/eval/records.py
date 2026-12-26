@@ -12,7 +12,14 @@ Contract for the runner:
   refuses a rule row that sets ``outcome``, ``pack_chars`` or a non-empty ``suspected_files``.
 - ``pack_chars`` comes with ``raw_log_chars`` on the same row.
 - ``clusters_total``/``clusters_by_rule`` are the cluster counts of the case's whole run. Every
-  case of the same ``run_ref`` reports the same pair; the scorer counts each run once.
+  case of the same ``run_ref`` reports the same pair; the scorer counts each run once. A run
+  with no failure cluster reports ``0``/``0`` (DEC-041 4).
+- ``not_sent`` marks a case whose pack was not sent (DEC-041). ``NO_BASE_DIFF``: the run has no
+  base or no diff (DEC-038 B); the runner marks the case's rows of every condition and the scorer
+  leaves the case out of the n of every condition. ``RUN_CLUSTER_LIMIT``: the per-run cluster
+  limit (AC-040) skipped the cluster; the case stays in n as an abstention (``TO_INVESTIGATE``).
+  A not-sent row carries no ``outcome``, ``pack_chars`` or files and is never ``handled_by="RULE"``
+  (an LLM-routed case left unsent is not a rule decision).
 """
 
 from __future__ import annotations
@@ -28,6 +35,9 @@ from qa_agent.eval.dataset import DatasetError, read_text_and_sha256
 
 Condition = Literal["B-CI", "B0", "B1", "B2", "B3"]
 CONDITIONS: tuple[Condition, ...] = ("B-CI", "B0", "B1", "B2", "B3")
+NotSent = Literal["NO_BASE_DIFF", "RUN_CLUSTER_LIMIT"]
+NO_BASE_DIFF: NotSent = "NO_BASE_DIFF"
+RUN_CLUSTER_LIMIT: NotSent = "RUN_CLUSTER_LIMIT"
 
 
 class Prediction(BaseModel):
@@ -47,8 +57,9 @@ class Prediction(BaseModel):
     tokens_estimated: int | None = Field(default=None, ge=0)
     raw_log_chars: int | None = Field(default=None, ge=0)
     pack_chars: int | None = Field(default=None, ge=0)
-    clusters_total: int | None = Field(default=None, ge=1)  # failure clusters in the run
+    clusters_total: int | None = Field(default=None, ge=0)  # failure clusters in the run
     clusters_by_rule: int | None = Field(default=None, ge=0)  # of those, decided by rules
+    not_sent: NotSent | None = None  # DEC-041: the case's pack was not sent, and why
 
     @model_validator(mode="after")
     def _clusters(self) -> Prediction:
@@ -56,6 +67,21 @@ class Prediction(BaseModel):
             raise ValueError("clusters_total and clusters_by_rule go together")
         if self.clusters_total is not None and (self.clusters_by_rule or 0) > self.clusters_total:
             raise ValueError("clusters_by_rule cannot exceed clusters_total")
+        return self
+
+    @model_validator(mode="after")
+    def _not_sent(self) -> Prediction:
+        if self.not_sent is None:
+            return self
+        if self.outcome is not None or self.pack_chars is not None or self.suspected_files:
+            raise ValueError("a not-sent row has no outcome, pack_chars or suspected_files")
+        if self.handled_by == "RULE":
+            raise ValueError("a not-sent row is not a rule decision")
+        if self.not_sent == RUN_CLUSTER_LIMIT and self.category not in (
+            None,
+            Category.TO_INVESTIGATE,
+        ):
+            raise ValueError("a RUN_CLUSTER_LIMIT row abstains (TO_INVESTIGATE)")
         return self
 
 
