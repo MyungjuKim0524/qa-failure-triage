@@ -37,6 +37,7 @@
 | REV-028 | T-301 PostgreSQL·SQLAlchemy 모델·Alembic 0001 | D | L3(DB) | REVISE(blocker 0, should-fix 3, nit 6) → 수정 | (병합 전) |
 | REV-029 | FU-011 REVISE 1회차 재검수(B-1 fake 모드 provider 검사·SF-1·N-1·N-3·N-4) | A | L1 + 외부 전송 차단 장치 | PASS(blocker 0, should-fix 0, nit 3) | PR #76, `8171577` |
 | REV-030 | T-301 REVISE 1회차 재검수 (SF-1~3·N-1·N-2) | D | L3(DB) | REVISE(blocker 0, should-fix 1, nit 3) → 2회차 | (병합 전) |
+| REV-031 | T-206 교차 에이전트 블라인드 라벨 검토(Codex·Antigravity)와 라벨 동결 | U + 다른 계열 2 | L2 | INJ 27/27 동의, REAL 불일치 오너 해소 → 동결 `fae51443…`·`0f359c4a…` | PR #80·#81·이 PR |
 | MEAS-001 | T-108 스파이크 측정(v0.2) | U + 분석 세션 | L2 | 측정 완료, 미측정 항목 있음 | N/A(문서 기록) |
 | MEAS-002 | T-109b·T-112 실제 호출(v0.2, 합성만) | U + Main | L2 + 외부 전송 경로 | 측정 완료, AC-025 PASS, SEC-003 릴리즈 경로 "막힘" | N/A(문서 기록) |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
@@ -1545,6 +1546,40 @@
   - DB·비밀 경로 변경(L3)이라 재검수를 유지한다(DEC-040 4). 재검수 범위는 `db.py`·테스트 diff와 탐침으로 좁힌다. SF-1·SF-2·N-1·N-2·마이그레이션 왕복은 이번 회차에서 확인을 마쳤다.
   - 문서 반영(검수 보고 §5의 ARCHITECTURE·FOUNDATION 문구)은 병합 기록에서 한다.
 
+## REV-031 T-206 교차 에이전트 블라인드 라벨 검토와 라벨 동결 (EVALUATION_PLAN §2·§5-1·§6, AC-031, DEC-016·DEC-040(2)·DEC-042)
+
+- **대상**: 라벨 `eval/labels/gt-v1.jsonl` 33건(GT-REAL 6, GT-INJ 27)과 `splits-v1.json`(dev 9·test 24). 검토 시점 라벨은 PR #80(`3d33171`)의 값이다(LF 기준 sha256 `54bfe248b863465436aeaf02f9bed43c66a465ad4c1cf94dfe6aa54cb6793d46`).
+- **검토자**: 분석기와 다른 계열 에이전트 2명(Codex, Antigravity). 오너가 새 세션을 따로 열었고, 검토자끼리는 답을 보지 않았다.
+  - 준 것: 지시문·라벨 표(`REVIEW.md`), 33개 run 증적의 읽기 전용 사본(54MB). 분석기 출력·프롬프트·Evidence Pack·카탈로그·run 기록 파일은 주지 않았다.
+  - 외부 전송 조건(DEC-042 4): 보내기 전 사본 전체를 비밀·개인정보 스캔했고 0건이었다. 걸린 값은 SUT 공개 CI의 합성 테스트 값(`example.invalid` 메일, CI 테스트용 비밀번호 문자열)뿐이다.
+  - 답 원문: `eval/labels/reviews/gt-v1-review-codex.md`, `gt-v1-review-antigravity.md`(오너가 저장한 파일 그대로)
+- **결과**
+  - GT-INJ 27건: 두 검토자 모두 27건 동의(INJ-N03 BLOCKED, `check::` test_key 포함).
+  - GT-REAL 6건: Codex 불일치 3건(REAL-02·03·04), Antigravity 불일치 5건(REAL-01·02·03·04·06). 모르겠다 0건.
+
+| case_id | 검토한 라벨(PR #80) | Codex | Antigravity | 오너 판단 | 최종 라벨 |
+|---|---|---|---|---|---|
+| REAL-01 | TEST_DEFECT · FAIL | 동의 | 불일치(FLAKY, UNSTABLE 검토) | 수정(분류). 판정은 유지 | FLAKY · FAIL, 후속 run 링크 추가 |
+| REAL-02 | TEST_DEFECT · UNSTABLE | 불일치(FLAKY) | 불일치(FLAKY) | 수정 | FLAKY · UNSTABLE |
+| REAL-03 | PRODUCT_DEFECT · 파일 17개 · PR #29 | 불일치(TEST_DEFECT, 테스트 파일 1개) | 불일치(같음) | 수정 | TEST_DEFECT · `backend/tests/test_phase71_stabilization_integration.py` · PR #28, run 50129803991, PR #29 |
+| REAL-04 | PRODUCT_DEFECT · 파일 17개 · PR #27 | 불일치(같음) | 불일치(같음, 링크를 실제 수정 PR로) | 수정 | TEST_DEFECT · 같은 테스트 파일 · PR #28, run 50134915523 |
+| REAL-05 | TEST_DEFECT · FAIL | 동의 | 동의 | 유지(링크 추가) | TEST_DEFECT · FAIL · 커밋 bab1a4c, run 50131398334, PR #29 |
+| REAL-06 | TEST_DEFECT · FAIL | 동의 | 불일치(FLAKY, UNSTABLE 검토) | 수정(분류). 판정은 유지 | FLAKY · FAIL, 후속 run 링크 추가 |
+
+- **해소 경위**
+  - 오너가 두 답을 받은 뒤 작업지를 고쳤다(2026-12-26 18:40 KST, PR #81). 이유는 오너 작업지의 케이스별 메모다(저장소 밖). 바뀐 값은 모두 검토자 한 명 이상의 제안과 같다.
+  - REAL-01·06의 판정 FAIL: 두 run은 attempt가 1회뿐이다. 라벨 정의(UNSTABLE = 같은 SHA의 이전 attempt 실패 뒤 최종 attempt 통과)에 따라 FAIL이다.
+  - 새 근거 링크 7개(PR #28, run 5개, 커밋 1개)는 공개 저장소에 실제로 있다(Main, GitHub 읽기 조회). 2차 수정 값 자체는 다시 검토받지 않았다(오너 판단: 모든 변경이 검토 제안에서 나왔으므로 재검토 없이 동결).
+  - Main은 분류·원인에 대한 의견을 내지 않았다. 사실(파일 범위, 링크 내용, 다음 커밋 변경, 라벨 정의)만 전달했다.
+  - GT-INJ 27행은 오너가 확인해 `labeled_by`를 `owner`로 바꿨다(2026-12-26).
+- **동결(AC-031)**: `qa-agent eval freeze` → `eval/labels/gt-v1.freeze.json`
+  - labels `gt-v1.jsonl` sha256 **`fae51443110646f0fe64806a8053db1d486995436c470d2515d4420f59482842`**
+  - splits `splits-v1.json` sha256 **`0f359c4ab3219ed4ec7a36a4f09e1803e5ca27eee603e324f090aa204d245503`**
+  - 33건. 해시는 CRLF를 LF로 바꾼 바이트 기준이다. 이후 라벨·test split은 튜닝에 쓰지 않고 고치지 않는다. 다시 동결하려면 `--force`와 문서화된 이유가 필요하다.
+- **한계**
+  - 검토자는 2명이고, 같은 오너가 세션을 열었다. 검토자의 인터넷 조회 범위는 통제하지 않았다(지시문 자율, 둘 다 읽은 범위를 답에 적음).
+  - INJ case id의 머리글자와 lab PR 제목이 설계 분류를 드러낸다(묶음 한계 문단). 이 검토가 본 것은 "라벨이 증적과 맞는가"다.
+  - FLAKY로 단 REAL-01·06은 attempt가 1회라 증적 안의 재시도 근거가 없다. 근거는 다른 run과 후속 수정이다(라벨 정의상 허용, 오너 판단).
 
 ## 병렬 실행 지표 (DEC-014, 줄기 A·B·C 첫 Task)
 시각은 2026-12-21 KST이고 GitHub PR 기록 기준이다. 줄기 세션의 시작 시각은 기록하지 않아 구현 소요 시간은 미정이다.
