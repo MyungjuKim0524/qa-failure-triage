@@ -7,6 +7,10 @@ unreadable or unknown ROLE is refused too (fail closed). The evaluation harness 
 the refusal only through the ``allow_gt_real`` argument of ``analyze_run``; the CLI has no
 option for it. ``--llm none`` and ``--llm fake`` do not look at the ROLE.
 
+REVISE 1 (REV-027): ``llm="fake"`` takes a FakeProvider only (B-1), a collected run without a
+ROLE stays refused (SF-1, mutation X05), and only ``allow_gt_real=True`` opens the refusal
+(N-1).
+
 Synthetic run folders only (the real archive part is skipped where the archive is absent). No
 network: the be-myagent provider is replaced by a recording stand-in.
 """
@@ -24,7 +28,7 @@ import qa_agent.report.cli as cli_mod
 from qa_agent.cli import main
 from qa_agent.collect.importer import import_backup
 from qa_agent.collect.raw_store import MANIFEST_NAME, RawStore
-from qa_agent.llm import FakeProvider
+from qa_agent.llm import BeMyAgentProvider, FakeProvider
 from qa_agent.report.cli import UsageError, analyze_run, fake_answer
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -171,6 +175,28 @@ def test_a_gt_real_run_imported_into_a_store_is_refused_too(
     assert stand_in.made == []
 
 
+def test_a_store_run_without_a_role_is_refused_like_a_collected_run(
+    tmp_path: Path, stand_in, capsys
+) -> None:
+    """REV-027 SF-1 (mutation X05): a run collected again from GitHub has ``collection.json``
+    and no ``ROLE.txt``, even when it is a GT-REAL run. A missing ROLE stays refused for that
+    layout too (fail closed): the reason the gate does not trust a missing ROLE."""
+    store_root = tmp_path / "store"
+    import_backup(_backup(tmp_path, "FAIL").parent.parent, RawStore(store_root))
+    run_dir = store_root / "runs" / str(rf.RUN_ID)
+    (run_dir / "ROLE.txt").unlink()  # the shape of a collected run
+    assert (run_dir / "collection.json").is_file() and not (run_dir / "ROLE.txt").exists()
+    out = tmp_path / "out"
+    assert _live(run_dir, out, "--sanitizer-config", str(SANITIZER)) == 2
+    assert capsys.readouterr().err == MISSING
+    assert stand_in.made == [] and not out.exists()
+    provider = FakeProvider(fake_answer)  # the library path refuses it as well
+    kw = {"policy_path": POLICY, "sanitizer_config": SANITIZER, "environ": {}}
+    with pytest.raises(UsageError, match="missing or unreadable"):
+        analyze_run(run_dir, out, llm="bemyagent", provider=provider, **kw)
+    assert provider.payloads == [] and not out.exists()
+
+
 def test_the_cli_has_no_option_that_opens_the_refusal(capsys) -> None:
     """The harness flag is a function argument only (not typed by hand on the command line)."""
     with pytest.raises(SystemExit):
@@ -228,6 +254,85 @@ def test_analyze_run_refuses_gt_real_unless_the_harness_flag_is_set(tmp_path: Pa
         run_dir, tmp_path / "b", llm="bemyagent", provider=provider, allow_gt_real=True, **kw
     )
     assert result.provider_calls == 1 and len(provider.payloads) == 1
+
+
+@pytest.mark.parametrize("flag", ["false", "true", 1, "yes", [True]], ids=repr)
+def test_only_the_bool_true_opens_the_refusal(tmp_path: Path, flag: object) -> None:
+    """REV-027 N-1: a harness that passes a setting string (or any other truthy value) through
+    does not open the GT-REAL refusal; only ``allow_gt_real=True`` does."""
+    run_dir = _backup(tmp_path, "FAIL")
+    provider = FakeProvider(fake_answer)
+    kw = {"policy_path": POLICY, "sanitizer_config": SANITIZER, "environ": {}}
+    with pytest.raises(UsageError, match="GT-REAL"):
+        analyze_run(
+            run_dir, tmp_path / "a", llm="bemyagent", provider=provider, allow_gt_real=flag, **kw
+        )
+    assert provider.payloads == [] and not (tmp_path / "a").exists()
+
+
+SYN_URL = "https://bemyagent.synthetic.invalid/agent/v1/run"  # synthetic, never resolved
+SYN_KEY = "synthkey-fu011-revise-0000-not-real"
+
+
+class _NotFake:
+    """A provider that is not a FakeProvider (records what it would send, no network)."""
+
+    release_version = "v-not-fake"
+
+    def __init__(self) -> None:
+        self.payloads: list[str] = []
+
+    def transmit(self, payload: str):
+        self.payloads.append(payload)
+        return fake_answer(payload)
+
+
+@pytest.mark.parametrize("role", ["FAIL", "SYNTHETIC"])
+@pytest.mark.parametrize("allow_gt_real", [False, True])
+def test_fake_mode_takes_the_fake_provider_only(
+    tmp_path: Path, role: str, allow_gt_real: bool
+) -> None:
+    """REV-027 B-1: ``llm="fake"`` with the be-myagent provider skipped the ROLE gate and sent
+    the GT-REAL pack while the summary said ``llm: fake``. The mode now has to match the
+    provider: it is refused before the output folder is checked or made, for every ROLE and
+    whatever the harness flag says. Synthetic address and key; ``transmit`` is a recorder, so
+    nothing is attempted (the httpx client is only created and closed)."""
+    run_dir = _backup(tmp_path, role)
+    real = BeMyAgentProvider(url=SYN_URL, api_key=SYN_KEY, release_version="v-test")
+    sent: list[str] = []
+
+    def record(payload: str):
+        sent.append(payload)
+        return fake_answer(payload)
+
+    real.transmit = record  # type: ignore[method-assign]
+    other = _NotFake()
+    kw = {"policy_path": POLICY, "sanitizer_config": SANITIZER, "environ": {}}
+    try:
+        for provider in (real, other):
+            out = tmp_path / f"out-{type(provider).__name__}"
+            with pytest.raises(UsageError, match="--llm fake uses the fake provider only"):
+                analyze_run(
+                    run_dir, out, llm="fake", provider=provider, allow_gt_real=allow_gt_real, **kw
+                )
+            assert not out.exists()
+    finally:
+        real.close()
+    assert sent == [] and other.payloads == []
+
+
+def test_fake_mode_still_takes_a_fake_provider_subclass(tmp_path: Path) -> None:
+    """The B-1 check accepts FakeProvider and its subclasses (the tests' recording fakes)."""
+
+    class Recording(FakeProvider):
+        pass
+
+    run_dir = _backup(tmp_path, "FAIL")
+    provider = Recording(fake_answer)
+    kw = {"policy_path": POLICY, "sanitizer_config": SANITIZER, "environ": {}}
+    result = analyze_run(run_dir, tmp_path / "out", llm="fake", provider=provider, **kw)
+    assert result.provider_calls == len(provider.payloads) == 1
+    assert result.summary["llm"] == "fake"
 
 
 def test_the_harness_flag_does_not_change_none_or_fake(tmp_path: Path) -> None:

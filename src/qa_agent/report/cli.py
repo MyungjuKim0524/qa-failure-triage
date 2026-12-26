@@ -41,8 +41,10 @@ Data flow (ARCHITECTURE "processing order")::
   ``ROLE.txt`` is FAIL or RERUN (the test split). It is checked first, before the key masking
   check and before the provider reads its settings, so no request is made. A missing,
   unreadable or unknown ROLE is refused as well (fail closed). Only the evaluation harness
-  (T-207b) opens it, with the ``allow_gt_real`` argument of :func:`analyze_run`; the CLI has
-  no option for it. ``--llm none`` and ``--llm fake`` do not look at the ROLE.
+  (T-207b) opens it, with ``allow_gt_real=True`` of :func:`analyze_run`; the CLI has no
+  option for it. ``--llm none`` and ``--llm fake`` do not look at the ROLE, so ``fake`` takes
+  the fake provider only (REV-027 B-1). A missing ROLE is refused for a collected RawStore
+  run as well: a GT-REAL run collected again from GitHub has no ``ROLE.txt``.
 
 Every usage error is refused before anything is written: no output folder is created for it.
 Exit codes: 0 report written, 1 the run could not be analysed (an unexpected error is
@@ -50,7 +52,8 @@ reported by its type name only), 2 usage or environment error. Exit 1 can leave 
 folder and its logs behind (an empty folder for a damaged backup, the pack log, transmission
 audit and analysis log for an error after a send); they are kept as the record of that run.
 Printing the summary line cannot change exit 0: a character the console cannot show is
-escaped, and a broken stdout only gives a warning on stderr (REV-026 R-4).
+escaped, a broken or closed stdout only gives a warning on stderr (REV-026 R-4), and no
+stdout at all (``pythonw``) skips the line (REV-027 N-3).
 """
 
 from __future__ import annotations
@@ -199,6 +202,8 @@ def _print_summary(line: str) -> None:
     """REV-026 R-4: the report is written, so printing its summary line cannot fail the run.
     Characters the console encoding cannot show are escaped (``backslashreplace``)."""
     stream = sys.stdout
+    if stream is None:  # no console (pythonw): nothing to print to (REV-027 N-3)
+        return
     try:
         encoding = getattr(stream, "encoding", None) or "utf-8"
         print(line.encode(encoding, errors="backslashreplace").decode(encoding), file=stream)
@@ -520,16 +525,21 @@ def analyze_run(
 ) -> AnalyzeResult:
     """Run the pipeline on one run folder and write ``report.md``, ``summary.json`` and the logs.
 
-    ``provider`` is required unless ``llm`` is ``none``; ``environ`` (default ``os.environ``)
-    gives the Sanitizer the secret values to mask. With ``llm="bemyagent"`` a GT-REAL run (or a
-    run without a known ROLE) is refused unless ``allow_gt_real`` is true; only the evaluation
-    harness (T-207b) sets it, and the CLI never does (FU-011, DEC-038 G). Raises
-    :class:`UsageError` or :class:`AnalyzeError`.
+    ``provider`` is required unless ``llm`` is ``none``, and ``llm="fake"`` takes a
+    :class:`FakeProvider` (or a subclass) only; ``environ`` (default ``os.environ``) gives the
+    Sanitizer the secret values to mask. With ``llm="bemyagent"`` a GT-REAL run (or a run
+    without a known ROLE) is refused unless ``allow_gt_real`` is ``True`` (the bool itself, not
+    just a true value); only the evaluation harness (T-207b) sets it, and the CLI never does
+    (FU-011, DEC-038 G, REV-027). Raises :class:`UsageError` or :class:`AnalyzeError`.
     """
     if llm not in LLM_MODES:
         raise UsageError(f"--llm must be one of {', '.join(LLM_MODES)}")
     if (llm == "none") != (provider is None):
         raise UsageError("a provider is used exactly when --llm is not none")
+    # REV-027 B-1: a live provider under the mode name "fake" would skip the ROLE gate below.
+    if llm == "fake" and not isinstance(provider, FakeProvider):
+        raise UsageError("--llm fake uses the fake provider only")
+    allow_gt_real = allow_gt_real is True  # REV-027 N-1: a setting string does not open it
     if base is not None and not _SHA.fullmatch(base):
         raise UsageError("--base must be a full commit SHA (40 lowercase hex)")
     reason = _protected(out)

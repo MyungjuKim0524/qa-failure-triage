@@ -404,6 +404,44 @@ def test_a_broken_stdout_after_the_report_keeps_exit_0(
     assert (out / "report.md").is_file() and (out / "summary.json").is_file()
 
 
+def test_a_closed_stdout_after_the_report_keeps_exit_0(
+    failing: Path, tmp_path: Path, monkeypatch, capsys
+) -> None:
+    """REV-027 N-4 (mutation X09): writing to a closed stdout raises ValueError, not OSError."""
+    closed = io.StringIO()
+    closed.close()
+    monkeypatch.setattr(sys, "stdout", closed)
+    out = tmp_path / "out"
+    assert cli("--run-dir", str(failing), "--out", str(out)) == 0
+    assert capsys.readouterr().err == "warning: the summary line could not be printed\n"
+    assert (out / "report.md").is_file() and (out / "summary.json").is_file()
+
+
+def test_no_stdout_at_all_skips_the_summary_line_with_exit_0(
+    failing: Path, tmp_path: Path, monkeypatch, capsys
+) -> None:
+    """REV-027 N-3: without a console (``pythonw``) ``sys.stdout`` is None; the line is skipped
+    quietly, as ``print(file=None)`` did before REV-026 R-4."""
+    monkeypatch.setattr(sys, "stdout", None)
+    out = tmp_path / "out"
+    assert cli("--run-dir", str(failing), "--out", str(out)) == 0
+    assert capsys.readouterr().err == ""
+    assert (out / "report.md").is_file() and (out / "summary.json").is_file()
+
+
+@pytest.mark.parametrize("mode", ["none", "fake"])
+def test_a_normal_run_prints_one_summary_line_and_nothing_on_stderr(
+    failing: Path, tmp_path: Path, mode: str, capsys
+) -> None:
+    """REV-027 N-4 (mutation X10): the warning is only for a stdout that fails."""
+    out = tmp_path / "out"
+    assert cli("--run-dir", str(failing), "--out", str(out), "--llm", mode) == 0
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert captured.out.startswith(f"run {rf.RUN_ID}: verdict FAIL · ")
+    assert captured.out.count("\n") == 1 and captured.out.endswith("\n")
+
+
 def test_a_provider_that_breaks_the_analyzer_ends_with_exit_1(
     failing: Path, tmp_path: Path, monkeypatch, capsys
 ) -> None:
