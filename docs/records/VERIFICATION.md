@@ -40,7 +40,7 @@
 | REV-031 | T-206 교차 에이전트 블라인드 라벨 검토(Codex·Antigravity)와 라벨 동결 | U + 다른 계열 2 | L2 | INJ 27/27 동의, REAL 불일치 오너 해소 → 동결 `fae51443…`·`0f359c4a…` | PR #80·#81·이 PR |
 | REV-032 | T-301 REVISE 2회차 재검수 (RS-1·RN-1·RN-2) | D | L3(DB) | PASS(nit 2, RN2-1은 Main이 병합 전 수정) | PR #83, `eb109a9` |
 | REV-033 | T-207b 평가 실행기(B-CI/B1/B2/B3 × 반복, split 게이트, DEC-041 not_sent) | E | L2 + 외부 전송 게이트 | REVISE(blocker 1, should-fix 1, nit 10) → 1회차 | (병합 전) |
-| REV-034 | FU-012 수집 run 단계 로그 로더(`report/cli.py` `_load_run`, `evidence/step_logs.py`) | A | L2 | REVISE(blocker 0, should-fix 2 테스트만, nit 4, pre-existing 1) → 1회차 | (병합 전) |
+| REV-034 | FU-012 수집 run 단계 로그 로더(`report/cli.py` `_load_run`, `evidence/step_logs.py`) | A | L2 | REVISE(blocker 0, should-fix 2 테스트만, nit 4, pre-existing 1) → 1회차 → Main 재확인 PASS(DEC-045) | PR #86, `207b723` |
 | REV-035 | T-302 적재 리포지토리·`qa-agent db rebuild` | D | L2 | REVISE(blocker 0, should-fix 4, nit 10) → 1회차(FU-013 뒤) | (병합 전) |
 | MEAS-001 | T-108 스파이크 측정(v0.2) | U + 분석 세션 | L2 | 측정 완료, 미측정 항목 있음 | N/A(문서 기록) |
 | MEAS-002 | T-109b·T-112 실제 호출(v0.2, 합성만) | U + Main | L2 + 외부 전송 경로 | 측정 완료, AC-025 PASS, SEC-003 릴리즈 경로 "막힘" | N/A(문서 기록) |
@@ -1769,6 +1769,7 @@
   - N-4와 위험 1은 FU-013으로 고친다(DEC-044, 오너 결정). FU-012의 결함이 아니므로 FU-012 병합을 막지 않는다.
   - PE-1(RawStore 읽기에 해시 검증 없음)은 FU-012 이전부터 있던 문제다. BL-035로 둔다.
   - 재검수: diff가 테스트만이면 Main이 변이 R1·R15·R2·R8 KILLED를 직접 확인하고 닫는다(DEC-045).
+- **1회차 수정·Main 재확인(2026-12-26, DEC-045)**: 커밋 `a6e6b87`은 `tests/unit/report/test_analyze_collected_steps.py` 한 파일만 바꿨다(+83/−1, `src/` 변경 0). 테스트 4개를 더하고 기존 `.txt.bak` 테스트에 이름 2개를 넣었다. 구현 세션 결과는 ruff 통과, pytest 3190 passed / 5 skipped, 소켓 차단 tests/unit/report 514 passed, 추가 줄 비밀 스캔 0, MANIFEST 145 OK, 브랜치 CI 51953782504 success다. Main이 `review-b-fu006`을 `a6e6b87`로 옮겨 `mutate.py R1 R15 R2 R8`을 돌렸고, 넷 다 KILLED였으며 worktree는 깨끗했다. 판정은 PASS다. PR #86으로 병합했다(`207b723`, PR CI 51954181343·push CI 51954368894 success). 병합된 main에서 ruff 통과, pytest 3190 passed / 5 skipped, MANIFEST 145 OK였다. N-3은 ARCHITECTURE report 줄에 한계로 적었다.
 
 ## REV-035 T-302 적재 리포지토리·`qa-agent db rebuild` 독립 검수 (L2, 줄기 D)
 - **일자·세션**: 2026-12-26, 새 세션(REVIEW, Opus 5.5), 구현 세션과 분리
