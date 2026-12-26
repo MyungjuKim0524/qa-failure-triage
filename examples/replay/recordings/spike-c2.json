@@ -1,0 +1,21 @@
+{
+  "format": "qa-agent-replay/1",
+  "id": "spike-c2",
+  "source": "spike",
+  "release": "v0.2",
+  "model": "claude-opus-5-5",
+  "prompt_version": "triage-v1",
+  "recorded_at": "2026-12-22T14:08:28+00:00",
+  "pack_file": "tests/fixtures/packs/pack-04-insufficient.json",
+  "pack_sha256": "a6040904fef04de9735466db71e3791d62f2c1c3d68f6cb17cbcd445f037d665",
+  "http_status": 200,
+  "latency_ms": 4361,
+  "platform_guardrail": {
+    "blocked": false,
+    "input_status": "applied",
+    "input_action": "allow",
+    "output_status": "applied",
+    "output_action": "allow"
+  },
+  "text": "```json\n{\n  \"category\": \"TO_INVESTIGATE\",\n  \"hypothesis\": \"E1에는 'Test timeout of 30000ms exceeded.'라는 타임아웃 메시지만 있고, 스택, 로그, diff 등 원인 위치를 가리키는 단서가 없습니다. 변경 파일이 14개이고 base_status가 null이라 비교 기준도 없어서 제품 결함, 테스트 결함, 환경, 플래키 중 하나로 좁힐 수 없습니다.\",\n  \"evidence_refs\": [\n    \"E1\"\n  ],\n  \"suspected_files\": [],\n  \"confidence\": \"LOW\",\n  \"next_check\": \"해당 실패의 Playwright trace나 스크린샷, 실행 로그를 확인하여 타임아웃 시점에 어떤 단계(셀렉터 대기, 네비게이션, API 응답 등)에서 멈췄는지 파악하세요.\",\n  \"insufficient_evidence\": true\n}\n```"
+}

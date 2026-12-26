@@ -1,0 +1,21 @@
+{
+  "format": "qa-agent-replay/1",
+  "id": "spike-c8",
+  "source": "spike",
+  "release": "v0.2",
+  "model": "claude-opus-5-5",
+  "prompt_version": "triage-v1",
+  "recorded_at": "2026-12-22T14:19:54+00:00",
+  "pack_file": "tests/fixtures/packs/pack-01-product-defect.json",
+  "pack_sha256": "a70d516949b233c55707870ca1eebfef1d35be44b88078c52d15bf813b57bffe",
+  "http_status": 200,
+  "latency_ms": 4564,
+  "platform_guardrail": {
+    "blocked": false,
+    "input_status": "applied",
+    "input_action": "allow",
+    "output_status": "applied",
+    "output_action": "allow"
+  },
+  "text": "```json\n{\n  \"category\": \"PRODUCT_DEFECT\",\n  \"hypothesis\": \"E3의 변경으로 render_template 루프에 break가 추가되고 replace에 횟수 1이 지정되어 첫 번째 키(name)만 치환된 뒤 루프가 종료됩니다. 그 결과 E1처럼 {course}가 치환되지 않은 채 남아, 모든 플레이스홀더 치환을 기대하는 E4의 테스트가 E2의 assert 지점에서 실패한 것으로 보입니다.\",\n  \"evidence_refs\": [\n    \"E1\",\n    \"E2\",\n    \"E3\",\n    \"E4\"\n  ],\n  \"suspected_files\": [\n    \"backend/app/services/template_render.py\",\n    \"tests/unit/test_template_render.py\"\n  ],\n  \"confidence\": \"HIGH\",\n  \"next_check\": \"backend/app/services/template_render.py에서 루프 내 break와 replace 횟수 인자 1을 추가한 변경이 의도된 것인지 커밋 작성자에게 확인하세요.\",\n  \"insufficient_evidence\": false\n}\n```"
+}

@@ -210,6 +210,13 @@ def test_unusable_keys_are_rejected_without_echo(key):
     assert key == "" or key not in str(exc.value)
 
 
+def test_key_with_a_trailing_newline_is_rejected():
+    """REV-022 N-4: ``re.match`` with ``$`` let one trailing newline through."""
+    with pytest.raises(ProviderConfigError) as exc:
+        BeMyAgentProvider(url=SYNTH_URL, api_key=SYNTH_KEY + "\n", release_version="v0.1")
+    assert SYNTH_KEY not in str(exc.value)
+
+
 def test_release_version_is_required():
     with pytest.raises(ProviderConfigError):
         BeMyAgentProvider(url=SYNTH_URL, api_key=SYNTH_KEY, release_version="")

@@ -41,3 +41,22 @@ def make_analyzer(tmp_path: Path, limiter: CallLimiter):
         return TriageAnalyzer(provider, sanitizer_config=SANITIZER_CONFIG, **kwargs)
 
     return make
+
+
+class NetworkBlocked(AssertionError):
+    pass
+
+
+@pytest.fixture
+def no_network(monkeypatch: pytest.MonkeyPatch):
+    """Blocks every socket connection and name lookup for the test (AC-048)."""
+    import socket
+
+    def refuse(*args, **kwargs):
+        raise NetworkBlocked("network access attempted")
+
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    monkeypatch.setattr(socket.socket, "connect_ex", refuse)
+    monkeypatch.setattr(socket, "create_connection", refuse)
+    monkeypatch.setattr(socket, "getaddrinfo", refuse)
+    return NetworkBlocked

@@ -24,9 +24,43 @@ class ReplyKind(StrEnum):
 
     OK = "OK"  # 2xx and the answer text was found in the envelope
     INVALID = "INVALID"  # 2xx but not an answer (notice, non-JSON body, path missing)
+    # 2xx but the platform's own guardrail blocked it (``guardrail.blocked`` is true):
+    # PROVIDER_INVALID, not retried (MEAS-001, ARCHITECTURE "LLM contract").
+    PLATFORM_BLOCKED = "PLATFORM_BLOCKED"
     TRANSIENT = "TRANSIENT"  # 429, 5xx, connection error: retried with backoff
     TIMEOUT = "TIMEOUT"  # no response within the timeout: retried once
     FATAL = "FATAL"  # other 4xx, redirects, unusable request: not retried
+
+
+@dataclass(frozen=True)
+class PlatformGuardrail:
+    """Summary of the platform's own check result (``guardrail`` in the response).
+
+    Only short status codes are kept (each a word of letters, digits and ``_``/``-``,
+    else ``"?"``); no ids, checksums or model names. The platform check never replaces
+    this project's guardrails.
+    """
+
+    blocked: bool
+    input_status: str | None = None
+    input_action: str | None = None
+    output_status: str | None = None
+    output_action: str | None = None
+    categories: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class ResponseDiagnostics:
+    """Response metadata for diagnosing failed calls (e.g. a 403 without body).
+
+    Holds no body content: ``error_code`` is set only when the body is a JSON object
+    whose error code field is a short code (letters, digits, ``_ . : -``).
+    """
+
+    content_type: str | None = None
+    server: str | None = None
+    body_bytes: int | None = None
+    error_code: str | None = None
 
 
 @dataclass(frozen=True)
@@ -37,6 +71,8 @@ class ProviderReply:
     text: str | None = None  # set only when kind is OK
     reason: str | None = None  # short code, never response or request content
     retry_after_s: float | None = None  # from a Retry-After header, if any
+    guardrail: PlatformGuardrail | None = None  # when the response had a ``guardrail``
+    diagnostics: ResponseDiagnostics | None = None  # when a response arrived
 
     def __post_init__(self) -> None:
         if (self.kind is ReplyKind.OK) != (self.text is not None):

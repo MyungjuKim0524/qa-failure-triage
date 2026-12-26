@@ -1,0 +1,21 @@
+{
+  "format": "qa-agent-replay/1",
+  "id": "spike-c3",
+  "source": "spike",
+  "release": "v0.2",
+  "model": "claude-opus-5-5",
+  "prompt_version": "triage-v1",
+  "recorded_at": "2026-12-22T14:08:35+00:00",
+  "pack_file": "tests/fixtures/packs/pack-02-test-defect.json",
+  "pack_sha256": "9d007ec39d478acf27bc20960f523a141ca3c19ca30da83b628107bb3dc7474e",
+  "http_status": 200,
+  "latency_ms": 7045,
+  "platform_guardrail": {
+    "blocked": false,
+    "input_status": "applied",
+    "input_action": "allow",
+    "output_status": "applied",
+    "output_action": "allow"
+  },
+  "text": "```json\n{\n  \"category\": \"TEST_DEFECT\",\n  \"hypothesis\": \"E2에서 SendButton의 버튼 라벨이 '보내기'에서 '발송'으로 바뀌었고, E3에서 SendButton 테스트도 '발송'으로 함께 수정되어 의도된 변경으로 보입니다. 그러나 E4의 MessageComposer 테스트는 여전히 이름 '보내기'인 버튼을 찾고 있어, E1의 요소 미발견 오류가 발생한 것으로 추정됩니다. 즉 테스트 기대값이 제품 변경을 따라가지 못한 것으로 보입니다.\",\n  \"evidence_refs\": [\n    \"E1\",\n    \"E2\",\n    \"E3\",\n    \"E4\"\n  ],\n  \"suspected_files\": [\n    \"frontend/src/components/__tests__/MessageComposer.test.tsx\",\n    \"frontend/src/components/SendButton.tsx\"\n  ],\n  \"confidence\": \"MEDIUM\",\n  \"next_check\": \"MessageComposer가 실제로 SendButton을 렌더링하는지, 그리고 라벨을 '발송'으로 바꾼 것이 의도된 사양 변경인지 확인하세요.\",\n  \"insufficient_evidence\": false\n}\n```"
+}

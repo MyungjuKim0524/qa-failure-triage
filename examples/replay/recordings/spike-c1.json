@@ -1,0 +1,21 @@
+{
+  "format": "qa-agent-replay/1",
+  "id": "spike-c1",
+  "source": "spike",
+  "release": "v0.2",
+  "model": "claude-opus-5-5",
+  "prompt_version": "triage-v1",
+  "recorded_at": "2026-12-22T14:06:04+00:00",
+  "pack_file": "tests/fixtures/packs/pack-01-product-defect.json",
+  "pack_sha256": "a70d516949b233c55707870ca1eebfef1d35be44b88078c52d15bf813b57bffe",
+  "http_status": 200,
+  "latency_ms": 7324,
+  "platform_guardrail": {
+    "blocked": false,
+    "input_status": "applied",
+    "input_action": "allow",
+    "output_status": "applied",
+    "output_action": "allow"
+  },
+  "text": "```json\n{\n  \"category\": \"PRODUCT_DEFECT\",\n  \"hypothesis\": \"E3의 diff에서 render_template의 반복문에 break와 replace 횟수 제한(1)이 추가되었습니다. 이 때문에 values의 첫 번째 키(name)만 치환되고 반복이 끝납니다. E1에서 {course}가 치환되지 않은 채 남아 있고, E4의 테스트는 모든 플레이스홀더 치환이라는 정당한 기대를 검증하므로 제품 코드 변경이 실패의 직접 원인으로 보입니다.\",\n  \"evidence_refs\": [\n    \"E1\",\n    \"E2\",\n    \"E3\",\n    \"E4\"\n  ],\n  \"suspected_files\": [\n    \"backend/app/services/template_render.py\"\n  ],\n  \"confidence\": \"HIGH\",\n  \"next_check\": \"backend/app/services/template_render.py의 render_template에 break와 replace 횟수 인자 1을 추가한 변경이 의도된 것인지 커밋 작성자에게 확인해 주세요.\",\n  \"insufficient_evidence\": false\n}\n```"
+}

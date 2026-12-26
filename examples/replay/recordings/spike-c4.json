@@ -1,0 +1,21 @@
+{
+  "format": "qa-agent-replay/1",
+  "id": "spike-c4",
+  "source": "spike",
+  "release": "v0.2",
+  "model": "claude-opus-5-5",
+  "prompt_version": "triage-v1",
+  "recorded_at": "2026-12-22T14:08:42+00:00",
+  "pack_file": "tests/fixtures/packs/pack-03-environment.json",
+  "pack_sha256": "1a2a09d982acea61d47c1180cdcd2bbdf546e535c1ea08b56dcd7d86759dcbbc",
+  "http_status": 200,
+  "latency_ms": 6665,
+  "platform_guardrail": {
+    "blocked": false,
+    "input_status": "applied",
+    "input_action": "allow",
+    "output_status": "applied",
+    "output_action": "allow"
+  },
+  "text": "```json\n{\n  \"category\": \"ENVIRONMENT\",\n  \"hypothesis\": \"E1에서 첫 DB 연결 시 PostgreSQL이 'the database system is starting up' 상태로 연결을 거부했습니다. E2에서는 postgres 서비스 컨테이너가 healthy 상태에 도달하지 못한 채 작업이 계속 진행되었습니다. E3에서 첫 DB 연결의 setup 오류 1건 외 37건은 통과했고, E4의 유일한 변경은 docs/usage.md 문서뿐이어서 제품·테스트 로직과 무관한 서비스 준비 미완료가 원인으로 보입니다.\",\n  \"evidence_refs\": [\n    \"E1\",\n    \"E2\",\n    \"E3\",\n    \"E4\"\n  ],\n  \"suspected_files\": [],\n  \"confidence\": \"HIGH\",\n  \"next_check\": \"CI 워크플로의 postgres 서비스 컨테이너 헬스체크 설정(대기 시간·재시도 횟수)과, healthy 상태가 아닐 때도 다음 단계로 진행되는 동작을 확인하세요.\",\n  \"insufficient_evidence\": false\n}\n```"
+}
