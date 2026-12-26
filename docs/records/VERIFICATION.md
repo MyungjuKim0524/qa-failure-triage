@@ -44,6 +44,7 @@
 | REV-035 | T-302 적재 리포지토리·`qa-agent db rebuild` | D | L2 | REVISE(blocker 0, should-fix 4, nit 10) → 1회차(FU-013 뒤) | (병합 전) |
 | REV-036 | T-207b REVISE 1회차 재검수(B-1 PR base, SF-1 limiter, 전송 게이트 회귀) | E | L2 + 외부 전송 게이트 | PASS(blocker 0, should-fix 0, nit 5) | PR #88, `72db528` |
 | REV-037 | FU-013 step 로그 앞+뒤 줄 유지(`evidence/step_logs.py`, `pack_builder.py`) | A | L2 | REVISE(blocker 0, should-fix 1 테스트만, nit 3) → 1회차 → Main 재확인 PASS(DEC-045) | PR #91, `cbe0241` |
+| FRZ-001 | EVALUATION_PLAN v1.0 동결(T-208 첫 실제 LLM 실행 전) | Main(오너 결정 DEC-043 3) | L2 | 동결, sha256 기록 | 이 PR |
 | MEAS-001 | T-108 스파이크 측정(v0.2) | U + 분석 세션 | L2 | 측정 완료, 미측정 항목 있음 | N/A(문서 기록) |
 | MEAS-002 | T-109b·T-112 실제 호출(v0.2, 합성만) | U + Main | L2 + 외부 전송 경로 | 측정 완료, AC-025 PASS, SEC-003 릴리즈 경로 "막힘" | N/A(문서 기록) |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
@@ -1928,6 +1929,13 @@
   - 재검수: diff가 테스트만이면 Main이 변이 X3·X1 KILLED를 직접 확인하고 닫는다(DEC-045).
 - **1회차 수정·Main 재확인(2026-12-27, DEC-045)**: 커밋 `9e7867e`는 `tests/unit/evidence/test_pack_builder.py`·`test_step_logs.py`만 바꿨다(+21, `src/` 변경 0). 구현 세션 결과는 ruff 통과, pytest 3340 passed / 5 skipped, 소켓 차단 tests/unit/evidence 172 passed, 추가 줄 비밀 스캔 0, MANIFEST 145 OK, 브랜치 CI 51972197640 success다. Main이 `review-b-fu006`을 `9e7867e`로 옮겨 `mutate_x3.py`(X3)와 `mutate.py`(X1)를 돌렸고, 둘 다 KILLED였으며 worktree는 깨끗했다. 판정은 PASS다. PR #91로 병합했다(`cbe0241`, push CI 51974258097 success). 병합된 main에서 ruff 통과, pytest 3340 passed / 5 skipped, MANIFEST 145 OK, T-208 1-a(dev B-CI·B1 `--llm none`) predictions sha256 `2693f199143f5e20c1bc7ed2a0d86c2c70f8a77922c8385b4b9120d365ff8f45`였다.
 - **증거**: `D:\dev-tmp\review-b-fu013\REVIEW-report.md`, `mutate-out.txt`, `out/`
+
+## FRZ-001 EVALUATION_PLAN v1.0 동결 (DEC-043 3, DEC-044, REV-036 §7)
+- **대상**: `docs/planning/EVALUATION_PLAN.md` v1.0. 동결 전 main `682d0f2`(FU-012·T-207b·FU-013 병합 뒤)
+- **sha256**: `957580b7374e5848af24e1259072872d12feb329fc3f30a2ea00ea8e1f348718` (저장소에 커밋된 LF 내용 기준. 확인: `git show <commit>:docs/planning/EVALUATION_PLAN.md | sha256sum`. Windows 작업 사본은 CRLF일 수 있어 파일을 바로 해시하면 다르다)
+- **v0.10과 다른 점**: §2 PR base 선택 규칙, §2 live 실행 동결 기준(RN-4), §3 B1·B3 step 로그 입력(FU-012·FU-013), §8 채점 schema 4. 선택 규칙(§5-2)·지표·split·라벨은 바꾸지 않았다
+- **시점**: 라벨 동결(REV-031, 2026-12-26)보다 늦다. 실제 LLM 결과는 아직 없다(T-208 전). dev split의 비 LLM(`none`·`fake`) 실행값은 구현·검수 중에 보았고 튜닝에는 쓰지 않았다
+- **이후 규칙**: 이 문서를 바꾸면 변경 이력에 사유를 적고 결과 문서에 공개한다(문서 머리말)
 
 ## 병렬 실행 지표 (DEC-014, 줄기 A·B·C 첫 Task)
 시각은 2026-12-21 KST이고 GitHub PR 기록 기준이다. 줄기 세션의 시작 시각은 기록하지 않아 구현 소요 시간은 미정이다.

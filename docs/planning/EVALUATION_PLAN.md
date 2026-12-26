@@ -1,6 +1,6 @@
 # 평가 계획 (사전 등록) — QA Agent 분석 성능
 
-상태: APPROVED (2026-12-21) | 버전: 0.10 | 담당: 프로젝트 오너 / 승인: 프로젝트 오너
+상태: APPROVED (2026-12-21), **동결 v1.0 (2026-12-27, T-208 첫 실제 LLM 실행 전)** | 버전: 1.0 | 담당: 프로젝트 오너 / 승인: 프로젝트 오너
 연결: IDEA(성공 지표, 실패 가설 H1·H2), PRD REQ-012 / AC-031~033, DEC-010, DEC-011, DEC-012
 
 > 이 문서는 **실험 전에 동결**한다. 실험 후에 바꾸는 내용은 변경 이력에 사유와 함께 남기고, 결과 문서에 공개한다. 측정하지 않은 수치는 성과로 주장하지 않는다.
@@ -21,6 +21,7 @@
 - 라벨링: 프로젝트 오너가 후속 수정 PR, 커밋, 문서를 근거로 단다(T-206). 근거 링크는 필수다.
 - **전부 test split**에 넣는다(튜닝에 쓰지 않음).
 - **pack의 변경 근거 기준(base, DEC-038 A)**: push run은 같은 브랜치에서 직전에 성공한 run의 head SHA, PR run은 base 브랜치와의 merge-base다. diff는 GitHub API로 읽는다(LLM 아님). run별 base를 결과표에 적는다. GT-INJ도 같은 규칙을 쓴다.
+  - PR run의 PR은 run payload에서, 없으면 head 브랜치의 PR 목록(`state=all`, 같은 저장소)에서 정한다. head가 run head와 같은 PR이 정확히 하나면 그것을 쓰고, 없으면 run head를 조상으로 갖는 PR이 정확히 하나일 때 그것을 쓴다. 0개, 2개 이상, 한 쪽(100개) 초과, fork run은 base 없음(NO_BASE_DIFF)이다. 어느 PR·규칙으로 정했는지 실행 기록에 남긴다(T-207b, REV-036).
 
 **GT-INJ (결함 주입, lab fork)**
 - 예정 27건. 확정 목록과 대상 파일은 T-201에서 fork 코드를 확인한 뒤 동결한다.
@@ -40,6 +41,7 @@
   - 규칙 경로 클러스터의 test_key가 하나라도 같은 주입은 같은 split에 둔다(카탈로그 결정 2의 쌍 포함, 겹침은 이어서 묶음). 시드와 열거 방법은 `eval/labels/splits-v1.method.md`에 적는다(DEC-042).
   - 실패 테스트·단계가 없는 케이스(필수 검사 미실행)의 test_key는 `check::<정책 검사 id>`다. 그런 NOT_RUN 케이스의 expected_verdict는 BLOCKED다(`Verdict`에 NOT_RUN 없음, DEC-042).
 - **동결**: 라벨 파일의 sha256을 `docs/records/VERIFICATION.md`에 기록하고 커밋한 뒤 채점한다. 채점기는 해시가 다르면 거부한다(AC-031).
+  - live 실행(`--llm bemyagent`)은 동결 기록(`eval/labels/gt-v1.freeze.json`)이 있어야 하고, 기준 해시는 VERIFICATION에 적은 값이다(REV-031). 편집한 사본을 다시 freeze하면 기록은 생기므로, 오너 실행 명령은 공개 해시를 상수로 쓴다(DEC-043 5, REV-036 RN-4).
 
 ## 3. 비교 조건
 | 조건 | 내용 | 측정 대상 |
@@ -54,6 +56,7 @@
 - B-CI·B1은 결정적이라 1회만 실행한다(같은 입력이면 출력 바이트가 같다).
 - B2는 LLM 경로 케이스마다 1회 보낸다. 실행당 클러스터 상한(AC-040)은 B3 시스템 설계의 일부라 B2에는 걸리지 않고, `RUN_CLUSTER_LIMIT`는 B3 행에만 생긴다. 실패 job에 step에 귀속된 줄이 하나도 없으면 그 job의 `UNKNOWN STEP` 줄을 B2 로그로 쓰고 `failure_log_source`에 남긴다(B2에만 있는 처리).
 - B2·B3은 실행 하나에서 호출 상한(`CallLimiter`)을 같이 쓴다(SEC-002).
+- B1·B3이 읽는 step 로그: 보관본은 합본 로그, 수집 run은 step 파일을 읽는다(FU-012). 두 형식 모두 step마다 명령 echo를 뺀 출력의 앞 400줄과 뒤 400줄(800줄 이하면 전부), 줄당 400자를 남기고 원래 줄 번호를 유지한다(FU-013, DEC-044). B2는 원본 실패 로그 끝부분을 그대로 쓴다.
 - 차이는 입력의 구성 하나뿐이다. 그래서 Evidence Pack의 효과만 분리해서 볼 수 있다.
 
 ## 4. 지표와 계산
@@ -115,12 +118,13 @@
 ## 8. 결과 보고 형식
 - 조건별 요약표(지표 × B-CI/B0/B1/B2/B3), 클래스별 표, 케이스별 표(정답, 각 조건의 출력, 판정)
 - 설계자별 표(`authored_by`가 OWNER와 INDEPENDENT인 케이스의 정답률과 macro-F1을 나란히, n 병기). 차이가 보여도 원인을 단정하지 않는다.
-- 채점 결과(schema 3)의 `split_cases`·`excluded_no_base_diff`·`cluster_limit_cases`(DEC-041)
+- 채점 결과(schema 4)의 `split_cases`·`excluded_no_base_diff`·`cluster_limit_cases`(DEC-041)·`rule_to_investigate_cases`(DEC-043 4)
 - 한계, 계획에서 달라진 점
-- 이 문서는 라벨 동결(REV-031) 뒤, T-208 첫 실제 LLM 실행 전에 v1.0으로 동결한다(DEC-043 3). 늦게 동결한 사실과 그 사이 바뀐 점(v0.10)을 결과 문서에 적는다.
+- 이 문서는 라벨 동결(REV-031) 뒤, T-208 첫 실제 LLM 실행 전에 v1.0으로 동결했다(DEC-043 3, 2026-12-27). 늦게 동결한 사실과 그 사이 바뀐 점(v0.10, v1.0)을 결과 문서에 적는다. 동결본 해시는 VERIFICATION FRZ-001에 있다.
 - "측정 환경: 로컬 1대, 릴리즈 vX, 모델 Y, 일시"
 
 ## 변경 이력
+- 2026-12-27 **v1.0(동결, T-208 첫 실제 LLM 실행 전, 실제 LLM 결과 없음)**: v0.10 + PR base 선택 규칙 명시(T-207b, REV-036), live 실행의 동결 기준(DEC-043 5, RN-4), B1·B3 step 로그 입력(수집 run step 파일 FU-012, 앞 400 + 뒤 400줄 FU-013·DEC-044), 채점 schema 4(`rule_to_investigate_cases`). 라벨 동결(REV-031)보다 늦게 동결했고, 실제 LLM 결과를 보기 전이다(DEC-043 3). dev split의 비 LLM(fake·none) 실행값은 구현·검수 중에 보았고 튜닝에는 쓰지 않았다
 - 2026-12-26 v0.10(동결 전, 실제 LLM 결과 없음): B-CI·B1 1회, B2 케이스 단위·상한 밖·UNKNOWN STEP 대체, 호출 상한 공유, NO_BASE_DIFF는 LLM 경로 케이스만, 케이스 단위 규칙 처리 비율에서 RULE·TO_INVESTIGATE 제외, 호출 예산 약 250회, 채점 결과 필드, v1.0 동결 시점(오너 결정·Main 판정, DEC-043, REV-033)
 - 2026-12-26 v0.9(동결 전): split 규칙 확대(같은 클러스터 test_key는 같은 split), 검사 단위 test_key `check::<id>`, 미실행 NOT_RUN 케이스의 기대 판정 BLOCKED(오너 결정, DEC-042)
 - 2026-12-26 v0.8(동결 전): 미전송 케이스 처리(`NO_BASE_DIFF`는 모든 조건의 n에서 빼고 따로 공개, `RUN_CLUSTER_LIMIT`는 기권으로 n에 남김)와 클러스터 0개 run 허용을 등록(Main 판정, DEC-041, DEC-038 B 구현 해석)
