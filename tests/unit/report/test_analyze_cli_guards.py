@@ -14,6 +14,7 @@ Synthetic values only (no real secret, address or person). No network: the LLM i
 from __future__ import annotations
 
 import dataclasses
+import io
 import json
 import sys
 from pathlib import Path
@@ -107,10 +108,18 @@ def test_cli_default_path_masks_secret_env_values_and_detector_secrets(
     tmp_path: Path, secret_env, monkeypatch, capsys
 ) -> None:
     """REV-024 SF-1: ``main(["analyze", ...])`` passes no ``environ``, so the PackBuilder and
-    the TriageAnalyzer read the secret values from ``os.environ`` (mutations K03, K04)."""
+    the TriageAnalyzer read the secret values from ``os.environ`` (mutations K03, K04, K04b)."""
     assert Sanitizer.from_secret_values(()).detect(ENV_VALUE) == []  # only the env rule masks it
     RecordingFake.made = []
     monkeypatch.setattr(cli_mod, "FakeProvider", RecordingFake)
+    analyzer_kwargs: list[dict] = []
+    real_analyzer = cli_mod.TriageAnalyzer
+
+    def recording_analyzer(*args, **kwargs):
+        analyzer_kwargs.append(kwargs)
+        return real_analyzer(*args, **kwargs)
+
+    monkeypatch.setattr(cli_mod, "TriageAnalyzer", recording_analyzer)
     run_dir = rf.make_backup(tmp_path / "archive", _secret_spec())
     raw = b"".join(data for _, data in _files(tmp_path / "archive"))
     assert all(s.encode() in raw for s in SECRETS)  # the run folder really holds them
@@ -140,6 +149,11 @@ def test_cli_default_path_masks_secret_env_values_and_detector_secrets(
     leaks = {name: [s for s in SECRETS if s in text] for name, text in texts.items()}
     assert leaks == {name: [] for name in texts}
     assert "[MASKED:SECRET_ENV_VALUE]" in provider.payloads[0]
+    # REV-026 R-2 (mutation K04b): the analyzer's second line of defence (guarded_send) reads
+    # os.environ too; T-110 handoff defaults.
+    (kwargs,) = analyzer_kwargs
+    assert "environ" in kwargs and kwargs["environ"] is None
+    assert "validator" in kwargs and kwargs["validator"] is None
 
 
 def test_none_mode_default_path_masks_the_pack_and_the_report(
@@ -220,6 +234,48 @@ def test_output_in_the_root_is_refused_through_another_spelling(
     with pytest.raises(UsageError, match="root or inside it"):
         run(failing, out)
     assert not (root / "reports").exists()
+
+
+def _link_dir(link: Path, target: Path) -> None:
+    """A directory symlink; on Windows without the symlink privilege, a junction (the same
+    resolve() behaviour). Skips when neither can be made."""
+    try:
+        link.symlink_to(target, target_is_directory=True)
+        return
+    except OSError as exc:
+        if sys.platform != "win32":
+            pytest.skip(f"cannot create a directory symlink here ({type(exc).__name__})")
+    try:
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+    except (ImportError, OSError) as exc:
+        pytest.skip(
+            "no symlink privilege on this Windows account and no junction"
+            f" ({type(exc).__name__}); the Linux CI runs this test"
+        )
+
+
+def test_output_in_the_real_root_is_refused_when_the_run_folder_is_reached_through_a_link(
+    failing: Path, tmp_path: Path, capsys
+) -> None:
+    """REV-026 R-3 (mutation N06): the root is the resolved run folder's root, so a link to the
+    backup does not make its real root writable."""
+    real_root = failing.parent.parent
+    linked_root = tmp_path / "linked-archive"
+    _link_dir(linked_root, real_root)
+    linked_run = linked_root / "runs" / str(rf.RUN_ID)
+    assert linked_run.resolve() == failing.resolve()
+    before = _files(real_root)
+    for out in (real_root / "reports", real_root / "runs" / "x"):
+        with pytest.raises(UsageError, match="root or inside it"):
+            run(linked_run, out)
+        assert cli("--run-dir", str(linked_run), "--out", str(out)) == 2
+        assert "root or inside it" in capsys.readouterr().err
+        assert not out.exists()
+    assert _files(real_root) == before
+    # The link itself is still a valid --run-dir with an output outside the backup.
+    assert run(linked_run, tmp_path / "ok").report_path.is_file()
 
 
 def test_output_in_a_collected_store_is_refused(failing: Path, tmp_path: Path) -> None:
@@ -313,6 +369,77 @@ def test_an_unexpected_error_names_its_type_only(
     captured = capsys.readouterr()
     assert captured.err == "error: unexpected error (RuntimeError)\n"
     assert ENV_VALUE not in captured.out + captured.err
+
+
+def test_a_summary_line_the_console_cannot_encode_keeps_exit_0(
+    failing: Path, tmp_path: Path, monkeypatch
+) -> None:
+    """REV-026 R-4: the report is written; a cp949 console and a character outside it in the
+    ``--out`` path must not turn that into exit 1 (the character is shown escaped)."""
+    raw = io.BytesIO()
+    console = io.TextIOWrapper(raw, encoding="cp949", errors="strict", newline="\n")
+    monkeypatch.setattr(sys, "stdout", console)
+    out = tmp_path / "out-\U0001f600"
+    assert cli("--run-dir", str(failing), "--out", str(out)) == 0
+    console.flush()
+    line = raw.getvalue().decode("cp949")
+    assert line.startswith(f"run {rf.RUN_ID}: verdict FAIL") and line.endswith("\n")
+    assert "out-\\U0001f600" in line
+    assert (out / "report.md").is_file() and (out / "summary.json").is_file()
+
+
+def test_a_broken_stdout_after_the_report_keeps_exit_0(
+    failing: Path, tmp_path: Path, monkeypatch, capsys
+) -> None:
+    """REV-026 R-4: a closed pipe while printing the summary line is not an analysis failure."""
+
+    class BrokenPipe(io.StringIO):
+        def write(self, text: str) -> int:
+            raise BrokenPipeError(32, "synthetic broken pipe")
+
+    monkeypatch.setattr(sys, "stdout", BrokenPipe())
+    out = tmp_path / "out"
+    assert cli("--run-dir", str(failing), "--out", str(out)) == 0
+    assert capsys.readouterr().err == "warning: the summary line could not be printed\n"
+    assert (out / "report.md").is_file() and (out / "summary.json").is_file()
+
+
+def test_a_closed_stdout_after_the_report_keeps_exit_0(
+    failing: Path, tmp_path: Path, monkeypatch, capsys
+) -> None:
+    """REV-027 N-4 (mutation X09): writing to a closed stdout raises ValueError, not OSError."""
+    closed = io.StringIO()
+    closed.close()
+    monkeypatch.setattr(sys, "stdout", closed)
+    out = tmp_path / "out"
+    assert cli("--run-dir", str(failing), "--out", str(out)) == 0
+    assert capsys.readouterr().err == "warning: the summary line could not be printed\n"
+    assert (out / "report.md").is_file() and (out / "summary.json").is_file()
+
+
+def test_no_stdout_at_all_skips_the_summary_line_with_exit_0(
+    failing: Path, tmp_path: Path, monkeypatch, capsys
+) -> None:
+    """REV-027 N-3: without a console (``pythonw``) ``sys.stdout`` is None; the line is skipped
+    quietly, as ``print(file=None)`` did before REV-026 R-4."""
+    monkeypatch.setattr(sys, "stdout", None)
+    out = tmp_path / "out"
+    assert cli("--run-dir", str(failing), "--out", str(out)) == 0
+    assert capsys.readouterr().err == ""
+    assert (out / "report.md").is_file() and (out / "summary.json").is_file()
+
+
+@pytest.mark.parametrize("mode", ["none", "fake"])
+def test_a_normal_run_prints_one_summary_line_and_nothing_on_stderr(
+    failing: Path, tmp_path: Path, mode: str, capsys
+) -> None:
+    """REV-027 N-4 (mutation X10): the warning is only for a stdout that fails."""
+    out = tmp_path / "out"
+    assert cli("--run-dir", str(failing), "--out", str(out), "--llm", mode) == 0
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert captured.out.startswith(f"run {rf.RUN_ID}: verdict FAIL · ")
+    assert captured.out.count("\n") == 1 and captured.out.endswith("\n")
 
 
 def test_a_provider_that_breaks_the_analyzer_ends_with_exit_1(
