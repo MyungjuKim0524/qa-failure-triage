@@ -2,8 +2,9 @@
 
 Runs only when ``QA_DATABASE_URL`` is set and the server is reachable; otherwise each
 test is skipped with the reason (CI has no database; CI settings are unchanged). An
-authentication failure has its own skip reason (sqlstate 28P01). The skip-reason helper
-itself is tested without a database.
+authentication failure has its own skip reason (sqlstate 28P01, or the server's text for
+it). The skip-reason helper itself, and that a badly encoded URL never reaches it, are
+tested without a database.
 
 Never touches the configured database's tables: every test module run creates a scratch
 database ``qa_agent_t301_<random>`` on the same server, migrates it, and drops it.
@@ -13,6 +14,8 @@ Only synthetic values are inserted.
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -44,13 +47,20 @@ INVALID_PASSWORD_MESSAGE = "password authentication failed"
 def connect_failure_reason(base: URL, exc: OperationalError) -> str:
     """Skip reason for a failed connection. An authentication failure (sqlstate 28P01)
     means ``QA_DATABASE_URL`` was set but is wrong, so it is named apart from an
-    unreachable server (REV-028 N-1). The URL is shown redacted."""
+    unreachable server (REV-028 N-1). The reason names only what was observed: 28P01 when
+    psycopg gave that sqlstate, otherwise the matched server text (REV-030 RN-2). The URL
+    is shown redacted."""
     orig = exc.orig
     sqlstate = getattr(orig, "sqlstate", None)
     if sqlstate == INVALID_PASSWORD_SQLSTATE or INVALID_PASSWORD_MESSAGE in str(orig):
+        observed = (
+            f"invalid_password, {INVALID_PASSWORD_SQLSTATE}"
+            if sqlstate == INVALID_PASSWORD_SQLSTATE
+            else INVALID_PASSWORD_MESSAGE
+        )
         return (
             f"PostgreSQL authentication failed for {redact_url(base)} "
-            f"(invalid_password, {INVALID_PASSWORD_SQLSTATE}): "
+            f"({observed}): "
             f"check the {DATABASE_URL_ENV} credentials"
         )
     return f"PostgreSQL not reachable at {redact_url(base)} ({type(orig).__name__})"
@@ -80,18 +90,46 @@ def scratch_url() -> Iterator[URL]:
         admin.dispose()
 
 
+# Real psycopg 3.3 / libpq texts (REV-030 probe-n1 C1, C3, C5, C6, C8; refused port as
+# libpq words it). Every negative one holds "failed", so a wider match is caught (RN-1).
+_AT = 'connection failed: connection to server at "127.0.0.1", port 55441 failed: '
+_AUTH_TEXT = _AT + 'FATAL:  password authentication failed for user "qa"'
+_NOT_AUTH_TEXTS = [
+    'connection failed: connection to server at "127.0.0.1", port 1 failed: '
+    "Connection refused\n\tIs the server running on that host and accepting TCP/IP "
+    "connections?",
+    _AT + 'FATAL:  database "qa_agent_no_such_db" does not exist',
+    _AT + "server does not support SSL, but SSL was required",
+    "failed to resolve host 'nohost.invalid': [Errno 11001] getaddrinfo failed",
+    "connection timeout expired",
+]
+
+
 @pytest.mark.parametrize(
-    ("sqlstate", "message", "expected"),
+    ("sqlstate", "message", "expected", "observed"),
     [
-        ("28P01", "synthetic", "authentication failed"),
-        # psycopg 3 connect-time failure: sqlstate None, libpq text only.
-        (None, 'FATAL:  password authentication failed for user "qa"', "authentication failed"),
-        (None, "connection refused", "not reachable"),
-        ("08006", "synthetic", "not reachable"),
+        ("28P01", _AUTH_TEXT, "authentication failed", "(invalid_password, 28P01)"),
+        # psycopg 3 connect-time failure: sqlstate None, libpq text only; 28P01 not claimed.
+        (None, _AUTH_TEXT, "authentication failed", f"({INVALID_PASSWORD_MESSAGE})"),
+        *[(None, text_, "not reachable", "(_Orig)") for text_ in _NOT_AUTH_TEXTS],
+        ("08006", _NOT_AUTH_TEXTS[0], "not reachable", "(_Orig)"),
+        ("3D000", _NOT_AUTH_TEXTS[1], "not reachable", "(_Orig)"),
+    ],
+    ids=[
+        "28P01",
+        "auth-text-only",
+        "refused",
+        "no-database",
+        "ssl-required",
+        "unknown-host",
+        "timeout",
+        "08006",
+        "3D000",
     ],
 )
-def test_connect_failure_reason_names_auth_failure(sqlstate, message, expected):
-    """N-1 (no database needed): a wrong password is not reported as 'not reachable'."""
+def test_connect_failure_reason_names_auth_failure(sqlstate, message, expected, observed):
+    """N-1 (no database needed): a wrong password is not reported as 'not reachable', other
+    real failures are not reported as authentication, and 28P01 is cited only when seen."""
     secret = "Synthetic-Fake-Pw-N1"
 
     class _Orig(Exception):
@@ -101,8 +139,41 @@ def test_connect_failure_reason_names_auth_failure(sqlstate, message, expected):
     orig.sqlstate = sqlstate
     base = database_url({DATABASE_URL_ENV: f"postgresql+psycopg://qa:{secret}@127.0.0.1:1/x"})
     reason = connect_failure_reason(base, OperationalError("SELECT 1", None, orig))
-    assert expected in reason
+    assert expected in reason and observed in reason
+    assert (INVALID_PASSWORD_SQLSTATE in reason) == (sqlstate == INVALID_PASSWORD_SQLSTATE)
     assert secret not in reason and "qa:***@" in reason
+
+
+RS1_SENTINEL = "Synthetic-Fake-Pw-RS1"
+RS1_FRAGMENT = "SyntheticRs1Frag"
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        f"postgresql+psycopg://qa:ab@{RS1_FRAGMENT}/{RS1_SENTINEL}@127.0.0.1:55441/qa_agent",
+        f"postgresql+psycopg://qa:ab@{RS1_FRAGMENT}?sslmode={RS1_SENTINEL}@127.0.0.1:55441/x",
+        f"postgresql+psycopg://qa:ab@[{RS1_SENTINEL}]@127.0.0.1:55441/qa_agent",
+        f"postgresql+psycopg://qa/x:{RS1_SENTINEL}@127.0.0.1:55441/qa_agent",
+    ],
+    ids=["at-slash", "at-query", "at-bracket", "slash-in-username"],
+)
+def test_badly_encoded_url_never_reaches_skip_reason(raw):
+    """REV-030 RS-1 (no database needed): run this module's integration fixture in a child
+    pytest with each URL. It is rejected before any connection, so there is no skip reason,
+    and no output holds the password tail or fragment."""
+    proc = subprocess.run(
+        [sys.executable, "-m", "pytest", __file__, "-q", "-rs", "-p", "no:cacheprovider"]
+        + ["-k", "round_trip"],
+        cwd=ROOT,
+        env={**os.environ, DATABASE_URL_ENV: raw},
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    out = proc.stdout + proc.stderr
+    assert RS1_SENTINEL not in out and RS1_FRAGMENT not in out
+    assert "DatabaseUrlError" in out and "SKIPPED" not in out
 
 
 def _cfg(url: URL) -> Config:

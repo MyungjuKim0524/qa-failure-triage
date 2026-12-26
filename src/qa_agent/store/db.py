@@ -47,6 +47,27 @@ def _host_has_credentials(url: URL) -> bool:
     return "@" in (url.host or "")
 
 
+def _credentials_outside_userinfo(raw: str, url: URL) -> bool:
+    """A second ``@``, or an ``@`` with no parsed username: part of the credentials landed
+    in the host, database or query, or was dropped (REV-030 RS-1).
+
+    SQLAlchemy's password is ``[^@]*`` and ends at the first ``@``; the host then ends at
+    the next ``/``, ``?`` or ``[``, so an unencoded ``@`` followed by one of them leaves no
+    ``@`` in the host. A ``/`` in the username stops userinfo from parsing at all and the
+    whole password goes to the database name.
+    """
+    return raw.count("@") > 1 or ("@" in raw and url.username is None)
+
+
+def _at_in_database_or_query(url: URL) -> bool:
+    """An ``@`` left in the database name or a query value (a ``URL`` object has no raw
+    text to count ``@`` in)."""
+    values = [url.database or ""]
+    for value in url.query.values():
+        values += [value] if isinstance(value, str) else list(value)
+    return any("@" in v for v in values)
+
+
 def database_url(environ: Mapping[str, str] | None = None) -> URL:
     """The URL from ``QA_DATABASE_URL``, or the local development default."""
     env = os.environ if environ is None else environ
@@ -56,10 +77,10 @@ def database_url(environ: Mapping[str, str] | None = None) -> URL:
     # the message nor a chained exception.
     if url is None:
         raise DatabaseUrlError(f"{DATABASE_URL_ENV} is not a valid database URL")
-    if _host_has_credentials(url):
+    if _credentials_outside_userinfo(raw, url) or _host_has_credentials(url):
         raise DatabaseUrlError(
-            f"{DATABASE_URL_ENV} is not a valid database URL: "
-            "credentials must be URL-encoded (e.g. '@' as %40)"
+            f"{DATABASE_URL_ENV} is not a valid database URL: credentials must be "
+            "URL-encoded (e.g. '@' as %40, '/' as %2F, '?' as %3F, '[' as %5B)"
         )
     if url.get_backend_name() != "postgresql":
         raise DatabaseUrlError(f"{DATABASE_URL_ENV} must be a PostgreSQL URL (DEC-008)")
@@ -67,10 +88,23 @@ def database_url(environ: Mapping[str, str] | None = None) -> URL:
 
 
 def redact_url(url: URL | str) -> str:
-    """The URL as text with the password replaced by ``***``."""
-    parsed = _parse(url) if isinstance(url, str) else url
-    if parsed is None:
-        return "<unparseable database URL>"
+    """The URL as text with the password replaced by ``***``.
+
+    When the credentials are not confined to the userinfo, a fixed marker is returned
+    instead: part of the password would sit where ``hide_password`` does not hide it. A
+    ``URL`` object has no raw text, so there only an ``@`` left in the host, database or
+    query is detectable; :func:`database_url` checks the raw text before any URL exists.
+    """
+    if isinstance(url, str):
+        parsed = _parse(url)
+        if parsed is None:
+            return "<unparseable database URL>"
+        if _credentials_outside_userinfo(url, parsed):
+            return "<database URL with unencoded credentials>"
+    else:
+        parsed = url
+        if _at_in_database_or_query(parsed):
+            return "<database URL with unencoded credentials>"
     if _host_has_credentials(parsed):
         return "<database URL with unencoded credentials>"
     return parsed.render_as_string(hide_password=True)

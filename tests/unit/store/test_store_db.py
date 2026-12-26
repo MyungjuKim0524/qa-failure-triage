@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import OperationalError
 
 from qa_agent.store.db import (
@@ -47,6 +48,15 @@ UNENCODED_PASSWORD_URLS = [
     f"postgresql+psycopg://qa:ab@cd:{SENTINEL}@127.0.0.1:55441/qa_agent",
     f"postgresql+psycopg://qa:{SENTINEL}@{HOST_FRAGMENT}@127.0.0.1:55441/qa_agent",
 ]
+# REV-030 RS-1: an unencoded '@' followed by '/', '?k=' or '[', or a '/' in the username,
+# leaves no '@' in the host; the password tail lands in the database, query or host.
+RS1_URLS = [
+    f"postgresql+psycopg://qa:ab@{HOST_FRAGMENT}/{SENTINEL}@127.0.0.1:55441/qa_agent",
+    f"postgresql+psycopg://qa:ab@{HOST_FRAGMENT}?sslmode={SENTINEL}@127.0.0.1:55441/qa_agent",
+    f"postgresql+psycopg://qa:ab@[{SENTINEL}]@127.0.0.1:55441/qa_agent",
+    f"postgresql+psycopg://qa/x:{SENTINEL}@127.0.0.1:55441/qa_agent",
+]
+UNENCODED_PASSWORD_URLS += RS1_URLS
 
 
 def _chain_text(exc: BaseException) -> str:
@@ -95,6 +105,45 @@ def test_encoded_password_with_special_characters_is_accepted():
     url = database_url({DATABASE_URL_ENV: encoded})
     assert (url.host, url.port, url.password) == ("127.0.0.1", 55441, f"ab@cd:{SENTINEL}")
     assert SENTINEL not in redact_url(url)
+
+
+@pytest.mark.parametrize(
+    ("raw", "password"),
+    [
+        (
+            f"postgresql+psycopg://qa:ab%40{HOST_FRAGMENT}%2F{SENTINEL}%3F%5B"
+            "@127.0.0.1:55441/qa_agent",
+            f"ab@{HOST_FRAGMENT}/{SENTINEL}?[",
+        ),
+        ("postgresql+psycopg://qa@127.0.0.1:55441/qa_agent", None),
+        (
+            f"postgresql+psycopg://qa:ab%40{SENTINEL}@127.0.0.1:55441/qa_agent?sslmode=disable",
+            f"ab@{SENTINEL}",
+        ),
+    ],
+    ids=["encoded-at-slash-query-bracket", "no-password", "encoded-with-query"],
+)
+def test_encoded_or_passwordless_url_is_not_over_rejected(raw, password):
+    """RS-1 rule must not reject one '@' that ends a parsed userinfo."""
+    url = database_url({DATABASE_URL_ENV: raw})
+    assert (url.username, url.password) == ("qa", password)
+    assert (url.host, url.port, url.database) == ("127.0.0.1", 55441, "qa_agent")
+    shown = redact_url(raw)
+    assert shown == redact_url(url)
+    assert shown.startswith("postgresql+psycopg://qa") and "127.0.0.1:55441/qa_agent" in shown
+    assert SENTINEL not in shown and HOST_FRAGMENT not in shown
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [UNENCODED_PASSWORD_URLS[1], RS1_URLS[0], RS1_URLS[1], RS1_URLS[3]],
+    ids=["at-in-host", "at-slash", "at-query", "slash-in-username"],
+)
+def test_redact_url_object_with_stray_at_shows_no_credentials(raw):
+    """A URL object has no raw text; an '@' left in host, database or query still gives the
+    marker. (The '[...]' form leaves no '@' anywhere; only database_url's raw check stops it.)"""
+    shown = redact_url(make_url(raw))
+    assert shown == "<database URL with unencoded credentials>"
 
 
 def test_engine_repr_and_connect_error_hide_password():
