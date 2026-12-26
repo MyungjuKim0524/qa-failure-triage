@@ -1,9 +1,17 @@
 """Per-step output lines from a combined CI log (T-105) and from per-step files (FU-012)."""
 
+import pickle
+
+import pytest
+
 from qa_agent.evidence.step_logs import (
+    HEAD_LINES,
     MAX_LINE_CHARS,
     MAX_LINES_PER_STEP,
+    TAIL_LINES,
     UNKNOWN_STEP,
+    StepLines,
+    _Step,
     parse_combined_log,
     parse_step_logs,
 )
@@ -155,3 +163,98 @@ def test_step_file_keys_without_a_known_step_are_skipped() -> None:
     texts = {("", "S"): step_file("a"), ("J", ""): step_file("b"), ("J", UNKNOWN_STEP): "c"}
     assert parse_step_logs(texts) == {}
     assert parse_step_logs({("J", "S"): ""}) == {}
+
+
+# ------------------------------------------------- FU-013: head and tail, original numbers
+def test_the_values_fixed_by_dec_044() -> None:
+    assert (HEAD_LINES, TAIL_LINES, MAX_LINE_CHARS) == (400, 400, 400)
+    assert MAX_LINES_PER_STEP == HEAD_LINES + TAIL_LINES
+
+
+@pytest.mark.parametrize("total", [1, HEAD_LINES, HEAD_LINES + 1, MAX_LINES_PER_STEP])
+def test_a_step_of_at_most_head_plus_tail_lines_is_kept_whole(total: int) -> None:
+    text = step_file(*(f"l{i}" for i in range(1, total + 1)))
+    lines = parse_step_logs({("J", "S"): text})[("J", "S")]
+    assert lines == tuple(f"l{i}" for i in range(1, total + 1))
+    assert lines.numbers == tuple(range(1, total + 1))
+
+
+@pytest.mark.parametrize("total", [MAX_LINES_PER_STEP + 1, MAX_LINES_PER_STEP + 7, 3323, 20_000])
+def test_a_longer_step_keeps_the_first_and_the_last_lines_with_their_numbers(total: int) -> None:
+    text = step_file(*(f"l{i}" for i in range(1, total + 1)))
+    lines = parse_step_logs({("J", "S"): text})[("J", "S")]
+    kept = [*range(1, HEAD_LINES + 1), *range(total - TAIL_LINES + 1, total + 1)]
+    assert lines.numbers == tuple(kept)
+    assert lines == tuple(f"l{n}" for n in kept)
+    assert lines[-1] == f"l{total}"  # the real last line
+
+
+def test_numbers_count_printed_lines_only_and_the_echo_block_does_not_take_a_number() -> None:
+    texts = [f"a{i}" for i in range(1, 451)]
+    texts[200:200] = ["##[group]Run ./x.sh", "echo hidden", "##[endgroup]"]  # inside the head
+    texts += ["##[group]Run ./y.sh", "echo hidden too", "##[endgroup]"]
+    texts += [f"b{i}" for i in range(1, 501)]  # 950 printed lines in all
+    lines = parse_step_logs({("J", "S"): step_file(*texts)})[("J", "S")]
+    assert lines.numbers[-1] == 950 and lines[-1] == "b500"
+    assert lines[200] == "a201" and lines.numbers[200] == 201
+    assert lines.numbers[HEAD_LINES] == 551 and lines[HEAD_LINES] == "b101"
+    assert not any("hidden" in x for x in lines)
+
+
+def test_both_formats_give_the_same_lines_and_the_same_numbers() -> None:
+    steps = {
+        ("Frontend", "Unit"): ["##[group]Run npm test", "npm test", "##[endgroup]"]
+        + [f"\x1b[32m✓\x1b[0m test {i}" for i in range(1, 3200)]
+        + ["FAIL src/a.test.tsx > A > breaks", "##[error]Process completed with exit code 1."],
+        ("Backend", "Tests"): [f"t{i}" for i in range(1, 900)],
+        ("E2E", "Short"): ["one", "two"],
+    }
+    # Interleave the steps of the combined log so each step's numbering is its own.
+    combined_lines = []
+    longest = max(len(v) for v in steps.values())
+    for i in range(longest):
+        for (job, step), texts in steps.items():
+            if i < len(texts):
+                combined_lines.append(line(job, step, texts[i]))
+    combined = parse_combined_log("\n".join(combined_lines))
+    per_step = parse_step_logs({k: step_file(*v) for k, v in steps.items()})
+    assert per_step == combined
+    for key in steps:
+        assert per_step[key].numbers == combined[key].numbers
+    unit = per_step[("Frontend", "Unit")]
+    assert unit[-2:] == (
+        "FAIL src/a.test.tsx > A > breaks",
+        "##[error]Process completed with exit code 1.",
+    )
+    assert unit.numbers[-1] == 3201
+    assert per_step[("E2E", "Short")].numbers == (1, 2)
+
+
+def test_tail_lines_are_bounded_per_line_too() -> None:
+    texts = [f"h{i}" for i in range(HEAD_LINES)] + ["y" * 5000] * (TAIL_LINES + 10)
+    lines = parse_step_logs({("J", "S"): step_file(*texts)})[("J", "S")]
+    assert len(lines) == MAX_LINES_PER_STEP
+    assert max(len(x) for x in lines[HEAD_LINES:]) == MAX_LINE_CHARS
+
+
+def test_step_lines_must_have_one_rising_number_per_line() -> None:
+    with pytest.raises(ValueError):
+        StepLines(["a", "b"], [1])
+    with pytest.raises(ValueError):
+        StepLines(["a", "b"], [2, 2])
+    with pytest.raises(ValueError):
+        StepLines(["a"], [0])
+    kept = StepLines(["a", "b"], [1, 900])
+    assert kept == ("a", "b") and isinstance(kept, tuple)
+    copy = pickle.loads(pickle.dumps(kept))
+    assert copy == kept and copy.numbers == (1, 900)
+
+
+def test_the_tail_buffer_itself_is_bounded() -> None:
+    """REV-037 N-1: memory stays bounded while reading, not only in the result."""
+    step = _Step()
+    for i in range(1, 2001):
+        step.add(f"l{i}")
+    assert step.tail.maxlen == TAIL_LINES
+    assert len(step.tail) == TAIL_LINES
+    assert len(step.head) == HEAD_LINES

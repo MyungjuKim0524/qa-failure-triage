@@ -43,6 +43,7 @@ from qa_agent.evidence.pack_builder import (
     derive_test_file,
     pack_test_key,
 )
+from qa_agent.evidence.step_logs import TAIL_LINES, StepLines, parse_step_logs
 from qa_agent.guardrails.sanitizer import Sanitizer
 from qa_agent.guardrails.validator import file_segment_of_test_key, pack_paths
 from qa_agent.rules.classify import ClusterKind, FailureCluster, classify
@@ -1295,3 +1296,129 @@ def test_n9_a_source_cut_that_creates_a_finding_ends_without_it() -> None:
         assert SANITIZER.detect(built.pack.model_dump_json()) == [], lead
         assert_sources_are_final(built, lead)
     assert cut_into_it  # some leads really cut the source
+
+
+# ============================================ FU-013: head + tail lines, original line numbers
+VITEST_STEP = ("Frontend", "Run Vitest")
+FAIL_LINE = f"FAIL {FRONT_FILE} > {FRONT_NAME}"
+
+
+def kept_step(key: tuple[str, str], total: int, marks: Mapping[int, str]) -> StepLines:
+    """Lines 1..total of one step file (``output line <n>``, ``marks`` replace some), as
+    ``parse_step_logs`` keeps them: head and tail with original numbers."""
+    texts = [marks.get(n, f"output line {n}") for n in range(1, total + 1)]
+    body = "".join(f"2026-01-01T00:00:00.0Z {t}\n" for t in texts)
+    return parse_step_logs({key: body})[key]
+
+
+def log_item(built):
+    (log,) = [e for e in built.pack.evidence if e.kind is EvidenceKind.LOG_EXCERPT]
+    return log
+
+
+def assert_numbers_match_text(log, total: int, marks: Mapping[int, str]) -> tuple[int, int]:
+    first, last = line_range(log.source)
+    expected = [marks.get(n, f"output line {n}") for n in range(first, last + 1)]
+    assert log.text.splitlines() == expected  # every line sits at its original number
+    assert 1 <= first <= last <= total
+    return first, last
+
+
+def vitest_long_build(total: int, marks: Mapping[int, str], **limits):
+    ev, cluster, judged = vitest_run()
+    logs = {VITEST_STEP: kept_step(VITEST_STEP, total, marks)}
+    return builder(standard_diff(), **limits).build(
+        cluster, evidence=ev, judged=judged, change=CHANGE, step_logs=logs
+    )
+
+
+def test_fu013_a_step_cluster_window_is_the_real_last_lines() -> None:
+    ev, judged, clusters = step_cluster_run()
+    step = next(c for c in clusters if c.kind is ClusterKind.STEP)
+    key = ("Backend", step.test_key.split("::")[2])
+    built = builder(standard_diff()).build(
+        step, evidence=ev, judged=judged, change=CHANGE, step_logs={key: kept_step(key, 1000, {})}
+    )
+    log = log_item(built)
+    assert log.source == "log:Backend/Run integration tests#L971-L1000"  # not L371-L400 (N-4)
+    assert assert_numbers_match_text(log, 1000, {}) == (971, 1000)
+
+
+@pytest.mark.parametrize(
+    ("at", "window"),
+    [
+        (3000, (2992, 3021)),  # inside the tail
+        (3300 - TAIL_LINES + 1, (2901, 2930)),  # first tail line: the window does not reach back
+        (3295, (3271, 3300)),  # near the end
+        (400, (371, 400)),  # last head line: the window does not reach forward into the tail
+        (50, (42, 71)),  # inside the head, as before
+    ],
+)
+def test_fu013_a_test_window_has_original_numbers_and_stays_in_head_or_tail(at, window) -> None:
+    marks = {at: FAIL_LINE}
+    log = log_item(vitest_long_build(3300, marks))
+    assert assert_numbers_match_text(log, 3300, marks) == window
+    assert FAIL_LINE in log.text
+
+
+def test_fu013_the_first_kept_line_naming_the_test_is_still_the_centre() -> None:
+    marks = {60: FAIL_LINE, 3100: FAIL_LINE}
+    log = log_item(vitest_long_build(3300, marks))
+    assert assert_numbers_match_text(log, 3300, marks) == (52, 81)
+
+
+def test_fu013_a_test_named_only_in_the_left_out_middle_gets_no_log_window() -> None:
+    built = vitest_long_build(3300, {1500: FAIL_LINE})
+    assert EvidenceKind.LOG_EXCERPT not in kinds(built)
+
+
+def test_fu013_a_step_window_never_spans_the_gap() -> None:
+    ev, judged, clusters = step_cluster_run()
+    step = next(c for c in clusters if c.kind is ClusterKind.STEP)
+    key = ("Backend", step.test_key.split("::")[2])
+    kept = StepLines(["a1", "a2", "a3", "z9", "z10"], [1, 2, 3, 9, 10])
+    built = builder(standard_diff()).build(
+        step, evidence=ev, judged=judged, change=CHANGE, step_logs={key: kept}
+    )
+    log = log_item(built)
+    assert log.source.endswith("#L9-L10") and log.text == "z9\nz10"
+
+
+def test_fu013_a_cut_tail_window_keeps_its_original_first_number() -> None:
+    marks = {3000 + i: "w" * 300 for i in range(1, 25)} | {3000: FAIL_LINE}
+    log = log_item(vitest_long_build(3300, marks, log_chars=1_100))
+    first, last = line_range(log.source)
+    assert log.text.endswith(TRUNCATED)
+    assert first == 2992 and last - first + 1 == lines_left(log.text)
+
+
+def test_fu013_the_classifier_reads_an_environment_signature_in_the_tail() -> None:
+    ev, judged, clusters = step_cluster_run()
+    step = next(c for c in clusters if c.kind is ClusterKind.STEP)
+    key = ("Backend", step.test_key.split("::")[2])
+    assert step.rule is None  # without a log nothing decides this step
+    signature = "server did not become ready in 60s"
+    in_tail = {key: kept_step(key, 3000, {2990: signature})}
+    in_middle = {key: kept_step(key, 3000, {1500: signature})}
+    (tail_step,) = [
+        c
+        for c in classify(POLICY, ev, judged, step_logs=in_tail).clusters
+        if c.test_key == step.test_key
+    ]
+    (middle_step,) = [
+        c
+        for c in classify(POLICY, ev, judged, step_logs=in_middle).clusters
+        if c.test_key == step.test_key
+    ]
+    assert tail_step.rule is not None and tail_step.rule.startswith("env:")
+    assert middle_step.rule is None  # the left-out middle is not read (bounded, DEC-044)
+
+
+# ---- REV-037 SF-1: a window that starts at the first output line keeps L1
+@pytest.mark.parametrize(("total", "at", "window"), [(23, 3, (1, 23)), (3300, 5, (1, 30))])
+def test_fu013_a_window_near_the_first_line_starts_at_line_1(total, at, window) -> None:
+    marks = {at: FAIL_LINE}
+    log = log_item(vitest_long_build(total, marks))
+    assert log.source.endswith(f"#L{window[0]}-L{window[1]}")
+    assert assert_numbers_match_text(log, total, marks) == window
+    assert log.text.splitlines()[0] == "output line 1"  # the first printed line is in the window

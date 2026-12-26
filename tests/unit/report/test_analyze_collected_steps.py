@@ -15,7 +15,7 @@ import run_folders as rf
 from qa_agent.collect.collector import INDEX_NAME, read_index, render_index
 from qa_agent.collect.importer import import_backup
 from qa_agent.collect.raw_store import RawStore
-from qa_agent.evidence.step_logs import MAX_LINE_CHARS, MAX_LINES_PER_STEP
+from qa_agent.evidence.step_logs import HEAD_LINES, MAX_LINE_CHARS, MAX_LINES_PER_STEP
 from qa_agent.llm import FakeProvider
 from qa_agent.report.cli import AnalyzeError, _job_folder, _load_run, analyze_run, fake_answer
 from qa_agent.rules.classify import DecidedBy
@@ -166,7 +166,34 @@ def test_step_file_lines_are_bounded(tmp_path: Path) -> None:
     lines = loaded.step_logs[FAILED_STEP]
     assert len(lines) == MAX_LINES_PER_STEP
     assert len(lines[0]) == MAX_LINE_CHARS
-    assert lines[-1] == f"line {MAX_LINES_PER_STEP - 2}"
+    # Head and tail with original numbers (FU-013, DEC-044): the long line is #1, "line i" #i+2.
+    assert lines[HEAD_LINES - 1] == f"line {HEAD_LINES - 2}"
+    assert lines[-1] == f"line {MAX_LINES_PER_STEP + 24}"
+    assert lines.numbers[HEAD_LINES - 1 : HEAD_LINES + 1] == (HEAD_LINES, HEAD_LINES + 27)
+    assert lines.numbers[-1] == MAX_LINES_PER_STEP + 26
+
+
+# ------------------------------------------------ FU-013: the tail of a long step, both formats
+def test_a_signature_at_the_end_of_a_long_step_is_read_in_both_formats(tmp_path: Path) -> None:
+    output = [f"progress {i}" for i in range(1, 3000)] + [ENV_LINE, "##[error]exit code 1"]
+    a, b = _same_as_combined(tmp_path, output)
+    assert b.classification == a.classification
+    cluster = _step_cluster(b)
+    assert cluster.decided_by is DecidedBy.RULE and cluster.rule is not None
+
+
+def test_a_long_step_pack_window_is_its_real_end_with_original_numbers(tmp_path: Path) -> None:
+    output = [f"progress {i}" for i in range(1, 3000)] + ["##[error]exit code 1"]  # 3000 lines
+    a, b = _same_as_combined(tmp_path, output, "fake")
+    cluster = _step_cluster(b)
+    assert cluster.decided_by is DecidedBy.NONE
+    pack_a, pack_b = a.packs[cluster.cluster_key].pack, b.packs[cluster.cluster_key].pack
+    assert pack_b == pack_a
+    (log,) = [e for e in pack_b.evidence if e.kind.value == "log_excerpt"]
+    assert log.source == f"log:{FAILED_STEP[0]}/{FAILED_STEP[1]}#L2971-L3000"
+    assert log.text.splitlines()[0] == "progress 2971"
+    assert log.text.splitlines()[-1] == "##[error]exit code 1"
+    assert b.report_path.read_bytes() == a.report_path.read_bytes()
 
 
 def test_files_the_index_does_not_name_are_not_read(tmp_path: Path, monkeypatch) -> None:
