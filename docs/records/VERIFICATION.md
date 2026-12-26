@@ -43,7 +43,7 @@
 | REV-034 | FU-012 수집 run 단계 로그 로더(`report/cli.py` `_load_run`, `evidence/step_logs.py`) | A | L2 | REVISE(blocker 0, should-fix 2 테스트만, nit 4, pre-existing 1) → 1회차 → Main 재확인 PASS(DEC-045) | PR #86, `207b723` |
 | REV-035 | T-302 적재 리포지토리·`qa-agent db rebuild` | D | L2 | REVISE(blocker 0, should-fix 4, nit 10) → 1회차(FU-013 뒤) | (병합 전) |
 | REV-036 | T-207b REVISE 1회차 재검수(B-1 PR base, SF-1 limiter, 전송 게이트 회귀) | E | L2 + 외부 전송 게이트 | PASS(blocker 0, should-fix 0, nit 5) | PR #88, `72db528` |
-| REV-037 | FU-013 step 로그 앞+뒤 줄 유지(`evidence/step_logs.py`, `pack_builder.py`) | A | L2 | REVISE(blocker 0, should-fix 1 테스트만, nit 3) → 1회차 | (병합 전) |
+| REV-037 | FU-013 step 로그 앞+뒤 줄 유지(`evidence/step_logs.py`, `pack_builder.py`) | A | L2 | REVISE(blocker 0, should-fix 1 테스트만, nit 3) → 1회차 → Main 재확인 PASS(DEC-045) | PR #91, `cbe0241` |
 | MEAS-001 | T-108 스파이크 측정(v0.2) | U + 분석 세션 | L2 | 측정 완료, 미측정 항목 있음 | N/A(문서 기록) |
 | MEAS-002 | T-109b·T-112 실제 호출(v0.2, 합성만) | U + Main | L2 + 외부 전송 경로 | 측정 완료, AC-025 PASS, SEC-003 릴리즈 경로 "막힘" | N/A(문서 기록) |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
@@ -1926,6 +1926,7 @@
   - N-2는 FU-014 행에 주의 한 줄로 남긴다(로더를 옮길 때 StepLines 유지 동치 테스트).
   - N-3(보관본 로그의 글자형 `^[[` ANSI)은 FU-013 전부터 있던 동작이고 규칙 결과를 바꾸지 않는다. BL-037로 둔다.
   - 재검수: diff가 테스트만이면 Main이 변이 X3·X1 KILLED를 직접 확인하고 닫는다(DEC-045).
+- **1회차 수정·Main 재확인(2026-12-27, DEC-045)**: 커밋 `9e7867e`는 `tests/unit/evidence/test_pack_builder.py`·`test_step_logs.py`만 바꿨다(+21, `src/` 변경 0). 구현 세션 결과는 ruff 통과, pytest 3340 passed / 5 skipped, 소켓 차단 tests/unit/evidence 172 passed, 추가 줄 비밀 스캔 0, MANIFEST 145 OK, 브랜치 CI 51972197640 success다. Main이 `review-b-fu006`을 `9e7867e`로 옮겨 `mutate_x3.py`(X3)와 `mutate.py`(X1)를 돌렸고, 둘 다 KILLED였으며 worktree는 깨끗했다. 판정은 PASS다. PR #91로 병합했다(`cbe0241`, push CI 51974258097 success). 병합된 main에서 ruff 통과, pytest 3340 passed / 5 skipped, MANIFEST 145 OK, T-208 1-a(dev B-CI·B1 `--llm none`) predictions sha256 `2693f199143f5e20c1bc7ed2a0d86c2c70f8a77922c8385b4b9120d365ff8f45`였다.
 - **증거**: `D:\dev-tmp\review-b-fu013\REVIEW-report.md`, `mutate-out.txt`, `out/`
 
 ## 병렬 실행 지표 (DEC-014, 줄기 A·B·C 첫 Task)
