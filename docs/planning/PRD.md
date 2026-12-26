@@ -158,7 +158,7 @@ CI 연동 (REQ-013, MVP 이후 선택)
 | REQ-012 | 031~033, 049~050 | T-202, T-207, T-209 | TST-EVL-* |
 | REQ-013 | 045~046 | T-405 | TST-CI-* |
 | REQ-014 | 047 | T-404a | TST-CI-* |
-| NFR-006 | 048 | T-109b, T-402 | TST-RPL-* |
+| NFR-006 | 048 | T-109b, T-402 | TST-RPL-*: `tests/unit/llm/test_replay.py`(재생·키·소켓 차단·미등록 오류), `tests/unit/llm/test_replay_files.py`(녹화본 내용 검사), `tests/unit/llm/test_llm_cli.py`의 재생 테스트(CLI 재생 표시). 리포트 표시는 BL-026·T-402 |
 | PRIV/SEC | 034~044 | T-106, T-109, T-110, T-305, T-404 | TST-GRD-*, TST-SEC-* |
 
 ## 미정·충돌 / 범위 제외 / 승인 상태

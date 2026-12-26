@@ -95,6 +95,11 @@ tests/         unit/, golden/, fixtures/(백업에서 잘라낸 최소 파일)
   - 응답 텍스트 위치(정본): `outputs[0].outputs[0].results.message.text`. 같은 답이 다른 경로에도 있으나 일부는 줄바꿈이 바뀌어 있어 쓰지 않는다.
   - 텍스트는 코드 펜스(```` ```json … ``` ````) 하나로 전체가 감싸져 온다(파서 Stringify, 실측 7/7). **텍스트 전체가 펜스 하나일 때만** 벗긴다. 본문 중간에서 JSON을 찾아내지 않는다.
   - `guardrail`은 플랫폼 자체 입력·출력 검사 결과다. `guardrail.blocked`가 true이면 답으로 쓰지 않는다(`PROVIDER_INVALID`, 재시도 없음). 플랫폼 검사는 이 프로젝트의 가드레일을 대체하지 않는다.
+  - `guardrail`이 없으면 기존대로 답 경로를 본다(플랫폼 검사는 보조 신호이고 답은 항상 출력 가드레일을 거친다). `guardrail`이 있는데 객체가 아니거나 `blocked`가 bool이 아니면 `PROVIDER_INVALID`(`GUARDRAIL_UNREADABLE`, 2xx 비정상 본문처럼 1회 재시도)다. 기록에는 상태 코드 요약만 남긴다(id·checksum·모델명 제외). `blocked=false`인데 `action`이 `allow`가 아닌 경우는 측정 전이라 기록만 한다(BL-030).
+  - 본문은 위 3필드뿐이다. payload가 정확히 `str`이 아니면 보내지 않는다(`PAYLOAD_NOT_STR`, INC-001).
+  - 응답 진단: content-type·server 헤더(허용 문자 100자, 아니면 `?`), 본문 크기, 4xx 오류 본문(16KB까지)의 짧은 오류 코드만 남긴다. 본문 내용은 남기지 않는다.
+  - 재생(DEC-018): `ReplayProvider`는 guarded_send가 보내는 payload의 SHA-256(= 감사 `pack_sha256` = 분석 `input_hash`)으로 녹화본을 찾는다. 녹화본 형식은 `qa-agent-replay/1`(정본 텍스트 + 메타데이터, `examples/replay/`)이다. pack 직렬화·Sanitizer·출력 계약이 바뀌면 다시 녹화한다. 녹화에 없는 pack은 `REPLAY_NOT_RECORDED`(PROVIDER_ERROR, 네트워크 없음)다.
+  - 실제 호출 CLI(`qa-agent llm call`, 결과 `qa-agent-llm-call/1`)는 원문 `text`를 출력 가드레일이 검사한 `output`과 같은 내용일 때만 남긴다. 기준은 펜스 하나 제거(Validator와 같은 규칙), 모든 깊이의 중복 키 거부, 파싱 결과가 `output`과 같음이다. 아니면 `text=null`과 `text_dropped`(`NOT_ACCEPTED`·`OUTPUT_MASKED`·`NOT_CANONICAL`)를 남긴다. 결과와 이번 실행이 덧붙인 로그 줄은 두 가지를 검사한다. 키·URL·host·사용자 폴더·계정·PC 이름은 직렬화 텍스트에서 원문·JSON 이스케이프로, 대소문자 무시로 본다. 로컬 경로 모양(드라이브·UNC·사용자 폴더)은 디코드된 문자열 키·값에서 본다. 로그는 줄마다 디코드하고, JSON이 아닌 줄은 원문으로 본다. 걸리면 결과를 쓰지 않고 exit 3이다. 고정 검사 이름(`secret-key`·`secret-url`·`secret-host`·`secret-env-<변수>`·`local-path-drive`·`local-path-unc`·`local-path-user`, 값 없음)과 로그 파일 이름, 공유 금지 안내만 출력한다. 로그는 지우지 않는다(AC-037). `--out`은 저장소 루트(`.git` 또는 `pyproject.toml`) 기준 `data/` 아래만 허용한다. LIVE는 sanitizer 설정에 `QA_BEMYAGENT_API_KEY`가 있어야 한다. 실행 절차는 DEPLOYMENT 10-2(T-109b, REV-022~025).
   - 응답의 `outputs[0].inputs.input_value`에 보낸 pack이 그대로 되돌아온다. 응답 전체를 저장하지 않고 텍스트와 필요한 메타데이터만 남긴다.
 - **버전 고정**: 평가할 때는 릴리즈별 주소(`<slug>-<hash>`)를 사용해 모델과 프롬프트를 고정한다.
 
