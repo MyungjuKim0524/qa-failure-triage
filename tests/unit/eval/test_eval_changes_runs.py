@@ -3,6 +3,7 @@ the B2 pack. No network: the GitHub client is a stub that answers from a dict.""
 
 from __future__ import annotations
 
+import inspect
 import json
 from pathlib import Path
 from typing import Any
@@ -13,7 +14,14 @@ import pytest
 from qa_agent.collect.github_client import GitHubError
 from qa_agent.domain.models import EvidencePack
 from qa_agent.eval.b2 import B2_MAX_CHARS, B2_SOURCE, B2PackError, build_b2_pack
-from qa_agent.eval.changes import METHOD_PR, METHOD_PUSH, GitHubChanges, MemoDiff
+from qa_agent.eval.changes import (
+    METHOD_PR,
+    METHOD_PUSH,
+    PR_ANCESTOR,
+    PR_HEAD_EQUAL,
+    GitHubChanges,
+    MemoDiff,
+)
 from qa_agent.eval.runs import (
     RunRefError,
     load_facts,
@@ -21,6 +29,7 @@ from qa_agent.eval.runs import (
     printed_lines,
     run_dir_of,
 )
+from qa_agent.evidence.pack_builder import PackLimits
 from qa_agent.guardrails.sanitizer import Sanitizer
 
 SHA = {k: k * 40 for k in "abcdef"}
@@ -48,39 +57,63 @@ def _facts(tmp_path: Path, run: rf.Run) -> Any:
 
 
 RUNS = f"/repos/{rf.LAB_REPO}/actions/runs"
+PULLS = f"/repos/{rf.LAB_REPO}/pulls"
+OWNER = rf.LAB_REPO.split("/")[0]
+# What GitHub answers (REV-033 B-1, GET copies): a run payload lists no PR once the PR is
+# closed, and ``commits/{sha}/pulls`` leaves closed unmerged PRs out.
+SAME_REPO = {"full_name": rf.LAB_REPO, "owner": {"login": OWNER}}
+
+
+def _workflow_run(**fields: Any) -> dict[str, Any]:
+    """One entry of ``/actions/workflows/{id}/runs`` in the real shape (push on this repo)."""
+    return {
+        "event": "push",
+        "head_branch": "inj/sample",
+        "conclusion": "success",
+        "head_repository": {"full_name": rf.LAB_REPO},
+    } | fields
+
+
+def _pr_run(**fields: Any) -> dict[str, Any]:
+    """``/actions/runs/{id}`` of a PR run in the real shape (closed PR: empty list)."""
+    return {
+        "event": "pull_request",
+        "head_branch": "inj/sample",
+        "head_sha": rf.HEAD,
+        "pull_requests": [],
+        "repository": SAME_REPO,
+        "head_repository": SAME_REPO,
+    } | fields
+
+
+def _pull(number: int, head: str, **fields: Any) -> dict[str, Any]:
+    """One entry of ``/pulls?state=all&head=<owner>:<branch>`` in the real shape."""
+    return {
+        "number": number,
+        "state": "closed",
+        "merged_at": None,
+        "head": {"sha": head, "ref": "inj/sample", "repo": {"full_name": rf.LAB_REPO}},
+        "base": {"sha": SHA["e"], "ref": "main", "repo": {"full_name": rf.LAB_REPO}},
+    } | fields
+
+
+def _merge_base() -> dict[str, Any]:
+    return {
+        f"/repos/{rf.LAB_REPO}/compare/{SHA['e']}...{rf.HEAD}": {
+            "merge_base_commit": {"sha": SHA["f"]}
+        }
+    }
 
 
 def test_push_base_is_the_previous_successful_run_on_the_branch(tmp_path: Path) -> None:
     facts = _facts(tmp_path, rf.Run(7001, event="push"))
     earlier = [
-        {
-            "id": 6999,
-            "created_at": "2025-12-31T10:00:00Z",
-            "head_sha": SHA["a"],
-            "head_branch": "inj/sample",
-            "conclusion": "success",
-        },
-        {
-            "id": 7000,
-            "created_at": "2025-12-31T12:00:00Z",
-            "head_sha": SHA["b"],
-            "head_branch": "inj/sample",
-            "conclusion": "success",
-        },
-        {
-            "id": 6998,
-            "created_at": "2025-12-31T13:00:00Z",
-            "head_sha": SHA["c"],
-            "head_branch": "other",
-            "conclusion": "success",
-        },
-        {
-            "id": 7002,
-            "created_at": "2026-01-02T00:00:00Z",
-            "head_sha": SHA["d"],
-            "head_branch": "inj/sample",
-            "conclusion": "success",
-        },
+        _workflow_run(id=6999, created_at="2025-12-31T10:00:00Z", head_sha=SHA["a"]),
+        _workflow_run(id=7000, created_at="2025-12-31T12:00:00Z", head_sha=SHA["b"]),
+        _workflow_run(
+            id=6998, created_at="2025-12-31T13:00:00Z", head_sha=SHA["c"], head_branch="other"
+        ),
+        _workflow_run(id=7002, created_at="2026-01-02T00:00:00Z", head_sha=SHA["d"]),
     ]
     client = StubClient(
         {
@@ -108,6 +141,31 @@ def test_push_without_an_earlier_success_has_no_base(tmp_path: Path) -> None:
     assert (result.base, result.reason) == (None, "no_previous_success")
 
 
+@pytest.mark.parametrize(
+    "later",
+    [
+        {"conclusion": "failure"},  # REV-033 H01: only a successful run is a base
+        {"event": "pull_request"},  # N-7: a PR run of a branch with the same name
+        {"head_repository": {"full_name": "someone-else/example-lab"}},  # N-7: a fork's run
+        {"head_repository": None},  # N-7: no head repository, not taken as this repository
+    ],
+)
+def test_push_base_skips_failed_pr_and_fork_runs(tmp_path: Path, later: dict[str, Any]) -> None:
+    facts = _facts(tmp_path, rf.Run(7001, event="push"))
+    earlier = [
+        _workflow_run(id=7000, created_at="2025-12-31T12:00:00Z", head_sha=SHA["b"]),
+        _workflow_run(id=6997, created_at="2025-12-31T23:00:00Z", head_sha=SHA["c"]) | later,
+    ]
+    client = StubClient(
+        {
+            f"{RUNS}/7001": {"workflow_id": 55, "created_at": "2026-01-01T00:00:00Z"},
+            f"/repos/{rf.LAB_REPO}/actions/workflows/55/runs": {"workflow_runs": earlier},
+        }
+    )
+    result = GitHubChanges(client).base_for(facts)  # type: ignore[arg-type]
+    assert (result.base, result.method) == (SHA["b"], METHOD_PUSH)
+
+
 def test_pr_base_is_the_merge_base(tmp_path: Path) -> None:
     facts = _facts(tmp_path, rf.Run(7001))
     pr = {"head": {"sha": rf.HEAD}, "base": {"sha": SHA["e"], "ref": "main"}}
@@ -123,32 +181,141 @@ def test_pr_base_is_the_merge_base(tmp_path: Path) -> None:
     assert (result.base, result.method) == (SHA["f"], METHOD_PR)
 
 
-def test_closed_pr_is_found_through_the_commit(tmp_path: Path) -> None:
+def test_merged_pr_is_found_through_the_head_branch(tmp_path: Path) -> None:
+    """A merged PR is closed, so the run payload no longer lists it (real shape); the PR list
+    of the head branch does. (Was ``test_closed_pr_is_found_through_the_commit``, whose
+    premise that ``commits/{sha}/pulls`` returns closed PRs did not hold, REV-033 B-1.)"""
     facts = _facts(tmp_path, rf.Run(7001))
-    pr = {"head": {"sha": rf.HEAD}, "base": {"sha": SHA["e"]}}
+    merged = _pull(21, rf.HEAD, merged_at="2026-01-01T01:00:00Z")
+    other_branch = _pull(22, rf.HEAD) | {"head": {"sha": rf.HEAD, "ref": "other"}}
+    client = StubClient({f"{RUNS}/7001": _pr_run(), PULLS: [merged, other_branch], **_merge_base()})
+    result = GitHubChanges(client).base_for(facts)  # type: ignore[arg-type]
+    assert (result.base, result.method, result.reason) == (SHA["f"], METHOD_PR, None)
+    assert (result.pull_request, result.pull_request_rule) == (21, PR_HEAD_EQUAL)
+    path, params = client.requests[1]
+    assert path == PULLS
+    assert params == {"state": "all", "head": f"{OWNER}:inj/sample", "per_page": 100}
+    assert all("/commits/" not in path for path, _ in client.requests)
+
+
+# ---------------------------------------------- PR base in the real GitHub shape (REV-033 B-1)
+def test_closed_unmerged_pr_with_the_run_head_is_the_pr(tmp_path: Path) -> None:
+    """(a) The lab shape: every INJ PR is closed without merge and its head is the run head."""
+    facts = _facts(tmp_path, rf.Run(7001))
     client = StubClient(
         {
-            f"{RUNS}/7001": {"pull_requests": []},
-            f"/repos/{rf.LAB_REPO}/commits/{rf.HEAD}/pulls": [pr, {"head": {"sha": SHA["a"]}}],
-            f"/repos/{rf.LAB_REPO}/compare/{SHA['e']}...{rf.HEAD}": {
-                "merge_base_commit": {"sha": SHA["f"]}
-            },
+            f"{RUNS}/7001": _pr_run(),
+            f"/repos/{rf.LAB_REPO}/commits/{rf.HEAD}/pulls": [],  # what GitHub answers
+            PULLS: [_pull(15, rf.HEAD)],
+            **_merge_base(),
         }
     )
-    assert GitHubChanges(client).base_for(facts).base == SHA["f"]  # type: ignore[arg-type]
+    result = GitHubChanges(client).base_for(facts)  # type: ignore[arg-type]
+    assert (result.base, result.method) == (SHA["f"], METHOD_PR)
+    assert (result.pull_request, result.pull_request_rule) == (15, PR_HEAD_EQUAL)
+
+
+def test_pr_whose_head_moved_on_is_found_as_a_descendant(tmp_path: Path) -> None:
+    """(b) SUT PR #27/#29 shape: commits were pushed after the run, so the PR head is ahead of
+    the run head. A PR of the branch whose head is not a descendant is not taken."""
+    facts = _facts(tmp_path, rf.Run(7001))
+    compare = f"/repos/{rf.LAB_REPO}/compare/{rf.HEAD}..."
+    client = StubClient(
+        {
+            f"{RUNS}/7001": _pr_run(),
+            PULLS: [_pull(26, SHA["c"]), _pull(27, SHA["d"])],
+            f"{compare}{SHA['c']}": {"status": "diverged", "ahead_by": 1, "behind_by": 2},
+            f"{compare}{SHA['d']}": {"status": "ahead", "ahead_by": 8, "behind_by": 0},
+            **_merge_base(),
+        }
+    )
+    result = GitHubChanges(client).base_for(facts)  # type: ignore[arg-type]
+    assert (result.base, result.method) == (SHA["f"], METHOD_PR)
+    assert (result.pull_request, result.pull_request_rule) == (27, PR_ANCESTOR)
+
+
+@pytest.mark.parametrize(
+    "compare",
+    [
+        {"status": "behind", "ahead_by": 0, "behind_by": 3},
+        {"status": "ahead", "ahead_by": 1, "behind_by": 2},  # inconsistent: still not taken
+    ],
+)
+def test_pr_head_behind_the_run_head_is_not_taken(tmp_path: Path, compare: dict[str, Any]) -> None:
+    facts = _facts(tmp_path, rf.Run(7001))
+    client = StubClient(
+        {
+            f"{RUNS}/7001": _pr_run(),
+            PULLS: [_pull(27, SHA["d"])],
+            f"/repos/{rf.LAB_REPO}/compare/{rf.HEAD}...{SHA['d']}": compare,
+        }
+    )
+    result = GitHubChanges(client).base_for(facts)  # type: ignore[arg-type]
+    assert (result.base, result.reason) == (None, "no_pull_request")
+
+
+@pytest.mark.parametrize("ancestors", [False, True])
+def test_two_prs_of_the_branch_are_not_unique(tmp_path: Path, ancestors: bool) -> None:
+    """(c) The branch was used for two PRs: never guess which one the run belongs to."""
+    facts = _facts(tmp_path, rf.Run(7001))
+    heads = [SHA["c"], SHA["d"]] if ancestors else [rf.HEAD, rf.HEAD]
+    routes: dict[str, Any] = {
+        f"{RUNS}/7001": _pr_run(),
+        PULLS: [_pull(30, heads[0]), _pull(31, heads[1])],
+    }
+    for head in heads:
+        routes[f"/repos/{rf.LAB_REPO}/compare/{rf.HEAD}...{head}"] = {
+            "status": "ahead",
+            "behind_by": 0,
+        }
+    client = StubClient(routes)
+    result = GitHubChanges(client).base_for(facts)  # type: ignore[arg-type]
+    assert (result.base, result.reason) == (None, "pull_request_not_unique")
+
+
+@pytest.mark.parametrize(
+    "head_repository",
+    [{"full_name": "someone-else/example-lab", "owner": {"login": "someone-else"}}, None],
+)
+def test_fork_pr_run_is_refused(tmp_path: Path, head_repository: Any) -> None:
+    """(d) Only a run of a branch of this repository is looked up (no PR list request)."""
+    facts = _facts(tmp_path, rf.Run(7001))
+    client = StubClient({f"{RUNS}/7001": _pr_run(head_repository=head_repository)})
+    result = GitHubChanges(client).base_for(facts)  # type: ignore[arg-type]
+    assert (result.base, result.reason) == (None, "pull_request_from_fork")
+    assert [path for path, _ in client.requests] == [f"{RUNS}/7001"]
+
+
+@pytest.mark.parametrize(
+    "routes",
+    [
+        {f"{RUNS}/7001": _pr_run(head_repository={"full_name": rf.LAB_REPO})},  # no owner
+        {
+            f"{RUNS}/7001": _pr_run(),
+            PULLS: [{k: v for k, v in _pull(15, rf.HEAD).items() if k != "base"}],
+        },
+        {f"{RUNS}/7001": {k: v for k, v in _pr_run().items() if k != "head_branch"}},
+    ],
+)
+def test_malformed_pr_payload_fails_closed(tmp_path: Path, routes: dict[str, Any]) -> None:
+    """(e) REV-033 H04: a payload without the fields read is a GitHub error, never a base."""
+    facts = _facts(tmp_path, rf.Run(7001))
+    result = GitHubChanges(StubClient(routes)).base_for(facts)  # type: ignore[arg-type]
+    assert (result.base, result.reason) == (None, "github_error:KeyError")
+
+
+def test_pr_list_that_is_not_a_list_fails_closed(tmp_path: Path) -> None:
+    facts = _facts(tmp_path, rf.Run(7001))
+    client = StubClient({f"{RUNS}/7001": _pr_run(), PULLS: {"message": "x"}})
+    result = GitHubChanges(client).base_for(facts)  # type: ignore[arg-type]
+    assert (result.base, result.reason) == (None, "github_error:TypeError")
 
 
 @pytest.mark.parametrize(
     ("routes", "reason"),
     [
         ({f"{RUNS}/7001": GitHubError("HTTP 500 for x", 500)}, "github_error:GitHubError"),
-        (
-            {
-                f"{RUNS}/7001": {"pull_requests": []},
-                f"/repos/{rf.LAB_REPO}/commits/{rf.HEAD}/pulls": [],
-            },
-            "no_pull_request",
-        ),
+        ({f"{RUNS}/7001": _pr_run(), PULLS: []}, "no_pull_request"),
         (
             {f"{RUNS}/7001": {"pull_requests": [{"head": {"sha": rf.HEAD}, "base": {"sha": "x"}}]}},
             "pull_request_base_not_a_sha",
@@ -280,6 +447,12 @@ def _skeleton() -> EvidencePack:
 
 def _sanitizer() -> Sanitizer:
     return Sanitizer.from_config(rf.SANITIZER, {})
+
+
+def test_b2_limit_is_the_b3_pack_limit() -> None:
+    """REV-033 N-5 (B01): B2 and B3 send packs of the same size limit (TASKS ③)."""
+    assert B2_MAX_CHARS == PackLimits().max_chars
+    assert inspect.signature(build_b2_pack).parameters["max_chars"].default == B2_MAX_CHARS
 
 
 def test_b2_pack_keeps_the_tail_within_the_b3_limit() -> None:

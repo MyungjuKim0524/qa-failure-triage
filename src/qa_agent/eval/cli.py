@@ -10,7 +10,11 @@ if a freeze file exists it must agree with them.
 ``bemyagent`` for B2/B3, which also need ``--diff-source github`` (read-only GitHub API,
 ``QA_GITHUB_TOKEN``). The be-myagent settings are read only after the split gate passed. The
 GT-REAL backup is ``--archive-root`` (default ``evidence-archive``), the collected lab runs are
-``--inj-store`` (default ``data/raw/MyungjuKim0524/AcademyMessageManager-lab``).
+``--inj-store`` (default ``data/raw/MyungjuKim0524/AcademyMessageManager-lab``). ``--llm bemyagent``
+also needs the freeze record (``--freeze-file``, default ``<labels>.freeze.json``) with the
+same two hashes: fresh hashes of an edited split cannot open a live run (REV-033 N-2,
+DEC-043 5). The summary warns when NO_BASE_DIFF exceeds 1/3 of the LLM-routed cases (DEC-041
+re-review; the exit code stays 0).
 """
 
 from __future__ import annotations
@@ -23,15 +27,19 @@ from qa_agent.collect.github_client import GitHubClient, GitHubError
 from qa_agent.eval.changes import ChangeSource, GitHubChanges
 from qa_agent.eval.dataset import (
     SPLITS,
+    Dataset,
     DatasetError,
     LabelFreezeError,
+    default_freeze_path,
     freeze,
     load_dataset,
+    read_freeze,
 )
 from qa_agent.eval.records import NO_BASE_DIFF, load_predictions
 from qa_agent.eval.runner import (
     CONFIRM_PREFIX,
     MAX_REPEATS,
+    NO_BASE_DIFF_SHARE,
     RUN_CONDITIONS,
     RunConfig,
     RunnerError,
@@ -197,6 +205,11 @@ def _run_command(args: argparse.Namespace) -> int:
     except DatasetError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    if args.llm == "bemyagent":  # before any setting is read (REV-033 N-2, DEC-043 5)
+        problem = _freeze_record_problem(args, dataset)
+        if problem is not None:
+            print(f"REFUSED: {problem}", file=sys.stderr)
+            return 2
     config = RunConfig(
         split=args.split,
         conditions=tuple(args.condition),
@@ -237,9 +250,34 @@ def _run_command(args: argparse.Namespace) -> int:
         f"  planned analyses={record['plan']} provider calls={outcome.provider_calls}"
         f" not sent {NO_BASE_DIFF}={len(record['not_sent'][NO_BASE_DIFF])}"
     )
+    share = record.get(NO_BASE_DIFF_SHARE)
+    if share is not None and share["exceeds_one_third"]:
+        print(
+            f"  WARNING: {NO_BASE_DIFF} {share['no_base_diff']}/{share['llm_cases']} exceeds 1/3"
+            " of the LLM-routed cases (DEC-041 re-review)"
+        )
     print(f"  predictions sha256={record['predictions_sha256']} rows={record['predictions_rows']}")
     print(f"  output: {args.out}")
     return 0
+
+
+def _freeze_record_problem(args: argparse.Namespace, dataset: Dataset) -> str | None:
+    """A live run needs the freeze record, and its hashes must be the dataset's."""
+    path = args.freeze_file or default_freeze_path(args.labels)
+    try:
+        record = read_freeze(path)
+    except FileNotFoundError:
+        return (
+            "--llm bemyagent needs the freeze record of the labels (eval freeze); nothing was sent"
+        )
+    except LabelFreezeError:
+        return "--llm bemyagent: the freeze record cannot be read; nothing was sent"
+    if (record.labels_sha256, record.splits_sha256) != (
+        dataset.labels_sha256,
+        dataset.splits_sha256,
+    ):
+        return "--llm bemyagent: the freeze record does not match the labels; nothing was sent"
+    return None
 
 
 class _Resources:

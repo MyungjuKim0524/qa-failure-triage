@@ -13,10 +13,13 @@ from pydantic import ValidationError
 from qa_agent.collect.importer import import_backup
 from qa_agent.collect.raw_store import RawStore
 from qa_agent.domain.models import Category, EvidencePack
+from qa_agent.eval import runner
+from qa_agent.eval.changes import METHOD_PR, PR_ANCESTOR, BaseResult
 from qa_agent.eval.dataset import Dataset, load_dataset
 from qa_agent.eval.records import NO_BASE_DIFF, RUN_CLUSTER_LIMIT, load_predictions
 from qa_agent.eval.runner import (
     CALLS_FILE,
+    NO_BASE_DIFF_SHARE,
     PREDICTIONS_FILE,
     RECORD_FILE,
     GateError,
@@ -26,7 +29,9 @@ from qa_agent.eval.runner import (
     _output_problem,
     run_evaluation,
 )
+from qa_agent.eval.runs import parse_run_ref, read_role, run_dir_of
 from qa_agent.eval.scorer import render_result, score
+from qa_agent.llm import CallLimiter
 from qa_agent.llm.fake import FakeProvider
 from qa_agent.llm.provider import ProviderReply
 
@@ -478,3 +483,92 @@ def test_b2_and_b3_need_a_change_source(world: rf.World, tmp_path: Path) -> None
         run_evaluation(
             _dataset(world), _config(world, tmp_path / "out"), provider_factory=Factory()
         )
+
+
+# ------------------------------------------------------------- REVISE 1 (REV-033 SF-1, nits)
+def test_one_call_limiter_is_shared_by_every_b2_and_b3_analysis(
+    world: rf.World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """SF-1 (SEC-002, AC-040): the per-minute cap holds across the whole evaluation, so every
+    B2 analyzer and every B3 analyze_run get the same CallLimiter object."""
+    seen: list[tuple[str, Any]] = []
+    real_analyzer, real_analyze_run = runner.TriageAnalyzer, runner.analyze_run
+
+    def analyzer(*args: Any, **kwargs: Any) -> Any:
+        seen.append(("B2", kwargs["limiter"]))
+        return real_analyzer(*args, **kwargs)
+
+    def analyze(*args: Any, **kwargs: Any) -> Any:
+        if kwargs.get("llm") != "none":
+            seen.append(("B3", kwargs["limiter"]))
+        return real_analyze_run(*args, **kwargs)
+
+    monkeypatch.setattr(runner, "TriageAnalyzer", analyzer)
+    monkeypatch.setattr(runner, "analyze_run", analyze)
+    outcome = _run(world, tmp_path / "out", "test", repeats=2)
+    kinds = [kind for kind, _ in seen]
+    assert kinds.count("B2") == 2 * 3 and kinds.count("B3") == 2 * 3  # 3 LLM cases, 3 runs
+    limiters = {id(limiter) for _, limiter in seen}
+    assert len(limiters) == 1 and isinstance(seen[0][1], CallLimiter)
+    assert outcome.provider_calls == 12
+
+
+def test_dev_gate_refuses_an_unknown_role(tmp_path: Path) -> None:
+    """REV-033 N-5 (G05): only SENDABLE roles pass; an unknown one is refused, not ignored."""
+    runs = [rf.Run(7001, "llm", role="BOGUS"), *rf.LAB_RUNS[1:]]
+    world = rf.make_world(tmp_path / "w", lab_runs=runs)
+    assert "d-llm: its run folder has ROLE unknown" in _refused(world, tmp_path)
+
+
+def test_dev_gate_refuses_a_role_file_that_cannot_be_read(tmp_path: Path) -> None:
+    """REV-033 N-1: a ROLE.txt that exists but cannot be read (here a folder) is refused."""
+    world = rf.make_world(tmp_path / "w")
+    ref = parse_run_ref("lab/7001@attempt1")
+    (run_dir_of(ref, world.stores) / "ROLE.txt").mkdir()
+    assert read_role(run_dir_of(ref, world.stores)) == ""
+    assert "d-llm: its run folder has ROLE unknown" in _refused(world, tmp_path)
+
+
+def test_provider_release_must_be_the_release_version(world: rf.World, tmp_path: Path) -> None:
+    """REV-033 N-5 (A05): the record names the release that answered, so they must agree."""
+    factory = Factory(FakeProvider(rf.answer, release_version="rel-2"))
+    with pytest.raises(RunnerUsageError, match="provider's release is not --release-version"):
+        _run(
+            world,
+            tmp_path / "out",
+            "dev",
+            factory=factory,
+            llm="bemyagent",
+            release_version="rel-1",
+        )
+    assert factory.provider.payloads == [] and not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize(("no_base", "exceeds"), [(set(), False), ({7001}, True)])
+def test_no_base_diff_share_is_recorded_and_flagged_over_a_third(
+    world: rf.World, tmp_path: Path, no_base: set[int], exceeds: bool
+) -> None:
+    """REV-033 N-4 (DEC-041 re-review): the share is in run.json; the run still completes."""
+    changes = ChangesFactory(rf.FakeChanges(no_base=no_base))
+    outcome = _run(world, tmp_path / "out", "dev", changes=changes, repeats=1)
+    share = outcome.record[NO_BASE_DIFF_SHARE]
+    assert share == {"no_base_diff": len(no_base), "llm_cases": 1, "exceeds_one_third": exceeds}
+    assert outcome.record["status"] == "completed"
+
+
+def test_offline_run_has_no_no_base_diff_share(world: rf.World, tmp_path: Path) -> None:
+    outcome = _run(world, tmp_path / "out", "dev", conditions=("B-CI", "B1"), llm="none")
+    assert NO_BASE_DIFF_SHARE not in outcome.record  # the change source was not consulted
+
+
+def test_run_record_names_the_pull_request_and_the_rule(world: rf.World, tmp_path: Path) -> None:
+    """REV-033 B-1: run.json keeps which PR gave the base and by which rule."""
+
+    class PrChanges(rf.FakeChanges):
+        def base_for(self, facts: Any) -> BaseResult:
+            return BaseResult(rf.BASE, METHOD_PR, None, 15, PR_ANCESTOR)
+
+    changes = ChangesFactory(PrChanges())
+    outcome = _run(world, tmp_path / "out", "dev", changes=changes, repeats=1)
+    runs = outcome.record["runs"]
+    assert {(r["pull_request"], r["pull_request_rule"]) for r in runs} == {(15, PR_ANCESTOR)}

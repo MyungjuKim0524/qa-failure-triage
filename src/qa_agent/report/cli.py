@@ -522,6 +522,7 @@ def analyze_run(
     environ: Mapping[str, str] | None = None,
     clock: Callable[[], str] = _now,
     allow_gt_real: bool = False,
+    limiter: CallLimiter | None = None,
 ) -> AnalyzeResult:
     """Run the pipeline on one run folder and write ``report.md``, ``summary.json`` and the logs.
 
@@ -530,7 +531,9 @@ def analyze_run(
     Sanitizer the secret values to mask. With ``llm="bemyagent"`` a GT-REAL run (or a run
     without a known ROLE) is refused unless ``allow_gt_real`` is ``True`` (the bool itself, not
     just a true value); only the evaluation harness (T-207b) sets it, and the CLI never does
-    (FU-011, DEC-038 G, REV-027). Raises :class:`UsageError` or :class:`AnalyzeError`.
+    (FU-011, DEC-038 G, REV-027). ``limiter`` (default: a new one) lets the evaluation harness
+    share one :class:`CallLimiter` across runs (T-207b SF-1, SEC-002). Raises
+    :class:`UsageError` or :class:`AnalyzeError`.
     """
     if llm not in LLM_MODES:
         raise UsageError(f"--llm must be one of {', '.join(LLM_MODES)}")
@@ -613,7 +616,7 @@ def analyze_run(
             provider,
             validator=None,
             sanitizer_config=sanitizer_config,
-            limiter=CallLimiter(),
+            limiter=limiter if limiter is not None else CallLimiter(),
             log_dir=log_dir,
             environ=environ,
         )

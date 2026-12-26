@@ -1,9 +1,15 @@
 """Change range of a run for the pack: base commit (DEC-038 A) and the diff source.
 
-- push run: base = head SHA of the latest successful run of the same workflow on the same
-  branch that was created before this run.
+- push run: base = head SHA of the latest successful ``push`` run of the same workflow on the
+  same branch of the same repository that was created before this run (REV-033 N-7).
 - pull request run: base = merge-base of the PR's base commit and the run's head (GitHub
-  ``compare`` ``merge_base_commit``).
+  ``compare`` ``merge_base_commit``). The PR (REV-033 B-1): the run payload's PR whose head is
+  the run head; else, for a run of a branch of this repository (a fork's run is refused), the
+  PRs of ``GET /pulls?state=all&head=<owner>:<branch>`` (closed and unmerged ones included;
+  ``commits/{sha}/pulls`` leaves those out): exactly one whose head is the run head
+  (``head_equal``), else exactly one whose head descends from the run head (``ancestor``:
+  ``compare`` status ``ahead``/``identical``, ``behind_by`` 0; commits were pushed after the
+  run). The PR number and the rule go to the run record.
 - anything else, or any GitHub error: no base. The runner then sends nothing for the run's
   LLM targets (``NO_BASE_DIFF``, DEC-038 B, DEC-041).
 
@@ -27,7 +33,11 @@ PUSH_EVENTS = frozenset({"push"})
 PR_EVENTS = frozenset({"pull_request", "pull_request_target"})
 METHOD_PUSH = "push_previous_success"
 METHOD_PR = "pr_merge_base"
+PR_HEAD_EQUAL = "head_equal"  # the PR head is the run head
+PR_ANCESTOR = "ancestor"  # the run head is an ancestor of the PR head
 _RUNS_PER_PAGE = 30
+_PULLS_PER_PAGE = 100
+_DESCENDS = frozenset({"ahead", "identical"})
 
 
 @dataclass(frozen=True)
@@ -35,6 +45,8 @@ class BaseResult:
     base: str | None
     method: str | None  # METHOD_PUSH or METHOD_PR when a base was found
     reason: str | None  # why there is no base (None when there is one)
+    pull_request: int | None = None  # METHOD_PR: the PR number
+    pull_request_rule: str | None = None  # METHOD_PR: PR_HEAD_EQUAL or PR_ANCESTOR
 
 
 class ChangeSource(Protocol):
@@ -99,6 +111,8 @@ class GitHubChanges:
                 return self._push_base(repo, facts)
             if event in PR_EVENTS:
                 return self._pr_base(repo, facts.run_id, head)
+        except NoBase as exc:
+            return BaseResult(None, None, exc.reason)
         except (GitHubError, ValueError, KeyError, TypeError) as exc:
             return BaseResult(None, None, f"github_error:{type(exc).__name__}")
         return BaseResult(None, None, f"unsupported_event:{event or 'none'}")
@@ -125,6 +139,8 @@ class GitHubChanges:
             and str(r["created_at"]) < created
             and r.get("head_branch") == branch
             and r.get("conclusion") == "success"
+            and r.get("event") in PUSH_EVENTS  # N-7: not a PR run of a same-named branch
+            and _same_repo(r.get("head_repository"), repo)  # N-7: not a fork's run
         ]
         if not earlier:
             return BaseResult(None, None, "no_previous_success")
@@ -133,22 +149,88 @@ class GitHubChanges:
 
     def _pr_base(self, repo: str, run_id: int, head: str) -> BaseResult:
         run = self._client.get_json(f"/repos/{repo}/actions/runs/{run_id}")
-        prs = [p for p in run.get("pull_requests") or [] if _head_of(p) == head]
-        if not prs:  # closed PRs drop out of the run payload; the commit still lists them
-            prs = [
-                p
-                for p in self._client.get_json(f"/repos/{repo}/commits/{head}/pulls")
-                if _head_of(p) == head
-            ]
-        if len(prs) != 1:
-            return BaseResult(None, None, "pull_request_not_unique" if prs else "no_pull_request")
-        base_point = str(prs[0]["base"]["sha"])
+        listed = [p for p in _items(run.get("pull_requests") or []) if _head_of(p) == head]
+        if listed:  # open PRs of the run's repository are in the payload
+            pr, rule = _only(listed), PR_HEAD_EQUAL
+        else:  # closed PRs drop out of the payload: look the PR up by the head branch
+            pr, rule = self._pr_of_branch(repo, run, head)
+        base_point = str(pr["base"]["sha"])
         if not _SHA.fullmatch(base_point):
             return BaseResult(None, None, "pull_request_base_not_a_sha")
         compare = self._client.get_json(
             f"/repos/{repo}/compare/{base_point}...{head}", params={"per_page": 1}
         )
-        return _sha_result(compare["merge_base_commit"]["sha"], METHOD_PR)
+        found = _sha_result(compare["merge_base_commit"]["sha"], METHOD_PR)
+        if found.base is None:
+            return found
+        number = pr.get("number")
+        return BaseResult(
+            found.base, METHOD_PR, None, number if type(number) is int else None, rule
+        )
+
+    def _pr_of_branch(self, repo: str, run: dict[str, Any], head: str) -> tuple[Any, str]:
+        head_repo = run.get("head_repository")
+        if not _same_repo(head_repo, repo):
+            raise NoBase("pull_request_from_fork")
+        owner, branch = str(head_repo["owner"]["login"]), str(run["head_branch"])
+        pulls = _items(
+            self._client.get_json(
+                f"/repos/{repo}/pulls",
+                params={"state": "all", "head": f"{owner}:{branch}", "per_page": _PULLS_PER_PAGE},
+            )
+        )
+        if len(pulls) >= _PULLS_PER_PAGE:
+            raise NoBase("pull_request_not_unique")  # more than one page: never guess
+        candidates = [
+            p
+            for p in pulls
+            if isinstance(p.get("head"), dict)
+            and p["head"].get("ref") == branch
+            and _same_repo(p["head"].get("repo"), repo)
+        ]
+        equal = [p for p in candidates if _head_of(p) == head]
+        if equal:
+            return _only(equal), PR_HEAD_EQUAL
+        later = [p for p in candidates if self._descends(repo, head, _head_of(p))]
+        return _only(later), PR_ANCESTOR
+
+    def _descends(self, repo: str, head: str, pr_head: str | None) -> bool:
+        """True when ``pr_head`` is ``head`` or a descendant of it (the run head is an ancestor)."""
+        if pr_head is None or not _SHA.fullmatch(pr_head):
+            return False
+        compare = self._client.get_json(
+            f"/repos/{repo}/compare/{head}...{pr_head}", params={"per_page": 1}
+        )
+        return compare["status"] in _DESCENDS and int(compare["behind_by"]) == 0
+
+
+class NoBase(Exception):
+    """A PR lookup ended without a usable PR (``reason`` goes to the run record)."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def _items(value: Any) -> list[dict[str, Any]]:
+    """A GitHub list response; anything else is a malformed payload (fails closed)."""
+    if not isinstance(value, list):
+        raise TypeError("expected a list")
+    return [v for v in value if isinstance(v, dict)]
+
+
+def _only(prs: list[Any]) -> Any:
+    if not prs:
+        raise NoBase("no_pull_request")
+    if len(prs) > 1:
+        raise NoBase("pull_request_not_unique")
+    return prs[0]
+
+
+def _same_repo(repository: Any, repo: str) -> bool:
+    """``repository`` (a GitHub repository object) is ``repo``; owner/name are case-insensitive."""
+    name = repository.get("full_name") if isinstance(repository, dict) else None
+    return isinstance(name, str) and name.lower() == repo.lower()
 
 
 def _head_of(pr: Any) -> str | None:

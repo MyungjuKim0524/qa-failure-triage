@@ -232,7 +232,31 @@ def test_rule_only_condition_has_no_file_or_size_metrics(dataset: Dataset) -> No
     rep = _cond(_score(dataset, preds), "B1").per_repeat[0]
     assert rep.hit_at_1 is None and rep.compression_ratio is None and rep.compression_n == 0
     assert rep.llm_attempts == 0 and rep.evidence_valid_rate is None
-    assert rep.rule_case_share == 1.0
+    # DEC-043 4 (REV-033 N-6): rule rows left TO_INVESTIGATE are not "handled by rules"; they
+    # stay in the denominator and are listed. (Before DEC-043 this share was 1.0.)
+    assert rep.rule_case_share == 0.0
+    assert rep.rule_to_investigate_cases == sorted(TEST_IDS)
+
+
+def test_rule_to_investigate_leaves_the_rule_share_numerator(dataset: Dataset) -> None:
+    """REV-033 N-6 (DEC-043 4): a check-level case whose check is not NOT_RUN is a RULE row
+    with TO_INVESTIGATE. It counts in n but not as rule-handled; the cluster reduction and every
+    other metric stay as they were."""
+    base = _cond(_score(dataset, b3_repeat()), "B3").per_repeat[0]
+    preds = _with(b3_repeat(), "n1", category=Category.TO_INVESTIGATE)
+    rep = _cond(_score(dataset, preds), "B3").per_repeat[0]
+    assert base.rule_case_share == pytest.approx(2 / 6) and base.rule_to_investigate_cases == []
+    assert rep.rule_case_share == pytest.approx(1 / 6)  # only e1 (ENVIRONMENT) decided by rules
+    assert rep.rule_to_investigate_cases == ["n1"] and rep.n == base.n == 6
+    assert (rep.llm_attempts, rep.evidence_valid_rate, rep.compression_n) == (
+        base.llm_attempts,
+        base.evidence_valid_rate,
+        base.compression_n,
+    )
+    assert rep.llm_call_reduction == base.llm_call_reduction
+    # AC-032: rescoring (any row order) gives the same bytes
+    again = render_result(_score(dataset, list(reversed(preds))))
+    assert render_result(_score(dataset, preds)) == again
 
 
 def test_rule_handled_file_case_counts_as_a_miss(dataset: Dataset) -> None:

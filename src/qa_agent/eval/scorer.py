@@ -24,6 +24,11 @@ an outcome. ``RUN_CLUSTER_LIMIT`` rows stay in n as abstentions (their category 
 TO_INVESTIGATE); having no outcome and not being rule rows, they are outside the evidence-rate
 denominator and the rule-handled numerator, and are listed per repeat in
 ``cluster_limit_cases``. Rows are still required for every case of the split.
+
+Case-level rule share (DEC-043 4, REV-033 N-6): a rule row whose category is TO_INVESTIGATE
+(rules did not decide the category, e.g. a check-level key whose check is not NOT_RUN) is not
+"handled by rules"; it stays in the denominator, leaves the numerator and is listed per repeat
+in ``rule_to_investigate_cases``. The cluster-level LLM call reduction is unchanged.
 """
 
 from __future__ import annotations
@@ -42,8 +47,8 @@ from qa_agent.domain.models import AnalysisOutcome, Category, Verdict
 from qa_agent.eval.dataset import Dataset, LabelRecord
 from qa_agent.eval.records import CONDITIONS, NO_BASE_DIFF, RUN_CLUSTER_LIMIT, Prediction
 
-SCORER_VERSION = "3"  # 3: not-sent cases (DEC-041)
-RESULT_SCHEMA_VERSION = 3
+SCORER_VERSION = "4"  # 3: not-sent cases (DEC-041); 4: rule share without TO_INVESTIGATE
+RESULT_SCHEMA_VERSION = 4
 PARTIAL_OK = frozenset({"B0"})
 MACRO_CLASSES: tuple[Category, ...] = (
     Category.PRODUCT_DEFECT,
@@ -123,7 +128,7 @@ class RepeatMetrics(_Strict):
     llm_calls_sent: int  # attempts that reached the provider (all but BLOCKED_BY_GUARDRAIL)
     evidence_valid_rate: float | None  # ACCEPTED / llm_attempts (primary)
     evidence_valid_rate_of_responses: float | None  # ACCEPTED / actual responses (diagnostic)
-    rule_case_share: float | None  # cases decided by rules / cases
+    rule_case_share: float | None  # rule rows with a decided category / cases (DEC-043 4)
     llm_call_reduction: float | None  # rule clusters / all clusters, one count per run
     compression_ratio: float | None  # raw log chars / pack chars, rows that have a pack
     compression_n: int
@@ -131,6 +136,7 @@ class RepeatMetrics(_Strict):
     tokens_estimated_total: int | None
     groups: dict[str, GroupMetrics]
     cluster_limit_cases: list[str]  # RUN_CLUSTER_LIMIT: in n as abstentions, not sent (DEC-041)
+    rule_to_investigate_cases: list[str]  # rule rows left TO_INVESTIGATE: not in the rule share
 
 
 class ConditionResult(_Strict):
@@ -156,7 +162,7 @@ class CaseRow(_Strict):
 
 
 class ScoreResult(_Strict):
-    schema_version: Literal[3] = RESULT_SCHEMA_VERSION
+    schema_version: Literal[4] = RESULT_SCHEMA_VERSION
     scorer_version: str = SCORER_VERSION
     split: str
     labels_sha256: str
@@ -376,9 +382,7 @@ def _repeat_metrics(
         evidence_valid_rate=_ratio(accepted, attempts),
         evidence_valid_rate_of_responses=_ratio(accepted, responses),
         rule_case_share=(
-            _ratio(sum(1 for p in rows if p.handled_by == "RULE"), len(rows))
-            if has_handled
-            else None
+            _ratio(sum(1 for p in rows if _rule_decided(p)), len(rows)) if has_handled else None
         ),
         llm_call_reduction=_cluster_reduction(rows, by_case, where),
         compression_ratio=compression,
@@ -389,7 +393,17 @@ def _repeat_metrics(
         tokens_estimated_total=sum(tokens) if tokens else None,
         groups=_groups(rows, by_case, has_category, has_verdict),
         cluster_limit_cases=[p.case_id for p in rows if p.not_sent == RUN_CLUSTER_LIMIT],
+        rule_to_investigate_cases=[
+            p.case_id
+            for p in rows
+            if p.handled_by == "RULE" and p.category == Category.TO_INVESTIGATE
+        ],
     )
+
+
+def _rule_decided(p: Prediction) -> bool:
+    """A rule row that decided a category (DEC-043 4: TO_INVESTIGATE is not a decision)."""
+    return p.handled_by == "RULE" and p.category != Category.TO_INVESTIGATE
 
 
 def _groups(

@@ -79,12 +79,17 @@ def run_dir_of(ref: RunRef, stores: Mapping[str, Path]) -> Path:
 
 
 def read_role(run_dir: Path) -> str | None:
-    """ROLE.txt of a run folder (stripped ASCII), ``""`` if unreadable as a role, None if absent."""
+    """ROLE.txt of a run folder (stripped ASCII), ``""`` if unreadable as a role, None if absent.
+
+    Only a missing file is "absent": a ROLE.txt that exists but cannot be read (a folder, no
+    permission) is ``""`` so the gate refuses it (REV-033 N-1, fail closed)."""
     try:
         with (run_dir / ROLE_FILE).open("rb") as fh:
             data = fh.read(_ROLE_MAX_BYTES + 1)
-    except OSError:
+    except FileNotFoundError:
         return None
+    except OSError:
+        return ""
     if len(data) > _ROLE_MAX_BYTES:
         return ""
     try:

@@ -156,3 +156,90 @@ def test_fake_run_through_the_cli_closes_the_client(
     record = json.loads((tmp_path / "out" / RECORD_FILE).read_text(encoding="utf-8"))
     assert record["provider"]["release_version"] == "fake-cli"
     assert record["provider_calls"] == 2 and closed == ["client"]
+
+
+# ---------------------------------------------------------------- REVISE 1 (REV-033 N-2, N-4)
+def _argv_without_freeze(world: rf.World, folder: Path, out: Path, *extra: str) -> list[str]:
+    """The same labels and split (same hashes), copied where no freeze record is next to them
+    (REV-033 A5 shape)."""
+    folder.mkdir()
+    argv = _argv(world, out, *extra)
+    for option, source in (("--labels", world.labels), ("--splits", world.splits)):
+        copy = folder / source.name
+        copy.write_bytes(source.read_bytes())
+        argv[argv.index(option) + 1] = str(copy)
+    return argv
+
+
+@pytest.mark.parametrize("freeze_file", [None, "missing.freeze.json"])
+def test_live_run_without_the_freeze_record_reads_nothing(
+    world: rf.World,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    no_outside: list[str],
+    freeze_file: str | None,
+) -> None:
+    """REV-033 N-2 (DEC-043 5): fresh hashes without the freeze record cannot open a live run;
+    refused before the GitHub token or the be-myagent settings are read."""
+    extra = ["--freeze-file", str(tmp_path / freeze_file)] if freeze_file else []
+    argv = _argv_without_freeze(
+        world, tmp_path / "copy", tmp_path / "out", "--split", "dev", "--condition", "B3",
+        "--llm", "bemyagent", "--release-version", "rel-1", "--diff-source", "github", *extra,
+    )  # fmt: skip
+    assert main(argv) == 2
+    err = capsys.readouterr().err
+    assert "REFUSED: --llm bemyagent needs the freeze record" in err
+    assert no_outside == [] and not (tmp_path / "out").exists()
+
+
+def test_offline_run_without_the_freeze_record_still_works(
+    world: rf.World, tmp_path: Path, capsys: pytest.CaptureFixture[str], no_outside: list[str]
+) -> None:
+    """The freeze-record rule is for live runs: explicit hashes still run the offline baselines."""
+    argv = _argv_without_freeze(
+        world, tmp_path / "copy", tmp_path / "out", "--split", "dev", "--condition", "B-CI"
+    )
+    assert main(argv) == 0, capsys.readouterr().err
+    assert no_outside == []
+
+
+def test_live_run_with_the_freeze_record_gets_past_the_check(
+    world: rf.World, tmp_path: Path, capsys: pytest.CaptureFixture[str], no_outside: list[str]
+) -> None:
+    """With the record (the frozen world) the run reaches the settings (stand-ins refuse)."""
+    argv = _argv(
+        world, tmp_path / "out", "--split", "dev", "--condition", "B3", "--llm", "bemyagent",
+        "--release-version", "rel-1", "--diff-source", "github",
+    )  # fmt: skip
+    assert main(argv) == 1  # the stand-in for GitHubClient.from_env raises AssertionError
+    assert no_outside == ["github"]
+    assert "freeze record" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("no_base", "warned"), [(set(), False), ({7001}, True)])
+def test_summary_warns_when_no_base_diff_exceeds_a_third(
+    world: rf.World,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    no_base: set[int],
+    warned: bool,
+) -> None:
+    """REV-033 N-4: the DEC-041 re-review condition shows in the summary; exit code stays 0."""
+
+    class Client:
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(eval_cli.GitHubClient, "from_env", staticmethod(lambda: Client()))
+    monkeypatch.setattr(eval_cli, "GitHubChanges", lambda client: rf.FakeChanges(no_base=no_base))
+    argv = _argv(
+        world, tmp_path / "out", "--split", "dev", "--condition", "B-CI", "--condition", "B3",
+        "--llm", "fake", "--repeats", "1", "--diff-source", "github",
+    )  # fmt: skip
+    assert main(argv) == 0
+    out = capsys.readouterr().out
+    line = "WARNING: NO_BASE_DIFF 1/1 exceeds 1/3 of the LLM-routed cases (DEC-041 re-review)"
+    assert (line in out) is warned
+    record = json.loads((tmp_path / "out" / RECORD_FILE).read_text(encoding="utf-8"))
+    assert record["no_base_diff_share"]["exceeds_one_third"] is warned

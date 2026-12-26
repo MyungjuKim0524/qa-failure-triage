@@ -110,6 +110,7 @@ RAW_DIR = "raw"
 PACK_ENVELOPE = "qa-agent-eval-pack-1"
 CONFIRM_PREFIX = "SEND-TEST-SPLIT:"
 CHECK_KEY_PREFIX = "check::"
+NO_BASE_DIFF_SHARE = "no_base_diff_share"  # run.json: DEC-041 re-review check (REV-033 N-4)
 _PROTECTED_DIR = "evidence-archive"
 # B-CI (EVALUATION_PLAN §3): the run conclusion as it is. Only "success" reads as PASS.
 _CI_FAIL = frozenset({"failure", "timed_out", "startup_failure"})
@@ -219,6 +220,9 @@ def run_evaluation(
     provider = provider_factory() if provider_factory is not None else None
     if provider is not None:
         _check_provider(config, provider)
+    # SF-1 (SEC-002, AC-040): one limiter for every B2 analyzer and every B3 analyze_run, so the
+    # per-minute cap holds for the whole evaluation, not per case or per run.
+    limiter = CallLimiter() if provider is not None else None
 
     out = config.out
     out.mkdir(parents=True, exist_ok=True)
@@ -236,6 +240,7 @@ def run_evaluation(
             sanitizer,
             changes,
             provider,
+            limiter,
             record,
             clock,
         )
@@ -533,6 +538,7 @@ def _execute(
     sanitizer: Sanitizer | None,
     changes: ChangeSource | None,
     provider: LLMProvider | None,
+    limiter: CallLimiter | None,
     record: dict[str, Any],
     clock: Callable[[], str],
 ) -> RunOutcome:
@@ -553,6 +559,8 @@ def _execute(
     ]
     record["plan"] = _plan(conditions, config.repeats, cases, refs, prepared, matches, no_base)
     record["not_sent"] = {NO_BASE_DIFF: sorted(no_base), RUN_CLUSTER_LIMIT: {}}
+    if changes is not None:
+        record[NO_BASE_DIFF_SHARE] = _no_base_share(cases, matches, no_base)
     _write_record(out, record)
 
     rows: list[Prediction] = []
@@ -566,7 +574,7 @@ def _execute(
     calls = _Calls(out / CALLS_FILE)
     limit_cases: dict[str, list[str]] = {}
     for repeat in range(1, config.repeats + 1) if LLM_CONDITIONS & set(conditions) else ():
-        assert provider is not None
+        assert provider is not None and limiter is not None
         if "B2" in conditions:
             rows += _run_b2(
                 config,
@@ -577,13 +585,24 @@ def _execute(
                 no_base,
                 b2_packs,
                 provider,
+                limiter,
                 repeat,
                 calls,
                 gate,
             )
         if "B3" in conditions:
             b3_rows = _run_b3(
-                config, cases, refs, prepared, matches, no_base, provider, repeat, calls, gate
+                config,
+                cases,
+                refs,
+                prepared,
+                matches,
+                no_base,
+                provider,
+                limiter,
+                repeat,
+                calls,
+                gate,
             )
             limited = sorted(r.case_id for r in b3_rows if r.not_sent == RUN_CLUSTER_LIMIT)
             if limited:
@@ -730,6 +749,19 @@ def _b2_packs(
     return packs
 
 
+def _no_base_share(
+    cases: Sequence[LabelRecord], matches: Mapping[str, CaseMatch], no_base: set[str]
+) -> dict[str, Any]:
+    """DEC-041 re-review condition: NO_BASE_DIFF over 1/3 of the LLM-routed cases. Reported
+    (run.json, summary warning); the run itself goes on and its exit code does not change."""
+    llm_cases = sum(1 for c in cases if matches[c.case_id].route == "LLM")
+    return {
+        "no_base_diff": len(no_base),
+        "llm_cases": llm_cases,
+        "exceeds_one_third": 3 * len(no_base) > llm_cases,
+    }
+
+
 def _plan(
     conditions: tuple[str, ...],
     repeats: int,
@@ -767,6 +799,8 @@ def _run_entry(run: PreparedRun) -> dict[str, Any]:
         "head_sha": facts.head_sha,
         "base": run.base.base if run.base else None,
         "base_method": run.base.method if run.base else None,
+        "pull_request": run.base.pull_request if run.base else None,
+        "pull_request_rule": run.base.pull_request_rule if run.base else None,
         "no_base_reason": (run.base.reason if run.base else "change_source_not_used")
         if not run.sendable
         else None,
@@ -973,6 +1007,7 @@ def _run_b2(
     no_base: set[str],
     b2_packs: Mapping[str, B2Pack],
     provider: LLMProvider,
+    limiter: CallLimiter,
     repeat: int,
     calls: _Calls,
     gate: GateResult,
@@ -1002,7 +1037,7 @@ def _run_b2(
                 provider,
                 validator=None,
                 sanitizer_config=config.sanitizer_config,
-                limiter=CallLimiter(),
+                limiter=limiter,
                 log_dir=folder / "logs",
                 environ=config.environ,
             )
@@ -1042,6 +1077,7 @@ def _run_b3(
     matches: Mapping[str, CaseMatch],
     no_base: set[str],
     provider: LLMProvider,
+    limiter: CallLimiter,
     repeat: int,
     calls: _Calls,
     gate: GateResult,
@@ -1065,6 +1101,7 @@ def _run_b3(
             base=run.base.base if run.base else None,
             environ=config.environ,
             allow_gt_real=allow,
+            limiter=limiter,
         )
         if (result.judged, result.classification) != (
             run.result.judged,
