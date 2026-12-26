@@ -37,10 +37,20 @@ Data flow (ARCHITECTURE "processing order")::
 - With ``--llm bemyagent`` the sanitizer config must list ``QA_BEMYAGENT_API_KEY`` in
   ``[secret_env].names``, so the key value is masked if it ever shows up in the evidence (the
   same rule as ``qa-agent llm call``, T-109b).
+- ``--llm bemyagent`` refuses a GT-REAL run (FU-011, DEC-038 G, DEC-037): the run folder's
+  ``ROLE.txt`` is FAIL or RERUN (the test split). It is checked first, before the key masking
+  check and before the provider reads its settings, so no request is made. A missing,
+  unreadable or unknown ROLE is refused as well (fail closed). Only the evaluation harness
+  (T-207b) opens it, with the ``allow_gt_real`` argument of :func:`analyze_run`; the CLI has
+  no option for it. ``--llm none`` and ``--llm fake`` do not look at the ROLE.
 
-Every refusal happens before anything is written: no output folder is created for a usage
-error. Exit codes: 0 report written, 1 the run could not be analysed (an unexpected error is
-reported by its type name only), 2 usage or environment error.
+Every usage error is refused before anything is written: no output folder is created for it.
+Exit codes: 0 report written, 1 the run could not be analysed (an unexpected error is
+reported by its type name only), 2 usage or environment error. Exit 1 can leave the output
+folder and its logs behind (an empty folder for a damaged backup, the pack log, transmission
+audit and analysis log for an error after a send); they are kept as the record of that run.
+Printing the summary line cannot change exit 0: a character the console cannot show is
+escaped, and a broken stdout only gives a warning on stderr (REV-026 R-4).
 """
 
 from __future__ import annotations
@@ -99,6 +109,12 @@ PACK_LOG_FILE = "pack-build.jsonl"
 DEFAULT_POLICY = Path("config/policy.academy.toml")
 DEFAULT_SANITIZER = Path("config/sanitizer.toml")
 _PROTECTED_DIR = "evidence-archive"
+ROLE_FILE = "ROLE.txt"
+# evidence-archive/README.md roles. GT-REAL (test split, EVALUATION_PLAN) is FAIL and RERUN;
+# SYNTHETIC is the test-data run folders (tests/unit/report/run_folders.py).
+GT_REAL_ROLES = frozenset({"FAIL", "RERUN"})
+SENDABLE_ROLES = frozenset({"PROBE", "BASE_BEFORE", "BASE_AFTER", "BASE_LATEST", "SYNTHETIC"})
+_ROLE_MAX_BYTES = 64
 _SHA = re.compile(r"[0-9a-f]{40}")
 _RUN_URL = re.compile(r"^https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/actions/runs/")
 
@@ -155,6 +171,7 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
 def _analyze_command(args: argparse.Namespace) -> int:
     try:
         if args.llm == "bemyagent":  # before the provider reads its settings
+            _refuse_gt_real(args.run_dir)  # first: no key or address is read for GT-REAL
             _require_key_masking(args.sanitizer_config)
         provider = _provider(args.llm, args.release_version)
         with _closing(provider), _diff_source(args.diff_source, args.run_dir) as diff:
@@ -174,8 +191,23 @@ def _analyze_command(args: argparse.Namespace) -> int:
     except AnalyzeError as exc:
         _err(str(exc))
         return 1
-    print(result.summary_line())
+    _print_summary(result.summary_line())
     return 0
+
+
+def _print_summary(line: str) -> None:
+    """REV-026 R-4: the report is written, so printing its summary line cannot fail the run.
+    Characters the console encoding cannot show are escaped (``backslashreplace``)."""
+    stream = sys.stdout
+    try:
+        encoding = getattr(stream, "encoding", None) or "utf-8"
+        print(line.encode(encoding, errors="backslashreplace").decode(encoding), file=stream)
+        stream.flush()
+    except (OSError, ValueError, LookupError):  # closed or broken stdout, odd encoding
+        try:
+            print("warning: the summary line could not be printed", file=sys.stderr)
+        except (OSError, ValueError):
+            pass
 
 
 @contextmanager
@@ -212,6 +244,40 @@ def _require_key_masking(sanitizer_config: Path) -> None:
         raise UsageError("--sanitizer-config could not be loaded") from None
     if KEY_ENV not in names:
         raise UsageError(f"--sanitizer-config must list {KEY_ENV} in [secret_env].names")
+
+
+def _read_role(run_dir: Path) -> str | None:
+    """The ROLE of a run folder, ``""`` when the file holds no known role, None when missing."""
+    try:
+        with (run_dir / ROLE_FILE).open("rb") as fh:
+            data = fh.read(_ROLE_MAX_BYTES + 1)
+    except OSError:  # missing, a folder, no permission
+        return None
+    try:
+        role = data.decode("ascii").strip(" \t\r\n")
+    except UnicodeDecodeError:
+        return ""
+    if len(data) > _ROLE_MAX_BYTES or role not in GT_REAL_ROLES | SENDABLE_ROLES:
+        return ""
+    return role
+
+
+def _refuse_gt_real(run_dir: Path) -> None:
+    """FU-011 (DEC-038 G): no live LLM request for a GT-REAL run. Fail closed: only a known
+    sendable ROLE passes. The message names the run id and the reason, never a path or the
+    file content."""
+    run_id = _run_id_of(run_dir)
+    role = _read_role(run_dir)
+    prefix = f"run {run_id}: refusing --llm bemyagent"
+    if role is None:
+        raise UsageError(f"{prefix}: {ROLE_FILE} is missing or unreadable (fail closed, DEC-038 G)")
+    if role == "":
+        raise UsageError(f"{prefix}: {ROLE_FILE} holds no known role (fail closed, DEC-038 G)")
+    if role in GT_REAL_ROLES:
+        raise UsageError(
+            f"{prefix}: GT-REAL test-split run (ROLE {role}); only the evaluation harness"
+            " sends it (DEC-037, DEC-038 G)"
+        )
 
 
 class _NoDiff:
@@ -450,12 +516,15 @@ def analyze_run(
     base: str | None = None,
     environ: Mapping[str, str] | None = None,
     clock: Callable[[], str] = _now,
+    allow_gt_real: bool = False,
 ) -> AnalyzeResult:
     """Run the pipeline on one run folder and write ``report.md``, ``summary.json`` and the logs.
 
     ``provider`` is required unless ``llm`` is ``none``; ``environ`` (default ``os.environ``)
-    gives the Sanitizer the secret values to mask. Raises :class:`UsageError` or
-    :class:`AnalyzeError`.
+    gives the Sanitizer the secret values to mask. With ``llm="bemyagent"`` a GT-REAL run (or a
+    run without a known ROLE) is refused unless ``allow_gt_real`` is true; only the evaluation
+    harness (T-207b) sets it, and the CLI never does (FU-011, DEC-038 G). Raises
+    :class:`UsageError` or :class:`AnalyzeError`.
     """
     if llm not in LLM_MODES:
         raise UsageError(f"--llm must be one of {', '.join(LLM_MODES)}")
@@ -467,6 +536,8 @@ def analyze_run(
     if reason is not None:
         raise UsageError(reason)
     _run_id_of(run_dir)  # usage errors before anything is written
+    if llm == "bemyagent" and not allow_gt_real:
+        _refuse_gt_real(run_dir)
     reason = _output_problem(out, run_dir)
     if reason is not None:
         raise UsageError(reason)

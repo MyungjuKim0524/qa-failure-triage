@@ -94,6 +94,9 @@ class RunSpec:
     head: str = HEAD
     url_repo: str = REPO
     log_lines: list[str] = field(default_factory=list)  # extra synthetic step output lines
+    # ROLE.txt content. A synthetic run is not GT-REAL (FU-011): ``--llm bemyagent`` refuses
+    # FAIL / RERUN. None: no ROLE.txt at all.
+    role: str | None = "SYNTHETIC"
 
 
 def _failing_jobs(spec: RunSpec) -> set[str]:
@@ -156,10 +159,11 @@ def make_backup(root: Path, spec: RunSpec | None = None) -> Path:
     spec = spec or RunSpec()
     run = root / "runs" / str(spec.run_id)
     files: dict[str, bytes] = {
-        "ROLE.txt": b"FAIL\n",
         "run.json": json.dumps(_run_json(spec), indent=2).encode(),
         "log-attempt1.txt": _log(spec).encode(),
     }
+    if spec.role is not None:
+        files["ROLE.txt"] = f"{spec.role}\n".encode()
     if spec.artifacts:
         for file, cases in spec.files.items():
             data = spec.raw_files.get(file, junit(cases))
