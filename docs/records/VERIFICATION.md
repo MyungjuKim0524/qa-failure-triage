@@ -30,6 +30,7 @@
 | REV-021 | FU-010 토큰 앞 경계 `-`·`_` | B | L3 | PASS(nit 5), Main 판정 A 확인 | PR #59, `9d48913` |
 | REV-022 | T-109b 녹화·재생, 실제 호출 CLI | B | L2 + 외부 전송 경로 | REVISE(블로커 0) → 수정 | (병합 전) |
 | REV-023 | T-109b REVISE 1회차 재검수 | B | L2 + 외부 전송 경로 | REVISE(블로커 0, should-fix 1) → 2회차 수정 | (병합 전) |
+| REV-024 | T-112 CLI `qa-agent analyze`, P1 검수 | A | L3 | REVISE(블로커 0, should-fix 3) → 수정 | (병합 전) |
 | MEAS-001 | T-108 스파이크 측정(v0.2) | U + 분석 세션 | L2 | 측정 완료, 미측정 항목 있음 | N/A(문서 기록) |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
 
@@ -1121,6 +1122,34 @@
 - **미검증**: 실제 호출(오너 실행 대기), 블록 1단계 `Read-Host`와 실제 호출 단계, 플랫폼 실응답에서의 SF-N1 빈도, 리포트 REPLAY 표시(AC-048, T-112·T-402)
 - **다음 행동**: 줄기 B가 REVISE 2회차(검수 보고 부록 A: SF-N1 필수, N-a·N-b 선택)를 같은 브랜치에서 처리한다. 범위가 좁으므로 재검수는 그 diff와 부록 A ⑤ 검증을 본다. Main은 DEPLOYMENT 10-2에 §6 블록을 반영한다
 - **Main 판정(2026-12-26)**: REVISE 2회차를 같은 브랜치에서 고친다(수정 루프 기본 2회의 마지막 회차). 범위의 원본은 TASKS T-109b 행 "REVISE 2회차 범위"다. 선택 nit N-a(고정 검사 이름)·N-b(방어 분기 고정 테스트)도 범위에 넣는다. 오너가 exit 3 때 Main에 알리는 것이 검사 이름뿐이라 이름이 환경마다 바뀌면 원인을 특정할 수 없고, 고정 테스트는 비용이 작다. N-c(하위 `pyproject.toml`이 루트가 됨)·N-d(숫자 리터럴 비교)는 지금 도달하지 않아 BL-022·BL-023으로 넘긴다. 2회차 재검수에서도 PASS가 아니면 원인과 대안을 오너에게 보고한다(AGENTS 수정 루프). 오너 블록은 2회차 결과(검사 이름)를 반영해 병합 기록 때 DEPLOYMENT 10-2에 넣는다.
+
+## REV-024 T-112 CLI `qa-agent analyze`·오프라인 끝까지 실행, P1 독립 검수(가드레일 중심) (AC-015·AC-024·AC-026·AC-027, DEC-001·006·013·026·029·033·034·035·037, L3)
+
+> 전체 근거는 저장소 밖 검수 보고 `D:\dev-tmp\review-a-t112\REVIEW-report.md`에 있다. 아래는 그 요약이다.
+
+- **대상**: `28951aa` → `711448e`(9파일 +1,846/−12, 브랜치 `s-a/t-112-analyze`, 브랜치 CI `51835328383` success는 Main 확인)
+- **검수**: 새 세션(Opus, REVIEW, 읽기 전용). worktree `review-a-111`(detached `711448e`, 전용 venv에서 `qa_agent.__file__` 확인, 시작·끝 git status 깨끗함). 실제 be-myagent·GitHub API 호출 없음. 네트워크는 FakeProvider와 소켓 차단만 썼고, CLI 하위 프로세스에서는 비밀 환경변수를 지우고 실행했다. 탐침 값은 모두 합성이다. 이전 검수 세션(Orca 오류로 중단)의 산출물은 근거로 쓰지 않고 모두 다시 실행했다.
+- **판정**: **REVISE**(blocker 0, should-fix 3, nit 15)
+- **확인한 것**
+  - 범위: 허용 경로 밖 변경 0. 의존성·docs·guardrails·llm 변경 없음. 테스트·골든 삭제 0. `test_report_readonly.py` 대상 한정은 TASKS ②가 승인한 범위이고, 모든 모듈이 순수/어댑터 목록에 있어야 하며 `qa_agent.report.cli` 금지와 하위 프로세스 `sys.modules` 검사가 더해져 기준 하향이 아니다.
+  - 단일 전송 경로: pack은 `llm_targets`만 만들고 TriageAnalyzer → guarded_send로만 간다. `test_single_send_path`가 새 `report/cli.py`를 덮는다. `validator=None`, `environ`은 PackBuilder와 TriageAnalyzer에 같은 값(기본 None → os.environ)이다. 합성 비밀 환경변수 값은 CLI 기본 경로에서 마스킹되고 출력 어디에도 남지 않았다.
+  - 판정 불변(AC-024): 적대 FakeProvider 21종(판정 요구 JSON, 인젝션, 제어 문자, 5MB·100만 자, 예외, 일시 오류·시간 초과, 수용된 적대 문구)에서 JudgeResult·Classification·리포트 1~3절 byte·summary 판정 불변. 실제 객체를 바꾸는 탐침 3종은 스냅숏 검사가 잡아 exit 1, 리포트 없음.
+  - 오프라인 재현: GT-REAL 5 + RERUN + PROBE + BASE × none·fake × 2 = 32회 rc=0. 판정·클러스터·대상·호출·pack 크기·마스크·report sha 16자가 구현 보고 표와 모두 같다. 2회 byte 동일, 1~3절 none = fake, 5건 Sanitizer 고정점, 감사 sha = pack-build sha 5/5. AC-015 호출 수 = 대상 수(5건 1, 3건 0), 재시도는 실제 요청으로 센다.
+  - 누출: report·summary·logs·stdout·stderr 180파일에서 환경변수 값·계정·PC 이름·원본 로그 줄 0. stdout에는 사용자가 준 `--out` 경로만. 선택지 D 범위 실측: 규칙 분류 클러스터 이름·플레이키 키·판정 사유만 로컬 리포트에 마스킹 없이 나오고 전송·summary·logs에는 없다.
+  - DEC-034 URL: 독립 오라클 퍼징 20만 건 불일치 0(URL 1,365개, 허용 밖 문자 0). 유니코드·대문자 hex·`..`·`%2e`·백슬래시·경로 300/301자·줄 0·선행 0 탐침 기대대로. 재료는 `CollectionIndex.repo`와 공통 head SHA뿐, 링크 텍스트는 고정 문구로 코드 스팬 밖(DEC-035 4번과 충돌 없음). 인자 없을 때 T-111 골든 byte 동일.
+  - 역방향 import: 모듈 수준 `importlib`·`__builtins__['__import__']`·상대 import·classify.py의 parsers import를 잡는다. BL-014 예외는 judge.py 한정.
+  - CLI 견고성: 없는 폴더·잘못된 이름·설정 없음 exit 2, 깨진 JUnit·만료 artifact는 BLOCKED 리포트 exit 0, evidence-archive(대소문자·`..` 경유·끝 `.`·끝 공백)와 Git 추적 경로 출력 거부.
+  - T-109b(`2b90a0f`)와 병합: 변경 파일 교집합 0, merge-tree 충돌 0, 공개 API는 추가만. 저장소 밖 병합 트리 pytest 2979 passed, 실패 5건은 하위 프로세스 출처 확인(환경 원인)이고 같은 검사를 병합 트리로 직접 돌리면 통과.
+- **should-fix**
+  - SF-1 CLI 경로 입력 마스킹 배선 미고정: `environ`을 `{}`로 바꾸는 변이(K04)가 로컬 포함 920건에서 생존, PackBuilder 무동작 Sanitizer(K03)가 CI 조건에서 생존(`report/cli.py:402`, `:462`).
+  - SF-2 같은 `--out` 재사용 시 `pack-build`·전송 감사·분석 로그가 run·모드 사이에 섞이고(감사에는 run_id 없음), `--out` = run 폴더이면 원본 run 폴더에 기록된다(합성 재현, `cli.py:358-362`, `:316-327`).
+  - SF-3 AC-024 스냅숏 검사 미시험: 제거 변이(K06) 생존(`cli.py:478-479`). 동작은 탐침으로 확인.
+- **nit**: 호출 수가 기록에서 유도되어 `None`을 돌려주는 Provider에서 0으로 셈(N-1, 기존 analyzer 표기), 처리되지 않은 예외 traceback(N-2), 함수 안 지연 동적 import 미검출(N-3), bemyagent CLI 배선 e2e 없음(N-4), 고정점 거짓 경로 미시험(N-5), LIVE `--sanitizer-config` 제한(N-6), `log:` 줄 기준 미표시(N-7, 실측 L1-L30 = 파일 5152행), 리포트에 provider 미표시(N-8), stdout 인코딩(N-9), `report-1` 유지 기록(N-10), 로컬 절대 경로 기본값(N-11), 이름공간 하위 폴더(N-12), 합성 MANIFEST CRLF(N-13), 임시 store 위치(N-14), 오너 블록 보완(N-15)
+- **실행 결과**: ruff check 통과, format --check(report·rules) 27 files 통과, pytest 전체 **2853 passed**(소켓 차단, 보관본 포함), MANIFEST 시작·끝 145/145 OK, 추가 줄 스캔은 `@pytest` 오탐과 보관본 기본 경로 1건만(계정·PC 이름 0). 변이 **28/36 KILLED**(생존 K02 getattr 우회, K03 CI 조건 PackBuilder 마스킹, K04 environ 배선, K06 스냅숏, K12 차단 집계, K22·K28 지연 동적 import, K29 고정점 항상 참).
+- **오너 결정 필요(T-209 전)**: A PR base 정의(검수 추천: push는 직전 성공 run head, PR은 merge-base), B `changed_files_count` 0(검수 추천: 계약 유지, 평가·실호출은 base·diff 있는 pack만), C 러너 절대 경로(검수 추천: 채점 접두 제거 사전 등록 + Validator 효과는 dev split 측정). 그 밖에 D Judge 값 표시(T-405 전), E BL-014 허용 예외, F `log:` 줄 기준(AC-027 전), G GT-REAL 실호출 기술적 방지(선택). 오프라인 pack은 `git:` 근거 0·test_key 파일 구간 빈 값이라 T-209는 `--diff-source github`와 base로 pack을 만들어야 근거 유효율이 의미를 가진다.
+- **미검증**: 실제 호출(오너 실행 대기), `--diff-source github` 실데이터, PowerShell 블록 실행, 8.3 짧은 이름 볼륨, 실제 렌더러 표시(AC-027 수동 확인), T-109b 최종 커밋과의 실제 병합
+- **다음 행동**: 줄기 A가 REVISE 1회차(검수 보고 부록 A)를 같은 브랜치에서 처리한 뒤 재검수(새 세션)한다. Main은 오너에게 A·B·C(T-209 전 필수)와 D~G를 묻고, 오너 블록 수정안(검수 보고 §8)을 병합 기록 때 DEPLOYMENT에 넣는다.
+- **Main 판정(2026-12-26)**: REVISE를 같은 브랜치에서 고친다. 범위의 원본은 TASKS T-112 행 "REVISE 1회차 범위"다. nit N-1·N-2·N-5·N-6·N-13도 같은 커밋에 넣는다(비용이 작고 N-6은 T-109b N-3과 같은 규칙). T-109b와 맞출 것 중 허용 경로(report/**) 밖이 필요한 것은 BL로 넘긴다: `--out` 규칙 공통 도우미(BL-024), 실제 호출 리포트 공유 전 누출 검사(BL-025), `analyze --llm replay`(AC-048, BL-026). 선택지 A~G는 오너 결정으로 따로 기록한다. 오너 블록 수정안(검수 보고 §8)은 병합 기록 때 DEPLOYMENT에 넣는다.
 
 ## 병렬 실행 지표 (DEC-014, 줄기 A·B·C 첫 Task)
 시각은 2026-12-21 KST이고 GitHub PR 기록 기준이다. 줄기 세션의 시작 시각은 기록하지 않아 구현 소요 시간은 미정이다.
