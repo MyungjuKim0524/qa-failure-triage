@@ -30,8 +30,9 @@
 | REV-021 | FU-010 토큰 앞 경계 `-`·`_` | B | L3 | PASS(nit 5), Main 판정 A 확인 | PR #59, `9d48913` |
 | REV-022 | T-109b 녹화·재생, 실제 호출 CLI | B | L2 + 외부 전송 경로 | REVISE(블로커 0) → 수정 | PR #67, `2777a50` |
 | REV-023 | T-109b REVISE 1회차 재검수 | B | L2 + 외부 전송 경로 | REVISE(블로커 0, should-fix 1) → 2회차 수정 | PR #67, `2777a50` |
-| REV-024 | T-112 CLI `qa-agent analyze`, P1 검수 | A | L3 | REVISE(블로커 0, should-fix 3) → 수정 | (병합 전) |
+| REV-024 | T-112 CLI `qa-agent analyze`, P1 검수 | A | L3 | REVISE(블로커 0, should-fix 3) → 수정 | PR #69, `ef1b64b` |
 | REV-025 | T-109b REVISE 2회차 재검수 | B | L2 + 외부 전송 경로 | PASS(nit 6), 거짓 양성 2종 백로그 | PR #67, `2777a50` |
+| REV-026 | T-112 REVISE 1회차 재검수 | A | L3 | PASS(nit 5) | PR #69, `ef1b64b` |
 | MEAS-001 | T-108 스파이크 측정(v0.2) | U + 분석 세션 | L2 | 측정 완료, 미측정 항목 있음 | N/A(문서 기록) |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
 
@@ -1174,6 +1175,61 @@
 - **미검증**: 실제 호출(오너 실행 대기), 블록 1단계와 실제 호출 단계, 실제 응답에서의 남은 거짓 양성 빈도, 브랜치 CI 재조회(Main 확인값 인용), 리포트 REPLAY 표시(AC-048, T-112·T-402)
 - **다음 행동**: Main이 `s-b/t-109b-replay`를 병합하고, DEPLOYMENT 10-2(검수 보고 §8)·ARCHITECTURE LLM 연동 계약 줄·TASKS·백로그(§9: (a)·(b)·보강 묶음)를 반영한다. 그 뒤 오너가 실제 호출 3회를 하고 Main이 결과와 AC-025를 기록한다
 - **Main 판정·병합(2026-12-26)**: PASS를 받아들여 PR #67로 병합했다(`2777a50`, PR CI·push CI `51882589066` success, main에서 ruff 통과·pytest 2817 passed). 남은 거짓 양성 2종은 실패 닫힘이고 오너 3회 호출 입력에 해당 형태가 없어 3회차 대신 BL-027·BL-028로 둔다(3회차는 수정 루프 기본 2회를 넘고 실제 호출을 미룬다). nit 묶음은 BL-029, `blocked=false`·`action≠allow` 처리는 BL-030이다. 오너 블록은 DEPLOYMENT 10-2에 옮겼다.
+
+## REV-026 T-112 CLI `qa-agent analyze` REVISE 1회차 재검수 (AC-015·AC-024·AC-026·AC-027·AC-037, DEC-001·006·013·034·035·037·038, L3)
+
+> 전체 근거는 저장소 밖 검수 보고 `D:\dev-tmp\review-a-t112-recheck\REVIEW-report.md`에 있다. 아래는 그 요약이다.
+
+- **대상**: `711448e` → `49e921d`(3파일 +497/−14, 브랜치 `s-a/t-112-analyze`, 브랜치 CI `51881577209` success는 Main 확인). 범위 원본은 TASKS T-112 행 "REVISE 1회차 범위" ①~⑥이다.
+- **검수**
+  - 새 세션(Opus, REVIEW, 읽기 전용). 구현·1차 검수와 분리했다.
+  - worktree `review-a-111`(detached `49e921d`). 전용 venv에서 `qa_agent.__file__`를 확인했고, 시작·끝 git status는 깨끗했다.
+  - 실제 be-myagent·GitHub API 호출은 없었다. 네트워크는 FakeProvider와 소켓 차단만 썼다. 비밀 환경변수는 하위 프로세스에서 지웠고 그 값을 읽지 않았다.
+  - 값은 모두 합성이고 보관본은 `--llm none`·`fake`로만 읽었다.
+  - 검수 중 T-109b가 main에 병합되어(`2777a50`, origin/main `875e3df`) 병합 점검은 그 기준으로 했다.
+- **판정**: **PASS**(blocker 0, should-fix 0, nit 5)
+- **REV-024 해소**
+  - **범위**: 허용 경로 3파일(`report/cli.py`, `tests/unit/report/run_folders.py`, 새 `test_analyze_cli_guards.py`)뿐이다. guardrails·llm·docs·의존성 변경과 기존 테스트·골든 약화는 0이다. `run_folders.py`는 기본값이 빈 `log_lines`와 MANIFEST LF만 바뀌었다.
+  - **SF-1**
+    - CLI 기본 경로(`environ=None` → `os.environ`) e2e가 CI 조건에서 실행된다(새 테스트 25개, skip 0).
+    - 합성 env 값이 내장 탐지기에 걸리지 않음을 단언하므로 배선 회귀를 구분한다.
+    - 스캔 범위는 출력 폴더 전체·stdout·stderr·payload다.
+    - K03(ci)·K04(local·ci)·K04a KILLED.
+  - **SF-2**
+    - 쓴 `--out`은 지우지 않고 exit 2로 거부한다. AC-037(이전 감사·분석 기록 보존)과 맞고, 한 폴더 = 한 run·한 모드다.
+    - run 폴더의 root와 그 안은 exit 2다. 사용 오류 때 폴더를 만들지 않는다.
+    - 경계 탐침 33건: 빈 기존 폴더는 허용되고, root의 상위 폴더는 비어 있지 않아 거부된다. 대소문자·`..`·끝 `.`·슬래시·상대 경로·ADS·정션 3종·정션 경유 run 폴더·`\\.\` 접두는 거부된다.
+    - 변이 N01~N05·N07 KILLED.
+  - **SF-3**: K06 KILLED(local·ci). 스냅숏 탐침 4종의 결과가 1차와 byte 동일하다.
+  - **nit**
+    - N-2: 형식 이름만 출력, traceback 없음, exit 1(N08~N11 KILLED).
+    - N-1: `provider_call_count`는 예전 식을 그대로 옮겼다. 패턴을 옮긴 K11·K12와 추가 K11b가 KILLED.
+    - N-5: K29 KILLED.
+    - N-6: Provider 설정 읽기 전·mkdir 전에 검사한다. T-109b와 규칙·문구가 같다(N12~N15 KILLED).
+    - N-13: 합성 MANIFEST LF, GNU `sha256sum -c` 통과.
+- **확인한 것**
+  - 오프라인 재현: 보관본 8 run × none·fake × 2 = 32회 rc=0이고 stderr는 0바이트다. 판정·클러스터·대상·호출·pack 크기·마스크·고정점·감사 sha·report sha 16자가 REV-024 표와 모두 같다. report.md·summary.json 64파일은 1차 산출물과 byte 동일하고, 2회 결정성과 1~3절 none = fake도 확인했다.
+  - 누출: 180파일에서 stdout의 `--out` 경로만 나왔다.
+  - 병합: origin/main(`875e3df`, T-109b 포함)과 변경 파일 교집합 0, merge-tree 충돌 0이다. 공개 API는 그대로 유효하다(`TriageAnalyzer` 선택 인자 추가만).
+    - 저장소 밖 병합 트리 pytest는 3019 passed다.
+    - 실패 5건은 하위 프로세스 출처 확인이 검수 worktree를 가리킨 환경 원인이다. 같은 검사를 병합 트리로 직접 돌리면 통과한다.
+    - `analyze`·`llm` 하위 명령이 함께 등록된다.
+  - 오너 블록: PowerShell 5.1 파서 오류 0, `--llm fake` 오프라인 대체 실행으로 기대 출력을 확인했다(블록의 PS 5.1 배열 풀림 버그 1건은 검수 중에 고쳤다).
+- **nit(새로 찾음)**
+  - R-1 `--out`을 `\\?\` 접두·`\\localhost\D$` 표기로 쓰면 root 검사를 지나 root 안에 새 하위 폴더를 쓴다(합성 재현 4건). 덮어쓰기는 없고 실제 evidence-archive는 이름·Git 검사가 막는다. `llm call` `--out`도 같은 종류다(코드 읽기).
+  - R-2 TriageAnalyzer 쪽 `environ` 배선 변이 K04b 생존(2차 방어선, 지금 누출 경로 없음).
+  - R-3 run 폴더 `resolve()` 변이 N06 생존(정션 경유 run 폴더 테스트 없음, 코드는 맞음).
+  - R-4 리포트를 다 쓴 뒤의 예외(리다이렉트된 cp949 stdout의 요약 줄 출력 실패)도 exit 1이다. exit 1은 폴더·로그를 남길 수 있다.
+  - R-5 UTF-8이 아닌 sanitizer 설정은 exit 1 `UnicodeDecodeError`(T-109b는 exit 2).
+- **실행 결과**
+  - ruff check 통과, format --check(report·rules) 33 files 통과.
+  - pytest 전체 **2878 passed**(소켓 차단, 보관본 포함). 소켓 차단 `tests/unit/report`는 435 passed(CI 조건 406 passed·29 skipped).
+  - MANIFEST 시작·끝 145/145 OK.
+  - 추가 줄 497줄 스캔에서 합성 상수와 `@pytest`만 나왔다.
+  - 변이 원본 **33/36 KILLED**(생존 K02·K22·K28, 범위 밖 N-3·N-4), 추가 21종 19 KILLED(생존 K04b·N06).
+- **미검증**: 실제 호출(오너 실행 대기), `--diff-source github` 실데이터, 블록 1·2단계 실제 실행, symlink·8.3 표기, Linux 경로 동작(CI success 인용), 실제 병합 커밋 CI.
+- **다음 행동**: Main이 PR을 만들어 병합하고 `main`에서 pytest·CI를 확인한다. 오너 블록(검수 보고 §5)은 DEPLOYMENT 10-3으로 넣는다. R-1·R-5는 BL-024 보강, R-2~R-4는 FU-011 덧붙임으로 기록한다(검수 보고 §6 문구).
+- **Main 판정·병합(2026-12-26)**: PASS를 받아들여 PR #69(`ef1b64b`, 2026-12-26), main ruff 통과·pytest 3024 passed·MANIFEST 145 OK, push CI `51887797053` success. T-109b와 함께 들어간 main 기준으로 전체 pytest가 통과했다(검수 병합 트리 3019 + 환경 원인 5 = 3024와 일치). nit R-1·R-5는 BL-024 보강, R-2~R-4는 FU-011 덧붙임으로 둔다(R-2 1줄 단언은 FU-011에서 한다. 병합을 미룰 만큼의 위험이 아니다). 구현 해석은 DEC-039, 오너 블록은 DEPLOYMENT 10-3에 옮겼다.
 
 ## 병렬 실행 지표 (DEC-014, 줄기 A·B·C 첫 Task)
 시각은 2026-12-21 KST이고 GitHub PR 기록 기준이다. 줄기 세션의 시작 시각은 기록하지 않아 구현 소요 시간은 미정이다.

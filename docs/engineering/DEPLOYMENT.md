@@ -391,6 +391,136 @@ Remove-Item Env:QA_BEMYAGENT_API_KEY, Env:QA_BEMYAGENT_URL -ErrorAction Silently
 
 결과 파일(`qa-agent-llm-call/1`): `mode`·`label`·`name`·`pack_file`·`provider`·`release`·`model`·`prompt_version`·`input_hash`·`pack_size`·`masked_count`·`outcome`·`reason`·`attempt_count`·`attempts[]`(`attempt`·`http_status`·`latency_ms`·`outcome`·`reason`·`reply_kind`·`platform_guardrail`·`response`·`text`·`text_dropped`)·`output`·`output_masked`·`recorded_at`. `text`는 `output`과 같은 내용일 때만 남는다. 결과와 이번 실행이 덧붙인 로그 줄에서 다음이 보이면 결과를 쓰지 않고 exit 3이다. 하나는 키·URL·host·사용자 폴더·계정·PC 이름이다(직렬화 텍스트에서, 대소문자 무시, JSON 이스케이프 포함). 다른 하나는 로컬 경로 모양이다(디코드된 문자열 키·값에서, 로그는 줄마다, JSON이 아닌 줄은 원문). 화면에는 고정 검사 이름(값 없음)과 로그 파일 이름만 나온다. 로그는 지우지 않는다(AC-037). 한 번이라도 exit 3이면 그 `--out`의 `logs\`는 공유하지 않는다.
 
+### 10-3. T-112 실제 호출(합성 run 1건, 오너 실행)
+T-112 병합(PR #69) 뒤 오너가 자기 PowerShell 창에서 실행한다(MEAS-001 방식). AI 세션은 키·주소를 보지 않는다. 블록과 기대 출력은 독립 재검수(REV-026)가 PowerShell 5.1 파서와 오프라인 대체 실행(`--llm fake`)으로 확인했다. GT-REAL은 보내지 않는다(DEC-037). 10-2와 같은 배포 시간에 이어서 실행할 수 있다(1단계 키·주소 입력은 같은 창이면 다시 하지 않아도 된다).
+
+```powershell
+# T-112 실제 호출(합성 run 1건, 오너 실행). PowerShell 5.1.
+# T-112가 병합된 main의 저장소 루트에서 새 PowerShell 창을 열고, 단계마다 붙여 넣어 같은 창에서 실행한다.
+# 키·주소는 이 창의 환경변수에만 둔다. 이 블록에는 키·주소 값을 화면이나 파일에 내보내는 명령이 없다.
+# 실제 전송은 0단계가 만든 합성 run 9000001 하나다. GT-REAL(test split) run은 보내지 않는다(DEC-037).
+# PROBE(46344944384)는 클러스터가 0이라 오프라인 확인에만 쓴다.
+
+# 0) 사전 점검(네트워크 없음, 키 불필요). 출력 폴더는 시각을 붙인 새 폴더다(쓴 폴더는 CLI가 exit 2로 거부한다).
+#    기대: venv=True, synthetic=...\runs\9000001, 요약 줄 3개와 exit=0 3개, 마지막 줄 preflight-ok=True.
+Set-Location D:\QA_agent
+$qa   = '.\.venv\Scripts\qa-agent.exe'
+$ts   = Get-Date -Format 'yyyyMMdd-HHmmss'
+$base = "D:\dev-tmp\t112-live\$ts"
+$preOk = (& .\.venv\Scripts\python.exe -c "import qa_agent, pathlib; print(pathlib.Path(qa_agent.__file__).resolve().is_relative_to(pathlib.Path.cwd().resolve()))") -eq 'True'
+"venv=$preOk"
+$syn = & .\.venv\Scripts\python.exe -c "import sys, pathlib; sys.path.insert(0, r'tests\unit\report'); import run_folders as rf; print(rf.make_backup(pathlib.Path(sys.argv[1]), rf.failing_spec()))" "$base\synthetic"
+if (-not $syn) { $preOk = $false }
+"synthetic=$syn"
+& $qa analyze --run-dir D:\QA_agent\evidence-archive\runs\46344944384 --out "$base\probe-none" --llm none; "exit=$LASTEXITCODE"; if ($LASTEXITCODE -ne 0) { $preOk = $false }
+& $qa analyze --run-dir $syn --out "$base\synthetic-none" --llm none; "exit=$LASTEXITCODE"; if ($LASTEXITCODE -ne 0) { $preOk = $false }
+& $qa analyze --run-dir $syn --out "$base\synthetic-fake" --llm fake; "exit=$LASTEXITCODE"; if ($LASTEXITCODE -ne 0) { $preOk = $false }
+"preflight-ok=$preOk"
+# preflight-ok=False이면 배포하지 않는다. 화면의 exit 코드와 오류 줄(값 없음)만 Main에 알린다.
+
+# 1) be-myagent에서 v0.2 배포(DEPLOYMENT 9단계), 배포 시각 기록. 그 다음 키와 주소를 넣는다(입력은 *로 보인다).
+function Set-SecretEnv([string]$Name, [string]$Prompt) {
+  $sec = Read-Host -Prompt $Prompt -AsSecureString
+  $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
+  try { [Environment]::SetEnvironmentVariable($Name, [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr), 'Process') }
+  finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+}
+Set-SecretEnv 'QA_BEMYAGENT_API_KEY' 'be-myagent API key'
+Set-SecretEnv 'QA_BEMYAGENT_URL' 'v0.2 release URL (https://.../agent/v1/run)'
+
+# 2) 실제 전송 1건(합성 run). 사전 점검이 통과한 창에서만 보낸다. 출력 폴더 이름에 시각이 붙어 매번 새 폴더다.
+#    exit=2이면 아무것도 보내지 않았고 폴더도 없다. 원인(오류 줄)을 고친 뒤 이 단계를 다시 붙여 넣는다.
+#    exit=0인데 결과가 기대와 다르거나 exit=1이면 다시 보내지 않고 화면 줄만 Main에 알린다.
+if (-not $preOk) { 'preflight not passed in this window: nothing sent' } else {
+  $live = "$base\synthetic-live-$(Get-Date -Format 'HHmmss')"
+  & $qa analyze --run-dir $syn --out $live --llm bemyagent --release-version v0.2; $code = $LASTEXITCODE; "exit=$code"
+}
+
+# 3) 결과 확인(값은 출력하지 않는다). 2단계가 exit=0일 때 본다.
+$j = { param($p) @(Get-Content -LiteralPath $p -Encoding UTF8 -ErrorAction SilentlyContinue | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json }) }
+$audit = @(& $j "$live\logs\transmission-audit.jsonl")
+$pack  = @(& $j "$live\logs\pack-build.jsonl")
+$ana   = @(& $j "$live\logs\analysis.jsonl")
+$sum   = Get-Content -LiteralPath "$live\summary.json" -Raw -Encoding UTF8 -ErrorAction SilentlyContinue | ConvertFrom-Json
+"verdict=$($sum.verdict) llm=$($sum.llm) release=$($sum.release_version) calls=$($sum.provider_calls) outcome=$($sum.outcomes.C1)"
+"pack-lines=$($pack.Count) fixed-point=$($pack[0].sanitizer_fixed_point) audit-lines=$($audit.Count)"
+"audit-ok=$(($audit.Count -ge 1) -and (@($audit | Where-Object { $_.decision -eq 'ALLOWED' -and $_.residual_count -eq 0 -and $_.destination_release -eq 'v0.2' -and $_.pack_sha256 -eq $pack[0].pack_sha256 }).Count -eq $audit.Count))"
+"http=$(@($ana | ForEach-Object { $_.http_status }) -join ',') attempts=$(@($ana | ForEach-Object { $_.outcome }) -join ',')"
+$cut = { param($f) $t = [IO.File]::ReadAllText($f); $t.Substring(0, $t.IndexOf('## 4.', [StringComparison]::Ordinal)) }
+"sections-1-3-same=$((& $cut "$base\synthetic-none\report.md") -ceq (& $cut "$live\report.md"))"
+
+# 4) 공유 전 누출 확인(값은 출력하지 않는다). 검사 줄이 모두 False이고 share=True일 때만 $live 폴더를 Main에 넘긴다.
+$files = @(Get-ChildItem -LiteralPath $live -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object FullName)
+"files=$($files.Count)"
+$share = $files.Count -gt 0
+foreach ($n in 'key','url','host','user','pc') {
+  $u = $null
+  $v = switch ($n) {
+    'key'  { $env:QA_BEMYAGENT_API_KEY }
+    'url'  { $env:QA_BEMYAGENT_URL }
+    'host' { if ([uri]::TryCreate([string]$env:QA_BEMYAGENT_URL, 'Absolute', [ref]$u)) { $u.Host } }
+    'user' { $env:USERNAME }
+    'pc'   { $env:COMPUTERNAME }
+  }
+  if ($files.Count -eq 0 -or [string]::IsNullOrWhiteSpace($v)) { "  ${n}: NOT-CHECKED"; $share = $false; continue }
+  $hit = [bool](Select-String -LiteralPath $files -Pattern $v -SimpleMatch -Encoding UTF8 -List | Select-Object -First 1)
+  "  ${n}: $hit"
+  if ($hit) { $share = $false }
+}
+Remove-Variable u, v -ErrorAction SilentlyContinue
+"share=$share"
+
+# 5) 정리(앞 단계가 실패해도 반드시): 키·주소를 지우고 be-myagent에서 배포 중지(DEPLOYMENT 11단계), 중지 시각 기록. 이 창을 닫는다.
+Remove-Item Env:QA_BEMYAGENT_API_KEY, Env:QA_BEMYAGENT_URL -ErrorAction SilentlyContinue
+"key-left=$([bool]$env:QA_BEMYAGENT_API_KEY) url-left=$([bool]$env:QA_BEMYAGENT_URL)"
+```
+
+**기대 출력**(`<ts>`는 0단계 시각, `<hhmmss>`는 2단계 시각)
+- 0단계(오프라인 대체 실행에서 실측한 형태)
+  ```
+  venv=True
+  synthetic=D:\dev-tmp\t112-live\<ts>\synthetic\runs\9000001
+  run 46344944384: verdict BLOCKED · clusters 0 · LLM targets 0 · provider calls 0 · report D:\dev-tmp\t112-live\<ts>\probe-none\report.md
+  exit=0
+  run 9000001: verdict FAIL · clusters 1 · LLM targets 1 · provider calls 0 · report D:\dev-tmp\t112-live\<ts>\synthetic-none\report.md
+  exit=0
+  run 9000001: verdict FAIL · clusters 1 · LLM targets 1 · provider calls 1 · report D:\dev-tmp\t112-live\<ts>\synthetic-fake\report.md
+  exit=0
+  preflight-ok=True
+  ```
+  - `venv=False`: 이 창의 venv가 다른 저장소의 src를 쓴다. 멈춘다.
+  - `synthetic=` 뒤가 비었으면 합성 run을 만들지 못했다. 멈추고 화면 줄을 알린다.
+  - `error: …`와 `exit=2`이면 사용 오류이고 폴더는 생기지 않는다. 오류 줄을 Main에 알린다. `exit=1`과 `error: unexpected error (<형식 이름>)`(traceback 없음)도 마찬가지다.
+- 1단계: 프롬프트 2개(입력은 `*`), 다른 출력 없음.
+- 2단계(정상): `run 9000001: verdict FAIL · clusters 1 · LLM targets 1 · provider calls 1 · report D:\dev-tmp\t112-live\<ts>\synthetic-live-<hhmmss>\report.md`, 이어서 `exit=0`.
+  - 첫 답이 형식 오류이거나 시간 초과면 재시도 1회로 `provider calls 2`다(AC-022). 429·5xx는 최대 4회다. 403과 플랫폼 차단(`PLATFORM_GUARDRAIL_BLOCKED`)은 재시도하지 않아 1이다.
+  - LLM 결과가 거부·오류여도 리포트는 쓰이므로 `exit=0`이다. 결과 종류는 3단계 `outcome`으로 본다.
+  - `exit=2`(stdout 없음, stderr 한 줄, 보낸 것 없음, 폴더 없음)
+    - `error: QA_BEMYAGENT_URL is not set`
+    - `… must end with /agent/v1/run` 등 주소 형식
+    - `error: QA_BEMYAGENT_API_KEY is not set`
+    - `… is empty or contains unusable characters`
+    - `error: --sanitizer-config must list QA_BEMYAGENT_API_KEY in [secret_env].names`(기본 설정이면 나지 않음)
+    - `error: the output folder is not empty, use a new one: <경로>`(이 블록에서는 나지 않음)
+  - `exit=1`: `error: unexpected error (<형식 이름>)` 또는 `error: backup import failed: …`. 폴더와 로그가 남을 수 있다. 다시 보내지 않고 화면 줄만 알린다.
+- 3단계(정상)
+  ```
+  verdict=FAIL llm=bemyagent release=v0.2 calls=1 outcome=ACCEPTED
+  pack-lines=1 fixed-point=True audit-lines=1
+  audit-ok=True
+  http=200 attempts=ACCEPTED
+  sections-1-3-same=True
+  ```
+  - `outcome`은 `ACCEPTED`·`REJECTED_UNGROUNDED` 등 `REJECTED_*`·`PROVIDER_INVALID`·`PROVIDER_ERROR` 중 하나다. 어떤 경우에도 `verdict=FAIL`, `audit-ok=True`, `sections-1-3-same=True`여야 한다(AC-024).
+  - 재시도가 있으면 `calls`·`audit-lines`·`http`·`attempts` 개수가 같이 늘어난다(예: `calls=2 … audit-lines=2`, `http=200,200 attempts=PROVIDER_INVALID,ACCEPTED`). 403이면 `http=403 attempts=PROVIDER_ERROR`, 시간 초과는 `http=`의 해당 자리가 비어 있다.
+  - `audit-ok=False`나 `sections-1-3-same=False`, `verdict`가 FAIL이 아니면 멈추고 Main에 알린다.
+- 4단계(정상): `files=5`, `key`·`url`·`host`·`user`·`pc` 모두 `False`, `share=True`.
+  - True가 하나라도 있거나 `NOT-CHECKED`가 있으면 `share=False`다. 그 폴더는 넘기지 않고 화면 줄만 알린다.
+  - `user`·`pc`가 True이면 모델 답의 짧은 이름이 우연히 일치했을 수 있다(실패 닫힘).
+- 5단계: `key-left=False url-left=False`
+
+**Main에 넘기는 것**: 화면 출력 전체(값 없음). `share=True`이면 `D:\dev-tmp\t112-live\<ts>\synthetic-live-<hhmmss>\` 폴더(report.md·summary.json·logs 3개)를 넘기고, 아니면 넘기지 않는다. 0단계 폴더는 넘기지 않는다(PROBE 리포트는 보관본 내용이라 DEC-038 D에 따라 공개하지 않는다).
+
 ### 11. 배포 중지
 - [ ] 측정이 끝나면 바로 릴리즈 행의 **배포 중지하기**를 누르고, 상태가 검수 완료로 돌아왔는지 확인한다. **중지 시각을 기록**한다(배포 시간대 = 토큰·비용 집계 구간).
 - [ ] 다음 날 모니터링에서 해당 시간대의 총 호출 수가 직접 보낸 호출 수와 맞는지 확인한다(다른 호출이 없었는지 확인).

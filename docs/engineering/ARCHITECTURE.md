@@ -59,7 +59,7 @@ src/qa_agent/
   guardrails/  detectors.py, sanitizer.py, validator.py
   evidence/    pack_builder.py, run_loader.py, step_logs.py(합본 CI 로그를 job·step별 출력으로 나눔, 명령 echo 블록 제외)
   llm/         provider.py(Protocol), fake.py, bemyagent.py, flow/triage-v1.md(프롬프트 원본)
-  report/      markdown.py(render_report, AC-026 섹션 순서), text.py(비신뢰 문자열 표시 code()·visible(), DEC-035). 템플릿 미사용. `log:` 근거의 `#L<a>-L<b>`는 그 step 출력 기준(명령 echo 블록 제외)이며 보관된 `log-attempt<N>.txt` 줄 번호가 아니다(DEC-038 F)
+  report/      markdown.py(render_report, AC-026 섹션 순서), text.py(비신뢰 문자열 표시 code()·visible(), DEC-035). 템플릿 미사용. `log:` 근거의 `#L<a>-L<b>`는 그 step 출력 기준(명령 echo 블록 제외)이며 보관된 `log-attempt<N>.txt` 줄 번호가 아니다(DEC-038 F). `report/cli.py` — `qa-agent analyze` 어댑터. run 폴더(백업은 MANIFEST 검증 뒤 `--out` 아래 임시 store) → judge → classify → PackBuilder(`llm_targets`만) → TriageAnalyzer(`guarded_send`) → `render_report`. 출력은 `report.md`·`summary.json`·`logs/pack-build.jsonl`(LLM 모드면 `transmission-audit.jsonl`·`analysis.jsonl`도). `--out`은 새 폴더나 빈 폴더만 받는다. 한 폴더에는 한 run·한 모드만 담고, 쓴 폴더는 지우지 않고 거부한다(AC-037). run 폴더의 root와 그 안, Git 작업 트리(`data/` 제외), `evidence-archive/`는 쓰지 않는다. 사용 오류는 폴더를 만들기 전에 exit 2다. 리포트 순수 모듈은 `__init__`·`markdown`·`text`이고 어댑터를 import하지 않는다(정적 검사 + 하위 프로세스 `sys.modules` 검사). (DEC-039)
   store/       db.py, tables.py, repository.py      (Phase 3)
   api/ web/    app.py, templates/                     (Phase 3~4)
   eval/        dataset.py, runner.py, scorer.py
@@ -100,6 +100,7 @@ tests/         unit/, golden/, fixtures/(백업에서 잘라낸 최소 파일)
   - 응답 진단: content-type·server 헤더(허용 문자 100자, 아니면 `?`), 본문 크기, 4xx 오류 본문(16KB까지)의 짧은 오류 코드만 남긴다. 본문 내용은 남기지 않는다.
   - 재생(DEC-018): `ReplayProvider`는 guarded_send가 보내는 payload의 SHA-256(= 감사 `pack_sha256` = 분석 `input_hash`)으로 녹화본을 찾는다. 녹화본 형식은 `qa-agent-replay/1`(정본 텍스트 + 메타데이터, `examples/replay/`)이다. pack 직렬화·Sanitizer·출력 계약이 바뀌면 다시 녹화한다. 녹화에 없는 pack은 `REPLAY_NOT_RECORDED`(PROVIDER_ERROR, 네트워크 없음)다.
   - 실제 호출 CLI(`qa-agent llm call`, 결과 `qa-agent-llm-call/1`)는 원문 `text`를 출력 가드레일이 검사한 `output`과 같은 내용일 때만 남긴다. 기준은 펜스 하나 제거(Validator와 같은 규칙), 모든 깊이의 중복 키 거부, 파싱 결과가 `output`과 같음이다. 아니면 `text=null`과 `text_dropped`(`NOT_ACCEPTED`·`OUTPUT_MASKED`·`NOT_CANONICAL`)를 남긴다. 결과와 이번 실행이 덧붙인 로그 줄은 두 가지를 검사한다. 키·URL·host·사용자 폴더·계정·PC 이름은 직렬화 텍스트에서 원문·JSON 이스케이프로, 대소문자 무시로 본다. 로컬 경로 모양(드라이브·UNC·사용자 폴더)은 디코드된 문자열 키·값에서 본다. 로그는 줄마다 디코드하고, JSON이 아닌 줄은 원문으로 본다. 걸리면 결과를 쓰지 않고 exit 3이다. 고정 검사 이름(`secret-key`·`secret-url`·`secret-host`·`secret-env-<변수>`·`local-path-drive`·`local-path-unc`·`local-path-user`, 값 없음)과 로그 파일 이름, 공유 금지 안내만 출력한다. 로그는 지우지 않는다(AC-037). `--out`은 저장소 루트(`.git` 또는 `pyproject.toml`) 기준 `data/` 아래만 허용한다. LIVE는 sanitizer 설정에 `QA_BEMYAGENT_API_KEY`가 있어야 한다. 실행 절차는 DEPLOYMENT 10-2(T-109b, REV-022~025).
+  - `qa-agent analyze`의 호출 수(AC-015, `report.cli.provider_call_count`)는 입력 가드레일이 막지 않은 시도 수다(재시도 포함, 시도마다 `guarded_send`가 Provider를 한 번 부른다). `logs/pack-build.jsonl`의 `pack_sha256`은 pack이 Sanitizer 고정점일 때(`sanitizer_fixed_point`) 전송 감사 `pack_sha256`과 같다. `--llm bemyagent`는 sanitizer 설정 `[secret_env].names`에 `QA_BEMYAGENT_API_KEY`가 있어야 하고, 없으면 Provider 설정을 읽기 전에 exit 2다(`qa-agent llm call`과 같은 규칙). 예상 밖 오류는 형식 이름만 출력하고 exit 1이다. (DEC-039, 실행 절차 DEPLOYMENT 10-3)
   - 응답의 `outputs[0].inputs.input_value`에 보낸 pack이 그대로 되돌아온다. 응답 전체를 저장하지 않고 텍스트와 필요한 메타데이터만 남긴다.
 - **버전 고정**: 평가할 때는 릴리즈별 주소(`<slug>-<hash>`)를 사용해 모델과 프롬프트를 고정한다.
 
