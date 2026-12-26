@@ -35,6 +35,13 @@ Size limit (AC-019)
   (to ``SOURCE_CHARS``, with a fixed end marker), never the raw name.
 - A cut log or test-source item gets its ``#L<start>-L<end>`` range recomputed from the lines that
   are left, so the range always describes the text (AC-020).
+
+Log line numbers (FU-013, DEC-044, DEC-038 F)
+- ``#L<start>-L<end>`` of a log excerpt is the original number in the step's printed output
+  (``StepLines.numbers``; a plain sequence counts from 1). The window stays inside the head or
+  the tail of a long step, never across the lines left out between them. A step cluster's window
+  is the last ``log_lines`` lines, which are the step's real last lines. A test cluster still
+  centers on the first kept line naming the test.
 """
 
 from __future__ import annotations
@@ -57,6 +64,7 @@ from qa_agent.domain.models import (
     TestStatus,
     Tool,
 )
+from qa_agent.evidence.step_logs import StepLines
 from qa_agent.guardrails.input_gate import PackSanitizer
 from qa_agent.guardrails.sanitizer import SanitizeReport
 from qa_agent.rules.classify import ClusterKind, FailureCluster
@@ -374,6 +382,28 @@ def _window(lines: Sequence[str], center: int, size: int) -> tuple[int, int]:
     return start, end
 
 
+def _line_numbers(lines: Sequence[str]) -> tuple[int, ...]:
+    """Original line numbers of step log lines: ``StepLines.numbers``, else 1..n (FU-013)."""
+    if isinstance(lines, StepLines):
+        return lines.numbers
+    return tuple(range(1, len(lines) + 1))
+
+
+def _segment_of(numbers: Sequence[int], index: int) -> tuple[int, int]:
+    """(lo, hi) kept-line indices, hi exclusive, of the consecutive run that holds ``index``.
+
+    Consecutive means consecutive original numbers; between head and tail of a long step the
+    numbers jump, and a log window never spans that gap (DEC-044).
+    """
+    lo = index
+    while lo > 0 and numbers[lo - 1] + 1 == numbers[lo]:
+        lo -= 1
+    hi = index + 1
+    while hi < len(numbers) and numbers[hi - 1] + 1 == numbers[hi]:
+        hi += 1
+    return lo, hi
+
+
 def _find_line(lines: Sequence[str], needle: str) -> int | None:
     if not needle:
         return None
@@ -653,19 +683,26 @@ class PackBuilder:
         if located is None:
             return []
         key, name = located
-        lines = [clean_text(line) for line in step_logs.get(key, ())]
+        kept = step_logs.get(key, ())
+        numbers = _line_numbers(kept)
+        lines = [clean_text(line) for line in kept]
         label = f"{_strip_control(key[0])}/{_strip_control(key[1])}"
         if not lines:
             return []
         size = self._limits.log_lines
+        # The window stays inside one run of consecutive original lines (head or tail, FU-013):
+        # ``lo``/``hi`` are its kept-line indices, ``first``/``last`` 1-based within that run.
         if cluster.kind is ClusterKind.STEP:
-            start, end = max(1, len(lines) - size + 1), len(lines)  # a failed step ends in error
+            lo, hi = _segment_of(numbers, len(lines) - 1)  # a failed step ends in error
+            first, last = max(1, hi - lo - size + 1), hi - lo
         else:
             center = _find_line(lines, _search_term(cluster.tool, name))
             if center is None:
                 return []
-            start, end = _window(lines, center, size)
-        window = _bounded_lines(lines[start - 1 : end], self._limits.intake_chars)
+            lo, hi = _segment_of(numbers, center - 1)
+            first, last = _window(lines[lo:hi], center - lo, size)
+        window = _bounded_lines(lines[lo + first - 1 : lo + last], self._limits.intake_chars)
+        start = numbers[lo + first - 1]  # original number (DEC-038 F)
         end = start + len(window) - 1
         source = f"log:{label}#L{start}-L{end}"
         return [_Item(EvidenceKind.LOG_EXCERPT, source, "\n".join(window), (start, end))]
