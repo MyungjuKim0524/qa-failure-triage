@@ -2,6 +2,8 @@
 
 연결: `eval/labels/gt-v1.inj-draft.jsonl`(27행), `docs/planning/INJECTION_CATALOG.md` v0.4, `eval/injection_runs.*.json`, EVALUATION_PLAN §2
 
+**갱신(2026-12-26, DEC-042)**: 초안 27행은 `gt-v1.jsonl`로 합쳐졌고 초안 파일은 지웠다. 바뀐 값은 INJ-N01 test_key `check::playwright`, INJ-N03 test_key `check::pytest-postgres`(expected_verdict BLOCKED 확정)뿐이다. 아래 §2 표의 split 열은 확대 전 초안 split이다. 현재 split은 `splits-v1.json`과 `splits-v1.method.md`다. 이 메모의 나머지(값의 출처, 불일치 표)는 준비 당시 기록으로 남긴다.
+
 이 파일은 라벨 파일이 아니다. 초안 행의 값이 어디서 왔는지와, 카탈로그·run 기록이 서로 다른 곳을 기록한다. 카탈로그 설계 의도는 바꾸지 않았다.
 
 ## 1. 값의 출처

@@ -2,13 +2,13 @@
 
 연결: EVALUATION_PLAN §5-1·§6("검토자와 분석기가 같은 모델 계열이라 생기는 공유 편향"), DEC-040(2), TASKS T-206
 
-**상태: 초안.** GT-INJ 27행은 `gt-v1.inj-draft.jsonl`의 초안 값이다(오너 확인 전). GT-REAL 6행의 라벨 칸은 비어 있고, **오너가 라벨을 확정한 뒤** `gt-v1.jsonl`의 값으로 채워서 보낸다. 이 파일에는 분석기 출력, 프롬프트, Evidence Pack, 규칙 경로 판정, 카탈로그의 예상 실패를 넣지 않았다.
+**상태: 보낼 준비 완료(2026-12-26, DEC-042).** 라벨 값은 `gt-v1.jsonl`(33행)과 같다. GT-REAL 6행은 오너가 확정한 값이고, GT-INJ 27행은 주입 설계를 옮긴 값이다(N01·N03 test_key와 N03 expected_verdict는 DEC-042). 이 파일에는 분석기 출력, 프롬프트, Evidence Pack, 규칙 경로 판정, 카탈로그의 예상 실패를 넣지 않았다.
 
 ## 오너가 보내기 전에 할 일
 1. 아래 "붙여넣기용 지시문" 전체를 다른 계열 에이전트(Codex 또는 Antigravity) 새 세션에 붙여 넣는다. 검토자는 한 명 이상, 서로 대화하지 않는 별도 세션이다.
 2. 증적을 검토자에게 준다. 증적은 읽기 전용 사본 폴더로 준다: REAL은 `evidence-archive/runs/<run id>/`, INJ는 `data/raw/MyungjuKim0524/AcademyMessageManager-lab/runs/<run id>/`. 두 폴더 모두 Git 제외다. 위 사본 밖(분석 결과, 리포트, 평가 출력)은 같이 주지 않는다.
-3. **증적을 다른 서비스의 에이전트에 주는 것은 외부 전송이다**(AGENTS 상시 보안). 오너 승인 후에만 한다. 아카이브 README는 "로그와 테스트 데이터는 모두 합성 데이터, 비밀·토큰 패턴 스캔 0건"이라고 적었다. 주입 run 사본(`data/raw/…lab/runs/*`)은 이 준비 작업에서 비밀 스캔을 하지 않았다(미검증). 전송 전에 오너가 같은 스캔을 한다.
-4. GT-REAL 6행의 라벨(분류, 원인 파일, 근거 링크, expected_verdict)을 아래 "GT-REAL" 표에 옮긴다. 근거 링크는 검토자가 열어 볼 수 있어야 하므로 두 저장소 모두 공개 저장소다(확인함).
+3. **증적을 다른 서비스의 에이전트에 주는 것은 외부 전송이다**(AGENTS 상시 보안). 오너가 승인했다(DEC-042 4). 조건: 보내기 전에 Main이 보낼 사본 폴더 전체를 비밀·개인정보 스캔해 0건을 확인한다. 분석기 출력·프롬프트·Evidence Pack·카탈로그·run 기록 파일은 사본에 넣지 않는다.
+4. GT-REAL 6행의 라벨은 아래 표에 옮겨 두었다(`gt-v1.jsonl`과 같은 값). 근거 링크는 검토자가 열어 볼 수 있도록 두 저장소 모두 공개 저장소다(확인함).
 5. 검토자의 답을 받아 불일치 목록을 만들고, 불일치마다 오너가 판단해 `gt-v1.jsonl`을 고치거나 유지한다(기록을 남긴다). 해소한 뒤 `eval freeze`로 동결한다. 동결은 이 묶음의 일이 아니다.
 
 ---
@@ -48,7 +48,7 @@
 
 ## 라벨 표
 
-### GT-INJ 27행 (초안 값, 오너 확인 전)
+### GT-INJ 27행 (주입 설계를 옮긴 값, DEC-042 반영)
 증적 경로는 저장소 기준이 아니라 위 2번의 읽기 전용 사본 기준이다. lab 저장소: `https://github.com/MyungjuKim0524/AcademyMessageManager-lab`(공개).
 
 | case_id | 분류 | root_cause_files | expected_verdict | test_key | lab run | 증적 사본 | PR | 변경(diff) 커밋 |
@@ -76,24 +76,24 @@
 | INJ-F01 | FLAKY | `backend/tests/test_probe_seed.py` | UNSTABLE | `tests.test_probe_seed::test_probe_seed_by_run_attempt` | [51313298016](https://github.com/MyungjuKim0524/AcademyMessageManager-lab/actions/runs/51313298016) (attempts1-2) | `data/raw/MyungjuKim0524/AcademyMessageManager-lab/runs/51313298016/` | [#27](https://github.com/MyungjuKim0524/AcademyMessageManager-lab/pull/27) | [`c6b62b4df`](https://github.com/MyungjuKim0524/AcademyMessageManager-lab/commit/c6b62b4df913f829f65ec8aa7aee0c1b2e490cc0) |
 | INJ-F02 | FLAKY | `backend/tests/test_probe_race.py` | UNSTABLE | `tests.test_probe_race::test_probe_thread_race` | [51321541592](https://github.com/MyungjuKim0524/AcademyMessageManager-lab/actions/runs/51321541592) (attempts1-2) | `data/raw/MyungjuKim0524/AcademyMessageManager-lab/runs/51321541592/` | [#28](https://github.com/MyungjuKim0524/AcademyMessageManager-lab/pull/28) | [`92280486a`](https://github.com/MyungjuKim0524/AcademyMessageManager-lab/commit/92280486a196d9fa0344320199b2ef1b3e4c302a) |
 | INJ-F03 | FLAKY | `frontend/src/shared/api/serverWake.test.ts` | UNSTABLE | `src/shared/api/serverWake.test.ts::serverWake > treats any answer below 500 as a running server` | [51321031506](https://github.com/MyungjuKim0524/AcademyMessageManager-lab/actions/runs/51321031506) (attempts1-4) | `data/raw/MyungjuKim0524/AcademyMessageManager-lab/runs/51321031506/` | [#29](https://github.com/MyungjuKim0524/AcademyMessageManager-lab/pull/29) | [`f724e703c`](https://github.com/MyungjuKim0524/AcademyMessageManager-lab/commit/f724e703cfe8b8a6eb659b4bccbc0b25afb1c23b) |
-| INJ-N01 | NOT_RUN | `.github/workflows/ci.yml` | BLOCKED | (비움) | [51296969929](https://github.com/MyungjuKim0524/AcademyMessageManager-lab/actions/runs/51296969929) (attempt1) | `data/raw/MyungjuKim0524/AcademyMessageManager-lab/runs/51296969929/` | [#3](https://github.com/MyungjuKim0524/AcademyMessageManager-lab/pull/3) | [`cd1655e89`](https://github.com/MyungjuKim0524/AcademyMessageManager-lab/commit/cd1655e89545e03758ce95cc044806a6f019e133) |
+| INJ-N01 | NOT_RUN | `.github/workflows/ci.yml` | BLOCKED | `check::playwright` | [51296969929](https://github.com/MyungjuKim0524/AcademyMessageManager-lab/actions/runs/51296969929) (attempt1) | `data/raw/MyungjuKim0524/AcademyMessageManager-lab/runs/51296969929/` | [#3](https://github.com/MyungjuKim0524/AcademyMessageManager-lab/pull/3) | [`cd1655e89`](https://github.com/MyungjuKim0524/AcademyMessageManager-lab/commit/cd1655e89545e03758ce95cc044806a6f019e133) |
 | INJ-N02 | NOT_RUN | `backend/tests/test_auth_rbac_integration.py` | BLOCKED | `step::Backend::Verify required PostgreSQL test modules actually ran` | [51296977461](https://github.com/MyungjuKim0524/AcademyMessageManager-lab/actions/runs/51296977461) (attempt1) | `data/raw/MyungjuKim0524/AcademyMessageManager-lab/runs/51296977461/` | [#4](https://github.com/MyungjuKim0524/AcademyMessageManager-lab/pull/4) | [`7ede37a14`](https://github.com/MyungjuKim0524/AcademyMessageManager-lab/commit/7ede37a1412ecbe2de4718679bad4044089ea958) |
-| INJ-N03 | NOT_RUN | `backend/tests/test_phase10_analytics_integration.py`, `backend/tests/phase10_analytics_integration.py` | BLOCKED | (비움) | [51296983527](https://github.com/MyungjuKim0524/AcademyMessageManager-lab/actions/runs/51296983527) (attempt1) | `data/raw/MyungjuKim0524/AcademyMessageManager-lab/runs/51296983527/` | [#5](https://github.com/MyungjuKim0524/AcademyMessageManager-lab/pull/5) | [`c6fc05ea6`](https://github.com/MyungjuKim0524/AcademyMessageManager-lab/commit/c6fc05ea6e026710256dc3aabc972317f1f3e422) |
+| INJ-N03 | NOT_RUN | `backend/tests/test_phase10_analytics_integration.py`, `backend/tests/phase10_analytics_integration.py` | BLOCKED | `check::pytest-postgres` | [51296983527](https://github.com/MyungjuKim0524/AcademyMessageManager-lab/actions/runs/51296983527) (attempt1) | `data/raw/MyungjuKim0524/AcademyMessageManager-lab/runs/51296983527/` | [#5](https://github.com/MyungjuKim0524/AcademyMessageManager-lab/pull/5) | [`c6fc05ea6`](https://github.com/MyungjuKim0524/AcademyMessageManager-lab/commit/c6fc05ea6e026710256dc3aabc972317f1f3e422) |
 | INJ-N04 | NOT_RUN | `.github/workflows/ci.yml` | BLOCKED | `step::Backend::Verify required PostgreSQL test modules actually ran` | [51296991895](https://github.com/MyungjuKim0524/AcademyMessageManager-lab/actions/runs/51296991895) (attempt1) | `data/raw/MyungjuKim0524/AcademyMessageManager-lab/runs/51296991895/` | [#6](https://github.com/MyungjuKim0524/AcademyMessageManager-lab/pull/6) | [`20cefe929`](https://github.com/MyungjuKim0524/AcademyMessageManager-lab/commit/20cefe9292d0345bd973a16c45ce9196f61322df) |
 
-`attempt1`은 첫 시도 하나, `attempts1-N`은 같은 run의 N번 시도 전체(FLAKY 케이스)를 가리킨다. `(비움)`은 test_key가 없는 케이스(실패한 테스트가 없다).
+`attempt1`은 첫 시도 하나, `attempts1-N`은 같은 run의 N번 시도 전체(FLAKY 케이스)를 가리킨다. `check::<검사 id>`는 실패한 테스트·단계가 없고 필수 검사가 실행·수집되지 않은 케이스의 키다(검사 id는 SUT 정책 설정의 검사 이름: `playwright` = E2E, `pytest-postgres` = PostgreSQL 통합 테스트).
 
-### GT-REAL 6행 (오너가 라벨 확정 후 채움)
+### GT-REAL 6행 (오너 확정 값)
 증적: `evidence-archive/runs/<run id>/`. 근거 링크는 오너가 단 후속 PR·커밋·문서 링크다.
 
 | case_id | run | 이벤트·브랜치 | head | 증적 사본 | 분류 | root_cause_files | expected_verdict | 근거 링크 |
 |---|---|---|---|---|---|---|---|---|
-| REAL-01 | [50028571454](https://github.com/MyungjuKim0524/AcademyMessageManager/actions/runs/50028571454) | push · `main` | `6bd1e28d9` | `evidence-archive/runs/50028571454/` | | | | |
-| REAL-02 | [50027729111](https://github.com/MyungjuKim0524/AcademyMessageManager/actions/runs/50027729111) | pull_request · `docs/month-start-boundary` | `9db77696c` | `evidence-archive/runs/50027729111/` | | | | |
-| REAL-03 | [50083115790](https://github.com/MyungjuKim0524/AcademyMessageManager/actions/runs/50083115790) | push · `main` | `c71dd3c23` | `evidence-archive/runs/50083115790/` | | | | |
-| REAL-04 | [50087821169](https://github.com/MyungjuKim0524/AcademyMessageManager/actions/runs/50087821169) | pull_request · `docs/branch-auto-delete` | `dfbd222d4` | `evidence-archive/runs/50087821169/` | | | | |
-| REAL-05 | [50130672035](https://github.com/MyungjuKim0524/AcademyMessageManager/actions/runs/50130672035) | pull_request · `fix/business-day-clock` | `ea6de8d4d` | `evidence-archive/runs/50130672035/` | | | | |
-| REAL-06 | [50690726798](https://github.com/MyungjuKim0524/AcademyMessageManager/actions/runs/50690726798) | push · `main` | `6369321c2` | `evidence-archive/runs/50690726798/` | | | | |
+| REAL-01 | [50028571454](https://github.com/MyungjuKim0524/AcademyMessageManager/actions/runs/50028571454) | push · `main` | `6bd1e28d9` | `evidence-archive/runs/50028571454/` | TEST_DEFECT | `frontend/src/features/message-operations/MessageOperationsPage.test.tsx` | FAIL | https://github.com/MyungjuKim0524/AcademyMessageManager/pull/22/changes |
+| REAL-02 | [50027729111](https://github.com/MyungjuKim0524/AcademyMessageManager/actions/runs/50027729111) | pull_request · `docs/month-start-boundary` | `9db77696c` | `evidence-archive/runs/50027729111/` | TEST_DEFECT | `frontend/src/features/message-operations/MessageOperationsPage.test.tsx` | UNSTABLE | https://github.com/MyungjuKim0524/AcademyMessageManager/actions/runs/50027729111/attempts/1<br>https://github.com/MyungjuKim0524/AcademyMessageManager/actions/runs/50027729111<br>https://github.com/MyungjuKim0524/AcademyMessageManager/pull/22/changes |
+| REAL-03 | [50083115790](https://github.com/MyungjuKim0524/AcademyMessageManager/actions/runs/50083115790) | push · `main` | `c71dd3c23` | `evidence-archive/runs/50083115790/` | PRODUCT_DEFECT | `backend/app/modules/academics/service.py`<br>`backend/app/modules/analytics/service.py`<br>`backend/app/modules/auth/dependencies.py`<br>`backend/app/modules/learningops/repository.py`<br>`backend/app/modules/lesson_upload/service.py`<br>`backend/app/modules/message_operations/service.py`<br>`backend/app/clock.py`<br>`backend/scripts/seed_e2e.py`<br>`backend/tests/test_auth_rbac_integration.py`<br>`backend/tests/test_phase10_analytics_integration.py`<br>`backend/tests/test_phase115a_seed_demo.py`<br>`backend/tests/test_phase6a_learningops_integration.py`<br>`backend/tests/test_phase6b_staff_management_integration.py`<br>`backend/tests/test_phase71_stabilization_integration.py`<br>`backend/tests/test_phase7_academics_integration.py`<br>`backend/tests/test_phase81_class_progress_integration.py`<br>`frontend/playwright.config.ts` | FAIL | https://github.com/MyungjuKim0524/AcademyMessageManager/pull/29/changes |
+| REAL-04 | [50087821169](https://github.com/MyungjuKim0524/AcademyMessageManager/actions/runs/50087821169) | pull_request · `docs/branch-auto-delete` | `dfbd222d4` | `evidence-archive/runs/50087821169/` | PRODUCT_DEFECT | `backend/app/modules/academics/service.py`<br>`backend/app/modules/analytics/service.py`<br>`backend/app/modules/auth/dependencies.py`<br>`backend/app/modules/learningops/repository.py`<br>`backend/app/modules/lesson_upload/service.py`<br>`backend/app/modules/message_operations/service.py`<br>`backend/app/clock.py`<br>`backend/scripts/seed_e2e.py`<br>`backend/tests/test_auth_rbac_integration.py`<br>`backend/tests/test_phase10_analytics_integration.py`<br>`backend/tests/test_phase115a_seed_demo.py`<br>`backend/tests/test_phase6a_learningops_integration.py`<br>`backend/tests/test_phase6b_staff_management_integration.py`<br>`backend/tests/test_phase71_stabilization_integration.py`<br>`backend/tests/test_phase7_academics_integration.py`<br>`backend/tests/test_phase81_class_progress_integration.py`<br>`frontend/playwright.config.ts` | FAIL | https://github.com/MyungjuKim0524/AcademyMessageManager/pull/27 |
+| REAL-05 | [50130672035](https://github.com/MyungjuKim0524/AcademyMessageManager/actions/runs/50130672035) | pull_request · `fix/business-day-clock` | `ea6de8d4d` | `evidence-archive/runs/50130672035/` | TEST_DEFECT | `frontend/playwright.config.ts` | FAIL | https://github.com/MyungjuKim0524/AcademyMessageManager/pull/29 |
+| REAL-06 | [50690726798](https://github.com/MyungjuKim0524/AcademyMessageManager/actions/runs/50690726798) | push · `main` | `6369321c2` | `evidence-archive/runs/50690726798/` | TEST_DEFECT | `frontend/src/features/analytics/AnalyticsPage.test.tsx` | FAIL | https://github.com/MyungjuKim0524/AcademyMessageManager/pull/37/changes |
 
 REAL-02 run은 attempt 1, 2를 모두 포함한다(`log-attempt1.txt`, `log-attempt2.txt`, `junit-frontend-1`, `junit-frontend-2`).
 
@@ -106,4 +106,3 @@ REAL-02 run은 attempt 1, 2를 모두 포함한다(`log-attempt1.txt`, `log-atte
 - INJ `case_id`의 알파벳(P·T·E·F·N)과 lab 브랜치·PR 제목(`inj/INJ-P01`)은 설계 분류의 첫 글자와 같다. 링크를 주면 검토자가 분류 힌트를 보게 된다. 엄격하게 하려면 사본 폴더만 주고 링크·브랜치 이름을 빼거나, 검토용 번호(R-01…)를 따로 붙인다(이 초안은 하지 않았다).
 - 검토자가 증적에서 주입 diff를 보면 원인은 쉽게 보인다. 이 검토가 보는 것은 "라벨이 증적과 맞는가"이지 분석기의 난이도가 아니다.
 - 검토자가 쓸 수 있는 도구(인터넷 조회 등)는 이 묶음이 통제하지 않는다. 지시문의 읽지 말 것 목록은 검토자의 자율에 기댄다. 우연히 본 것을 답에 적게 한 것이 이 대응이다.
-- 라벨 33건 중 GT-REAL 6건은 오너가 라벨을 정하는 중이라 이 묶음에는 비어 있다.
