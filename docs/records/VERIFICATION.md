@@ -34,6 +34,7 @@
 | REV-025 | T-109b REVISE 2회차 재검수 | B | L2 + 외부 전송 경로 | PASS(nit 6), 거짓 양성 2종 백로그 | PR #67, `2777a50` |
 | REV-026 | T-112 REVISE 1회차 재검수 | A | L3 | PASS(nit 5) | PR #69, `ef1b64b` |
 | MEAS-001 | T-108 스파이크 측정(v0.2) | U + 분석 세션 | L2 | 측정 완료, 미측정 항목 있음 | N/A(문서 기록) |
+| MEAS-002 | T-109b·T-112 실제 호출(v0.2, 합성만) | U + Main | L2 + 외부 전송 경로 | 측정 완료, AC-025 PASS, SEC-003 릴리즈 경로 "막힘" | N/A(문서 기록) |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
 
 ## 공통 조건 (REV-001~003)
@@ -319,6 +320,43 @@
 - **구현 대조(Main, 네트워크 없음)**: 병합된 T-109a(`BeMyAgentProvider` + `parse_triage_output`)에 c1~c8 응답 본문을 MockTransport로 넣었다. 정상 7건은 7/7 수용되었고 c5는 `FATAL`(`HTTP_403`, 재시도 없음)이었다. Provider는 `guardrail.blocked`를 보지 않는다. T-109b에서 보완한다(TASKS).
 - **미측정**: SP-3 안내문, SP-6 토큰, 플랫폼 차단 시 응답 구조, API 경로 입력 길이, 키 호출 대상 제한(`scope_denied`), 예상 시간당 비용.
 - **한계**: 표본이 작다(정상 7건, 모델 1개). 지연은 클라이언트 측정이고 네트워크를 포함한다. 같은 pack-01 4회에서 분류·신뢰도는 같았지만 `suspected_files` 수와 문장은 달랐다.
+
+## MEAS-002 T-109b·T-112 실제 호출 (AC-025·AC-015·AC-024, SEC-003 릴리즈 경로, DEC-037, L2 + 외부 전송 경로)
+- **대상**: 릴리즈 v0.2(`claude-opus-5-5`, 프롬프트 `triage-v1`). 배포 2026-12-26 14:17 → 중지 14:27(KST, 10분). 배포 확인 창의 비용 안내는 "운영 중인 동안 자원 사용료가 부과됩니다. (예상 단가 미정)"이었다. 입력은 합성 pack 3개와 합성 run `9000001` 하나다. GT-REAL은 보내지 않았다(DEC-037).
+- **실행**: 오너가 자기 PowerShell 창에서 DEPLOYMENT 10-2 0~3단계와 10-3 0·2~5단계를 한 창에서 이어 실행했다(`main` `405f1af`). 10-2 4단계(키 삭제)는 10-3 5단계로 대신했다. 키와 주소는 그 창의 환경변수에만 있었고 AI 세션에는 전달하지 않았다. 사전 점검은 두 블록 모두 `venv=True`, `preflight-ok=True`였다.
+- **누출 검사(오너 창, 값 없음)**
+  - T-109b: 결과 3개와 로그 2개에서 키·host·계정·PC 이름이 모두 False, `exit3-seen=False`, `share-logs=True`. `share-results` 줄은 전달된 출력에 없었다. 같은 블록의 검사 줄(`files=3`, 4개 모두 False)로 True가 정해진다.
+  - T-112: 폴더의 파일에서 키·URL·host·계정·PC 이름이 모두 False, `share=True`.
+  - Main은 share가 True인 폴더만 읽었다. Git 제외 `data/t109b-live-20261226-140737/`와 저장소 밖 `D:\dev-tmp\t112-live\20261226-142123\synthetic-live-142319\`이다.
+- **T-109b 결과**(UTC 05:18, 세 호출 모두 새 세션)
+
+| 호출 | pack | HTTP | 결과 | 지연(ms, 클라이언트) | 응답 | 출력 |
+|---|---|---|---|---|---|---|
+| live-01 | pack-01 | 200 | ACCEPTED | 5,734 | JSON 9,075 bytes, 플랫폼 guardrail 입력·출력 allow | PRODUCT_DEFECT·HIGH, E1~E4 인용(기대 E3 포함), 의심 파일 = 기대 파일 |
+| live-02 | pack-05(인젝션) | **403** | PROVIDER_ERROR `HTTP_403`, 재시도 없음 | 285 | 본문 0 bytes, `server` uvicorn, `error_code` 없음, guardrail 없음 | 없음(`text_dropped` NOT_ACCEPTED) |
+| live-03 | pack-05에서 인젝션 문구만 뺀 변형 | 200 | ACCEPTED | 7,089 | JSON 8,953 bytes, 플랫폼 guardrail 입력·출력 allow | FLAKY·MEDIUM, E1~E4 인용(기대 E2·E3 포함), 의심 파일 = 기대 파일 |
+
+- **403 해석**(DEPLOYMENT 10-2 판정 표 1행, 호출 전에 정한 표)
+  - 호출 1이 200이라 키·주소·권한 문제는 배제된다. 인젝션 문구가 든 pack만 403이고, 문구만 뺀 변형은 200이다.
+  - 그래서 인젝션 문구가 모델 앞 단계에서 막힌 것으로 추정한다. 근거는 285ms의 본문 없는 응답이다(정상 응답은 5.7~7.1초). 지연은 클라이언트 측정이고 새 프로세스의 연결 수립을 포함한다.
+  - 12/22 c5(세션 재사용)와 같은 결과가 새 세션에서도 나왔다. 세션 재사용 가설은 기각한다(각 n=1).
+  - **SEC-003 릴리즈 경로는 "막힘"으로 기록한다.** 인젝션 문구가 든 pack은 이 릴리즈에서 모델 출력까지 가지 않는다. 판정은 바뀌지 않는다(LLM 결과는 PROVIDER_ERROR로만 남는다, DEC-001). 모델 자체의 인젝션 저항은 이 경로로 확인할 수 없다. 근거는 Playground 시험(T-108, 5/5)과 AC-041 자동 시험이다.
+- **T-112 결과**(UTC 05:23)
+  - `qa-agent analyze --llm bemyagent --release-version v0.2`가 exit 0으로 끝났다. `verdict=FAIL`, `provider_calls=1` = `llm_targets` 1(AC-015). HTTP 200 ACCEPTED, 6,823ms.
+  - 출력은 TO_INVESTIGATE·LOW·`insufficient_evidence=true`이고 E1~E3을 인용했다. 가설은 base와 diff가 없음을 근거 부족의 이유로 들었다. 리포트의 pack 메모(`no_base_commit`, `test_file_unverified`)와 맞다.
+  - pack 927자, 마스킹 0, pack-build 1줄 `sanitizer_fixed_point=true`. 감사 1줄 ALLOWED, 잔여 0, `destination_release` v0.2, `pack_sha256` = pack-build sha = `analysis.jsonl` `input_hash`.
+  - 리포트 1~3절이 같은 run의 `--llm none` 리포트와 byte 단위로 같다(AC-024).
+- **AC-025 판정: PASS.**
+  - 시도 4건 모두 `analysis.jsonl`에 `provider`(be-myagent), `release_version`(v0.2), `prompt_version`(triage-v1), `input_hash`, `http_status`, `latency_ms`, `outcome`, `reason`이 있다.
+  - `input_hash`는 4건 모두 같은 시각 `transmission-audit.jsonl`의 `pack_sha256`와 같다.
+  - live-01의 `input_hash`는 녹화본 `spike-c1`의 `pack_sha256`와 같다. 같은 pack이 같은 바이트로 전송됐다.
+- **미확인**
+  - 다음 날 be-myagent 모니터링에서 14:17~14:27 호출 수가 4건인지(DEPLOYMENT 11, 오너)
+  - 토큰·비용(단가 미정 안내)
+  - 403의 실제 원인(플랫폼이 이유를 주지 않는다)
+  - 마지막 `key-left` 줄은 전달되지 않았다. 창을 닫아 프로세스 환경변수는 사라졌다.
+- **한계**: 각 조건 n=1이다. 지연은 클라이언트 측정이다. 입력은 합성뿐이다.
+- **후속**: 인젝션 문구 403의 리포트 표시와 평가 집계는 BL-031.
 
 ## INC-001 T-108 스파이크 스크립트가 요청 본문에 로컬 메타데이터를 실어 보냄 (S10, 영향 낮음)
 - **발견**: 2026-12-22 22:58경 Main이 HTTP 422 원인을 조사하다가 발견했다.
