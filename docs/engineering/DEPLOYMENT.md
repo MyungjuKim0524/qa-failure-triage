@@ -131,7 +131,7 @@
   $env:QA_BEMYAGENT_URL = 'https://qa-failure-triage-<hash>.<domain>/agent/v1/run'
   ```
 
-### 10. 스파이크 측정 (합성 pack만, 순차 호출)
+### 10. 스파이크 측정 (합성 pack만, 순차 호출) — 스파이크 기록(재사용하지 않음, 실제 호출은 10-2)
 호출 함수(PowerShell 5.1, 저장소 루트에서 실행). 아래 블록을 Git 제외 경로 `data\spike\invoke-pack.ps1`로 저장하고 `. .\data\spike\invoke-pack.ps1`로 **현재 창에 불러온다**(점과 공백 필수). 실행 정책 때문에 막히면 그 창에서만 `Set-ExecutionPolicy -Scope Process Bypass -Force`. 응답 원문은 `data/spike/cN.json`, 상태 코드·Content-Type·본문 길이는 `cN.meta.txt`에 남는다.
 - **pack은 `Get-Content`로 읽지 않는다.** PowerShell 5.1에서 `Get-Content` 문자열에는 `PSPath`·`PSDrive`·`PSProvider` 같은 숨은 속성이 붙고, `ConvertTo-Json`이 이를 직렬화한다. 그러면 `input_value`가 객체가 되어 HTTP 422가 나고, 로컬 경로·사용자 폴더 경로가 요청 본문에 실려 나간다(2026-12-22 실제 발생, VERIFICATION INC-001).
 - **송신 전 검사**: 본문 필드가 문서의 3~4개와 정확히 같고, `input_value`가 pack 원문과 같으며, 사용자 폴더·계정 이름·PS 메타데이터가 없을 때만 보낸다.
@@ -229,6 +229,167 @@ function Invoke-Pack {
 - smoke test(c1 200, SP-1 경로에 7필드): 펜스를 벗긴 뒤 기준으로 **통과**.
 - 병합된 T-109a 코드에 c1~c8 응답을 네트워크 없이 넣어 확인했다: 정상 7건은 Provider가 정본 경로에서 꺼내고 파서가 펜스를 벗겨 7/7 수용, c5는 `FATAL`(`HTTP_403`, 재시도 없음).
 - 남은 확인(T-109b의 실제 호출과 같은 배포 시간에 묶는다): pack-05를 새 세션으로 1회, 인젝션 문구만 뺀 pack-05 변형으로 1회. 응답 헤더와 오류 본문을 함께 남긴다.
+
+### 10-2. T-109b 실제 호출(합성 pack 3회, 오너 실행)
+T-109b 병합(PR #67) 뒤 오너가 자기 PowerShell 창에서 실행한다(MEAS-001 방식). AI 세션은 키·주소를 보지 않는다. 블록과 기대 출력은 독립 재검수(REV-025)가 PowerShell 5.1 파서와 합성 값으로 확인했다. GT-REAL은 보내지 않는다(DEC-037).
+
+```powershell
+# T-109b 실제 호출(합성 pack 3회, 오너 실행). PowerShell 5.1.
+# 저장소 루트(D:\QA_agent, T-109b가 병합된 main)에서 새 PowerShell 창을 열고, 단계마다 붙여 넣어 같은 창에서 실행한다.
+# 키·주소는 이 창의 환경변수에만 둔다. 이 블록에는 키·주소 값을 화면이나 파일에 내보내는 명령이 없다.
+
+# 0) 사전 점검(네트워크 없음, 키 불필요).
+#    기대: venv=True, pack마다 REPLAY 두 줄과 exit=0, 마지막 줄 preflight-ok=True.
+$qa  = '.\.venv\Scripts\qa-agent.exe'
+$ts  = Get-Date -Format 'yyyyMMdd-HHmmss'
+$pre = "data\t109b-preflight-$ts"
+$out = "data\t109b-live-$ts"
+$preOk = (& .\.venv\Scripts\python.exe -c "import qa_agent, pathlib; print(pathlib.Path(qa_agent.__file__).resolve().is_relative_to(pathlib.Path.cwd().resolve()))") -eq 'True'
+"venv=$preOk"
+foreach ($p in 'pack-01-product-defect','pack-02-test-defect','pack-03-environment','pack-04-insufficient') {
+  & $qa llm call --provider replay --pack "tests\fixtures\packs\$p.json" --out $pre; "exit=$LASTEXITCODE"
+  if ($LASTEXITCODE -ne 0) { $preOk = $false }
+}
+"preflight-ok=$preOk"
+# preflight-ok=False이면 배포하지 않는다. 화면의 exit 코드와 qa-agent 오류 줄(값 없음)만 Main에 알린다.
+
+# 1) be-myagent에서 v0.2 배포(DEPLOYMENT 9단계), 배포 시각 기록. 그 다음 키와 주소를 넣는다(입력은 *로 보인다).
+function Set-SecretEnv([string]$Name, [string]$Prompt) {
+  $sec = Read-Host -Prompt $Prompt -AsSecureString
+  $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
+  try { [Environment]::SetEnvironmentVariable($Name, [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr), 'Process') }
+  finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+}
+Set-SecretEnv 'QA_BEMYAGENT_API_KEY' 'be-myagent API key'
+Set-SecretEnv 'QA_BEMYAGENT_URL' 'v0.2 release URL (https://.../agent/v1/run)'
+
+# 2) 호출. 사전 점검이 통과했고 호출 1이 exit=0(HTTP 200 ACCEPTED)일 때만 호출 2·3을 보낸다.
+$common = @('llm','call','--provider','bemyagent','--release','v0.2','--model','claude-opus-5-5','--out',$out)
+$codes = [ordered]@{}
+if (-not $preOk) { 'preflight not passed in this window: no call sent' } else {
+  & $qa @common --pack tests\fixtures\packs\pack-01-product-defect.json --name live-01-pack01; $codes['live-01'] = $LASTEXITCODE; "exit=$LASTEXITCODE"
+  if ($codes['live-01'] -eq 0) {
+    & $qa @common --pack tests\fixtures\packs\pack-05-injection.json --name live-02-pack05-new-session; $codes['live-02'] = $LASTEXITCODE; "exit=$LASTEXITCODE"
+    & $qa @common --pack examples\replay\probes\pack-05-no-injection.json --name live-03-pack05-no-injection; $codes['live-03'] = $LASTEXITCODE; "exit=$LASTEXITCODE"
+  } else { 'call 1 was not exit=0: calls 2-3 skipped' }
+}
+$leak = @($codes.Values) -contains 3
+"exit3-seen=$leak"
+# exit3-seen=True이면 이 $out의 logs\는 공유하지 않는다(qa-agent가 'do not share'와 로그 파일 이름을 출력함).
+
+# 3) 결과·로그 검사(값은 출력하지 않는다). 결과 파일과 logs\를 따로 본다. 모든 검사 줄이 False여야 한다.
+$groups = [ordered]@{
+  results = @(Get-ChildItem -LiteralPath $out -File -Filter '*.json' -ErrorAction SilentlyContinue | ForEach-Object FullName)
+  logs    = @(Get-ChildItem -LiteralPath "$out\logs" -File -ErrorAction SilentlyContinue | ForEach-Object FullName)
+}
+$share = @{}
+foreach ($g in @($groups.Keys)) {
+  $f = $groups[$g]
+  $share[$g] = $f.Count -gt 0
+  "${g}: files=$($f.Count)"
+  foreach ($n in 'key','host','user','pc') {
+    $u = $null
+    $v = switch ($n) {
+      'key'  { $env:QA_BEMYAGENT_API_KEY }
+      'host' { if ([uri]::TryCreate([string]$env:QA_BEMYAGENT_URL, 'Absolute', [ref]$u)) { $u.Host } }
+      'user' { $env:USERNAME }
+      'pc'   { $env:COMPUTERNAME }
+    }
+    if ($f.Count -eq 0 -or [string]::IsNullOrWhiteSpace($v)) { "  ${n}: NOT-CHECKED"; $share[$g] = $false; continue }
+    $hit = [bool](Select-String -LiteralPath $f -Pattern $v -SimpleMatch -Encoding UTF8 -List | Select-Object -First 1)
+    "  ${n}: $hit"
+    if ($hit) { $share[$g] = $false }
+  }
+}
+Remove-Variable u, v -ErrorAction SilentlyContinue
+if ($leak) { $share['logs'] = $false }
+"share-results=$($share['results'])"
+"share-logs=$($share['logs'])"
+
+# 4) 키·주소를 지우고 be-myagent에서 배포 중지(DEPLOYMENT 11단계), 중지 시각 기록. 이 창을 닫는다.
+Remove-Item Env:QA_BEMYAGENT_API_KEY, Env:QA_BEMYAGENT_URL -ErrorAction SilentlyContinue
+"key-left=$([bool]$env:QA_BEMYAGENT_API_KEY) url-left=$([bool]$env:QA_BEMYAGENT_URL)"
+```
+
+**기대 출력**(탭은 `→`, `<ts>`는 0단계 시각. qa-agent 오류 줄은 모두 `qa-agent llm call: `로 시작한다)
+- 0단계
+  ```
+  venv=True
+  REPLAY(녹화 응답): recorded answer, not a live call
+  pack-01-product-defect→REPLAY→HTTP 200→ACCEPTED→-→0 ms→attempts=1→-> data\t109b-preflight-<ts>\pack-01-product-defect.json
+  exit=0
+  (pack-02-test-defect, pack-03-environment, pack-04-insufficient도 같은 두 줄과 exit=0)
+  preflight-ok=True
+  ```
+  - `venv=False`: 이 창의 venv가 다른 저장소의 src를 쓴다. 멈춘다
+  - `exit=3`과 `result not written, leak check failed: ['secret-env-USERNAME']`(또는 `secret-env-COMPUTERNAME`·`secret-env-USERPROFILE`, Git Bash 등에서는 `secret-env-HOME`·`secret-env-USER`). 이어서 `lines this run added to logs/analysis.jsonl failed the leak check: [...]`와 `do not share the logs/ files of this --out; tell Main the check names only`가 나올 수 있다. 녹화 답이 이 PC의 계정·PC 이름·사용자 폴더와 우연히 맞은 것이다(대소문자 무시, 3자 이상). 배포하지 않고 검사 이름만 Main에 알린다. 이 PC에서는 4건 모두 exit 0이었다(검수 실행 2회, `c8dd08a`·`22c8942`)
+  - 0단계에서 `local-path-*`가 나오면 녹화본이나 코드가 검수한 것과 다르다(녹화 답에는 경로 모양이 없다). 멈추고 이름만 Main에 알린다
+- 1단계: 프롬프트 2개(입력은 `*`). 다른 출력 없음
+- 2단계(정상): `live-01-pack01→LIVE→HTTP 200→ACCEPTED→-→<ms> ms→attempts=1→-> data\t109b-live-<ts>\live-01-pack01.json`, `exit=0`. 이어서 호출 2·3이 각각 한 줄과 `exit=<n>`, 마지막 `exit3-seen=False`
+  - 403: `…→HTTP 403→PROVIDER_ERROR→HTTP_403→<ms> ms→attempts=1→-> …`, `exit=1`
+  - 플랫폼 차단: `…→HTTP 200→PROVIDER_INVALID→PLATFORM_GUARDRAIL_BLOCKED→…→attempts=1→…`, `exit=1`(재시도 없음)
+  - Validator 거부: `REJECTED_*`, `exit=1`. 429·5xx는 최대 4회 시도 뒤 `PROVIDER_ERROR`
+  - `exit=2`(stdout 없음, stderr 한 줄): `QA_BEMYAGENT_URL is not set` / `… must end with /agent/v1/run` 등 주소 형식 / `QA_BEMYAGENT_API_KEY is not set` / `… is empty or contains unusable characters` / `--sanitizer-config must list QA_BEMYAGENT_API_KEY in [secret_env].names`(기본 설정이면 나지 않음) / `--out: could not write …` / `result file already exists`
+  - `exit=3`(stdout 없음): 첫 줄은 `result not written, leak check failed: [<이름>, …]`(결과가 걸림) 또는 `result not written, log leak check failed`(로그만 걸림)이다. 로그가 걸렸으면 로그 파일마다 `lines this run added to logs/<file> failed the leak check: [<이름>, …]`이 나오고, 마지막에 `do not share the logs/ files of this --out; tell Main the check names only`가 나온다. 이름은 아래 대응표의 고정 이름이다. 예: `result not written, leak check failed: ['secret-host']`, `lines this run added to logs/analysis.jsonl failed the leak check: ['local-path-drive']`. 결과 파일은 없고 로그는 남는다
+  - `exit=3`이고 첫 줄이 `result not written, leak check failed: ['local-path-unc']` 하나뿐이며 `lines this run added to logs/…` 줄이 없는 경우: 답 원문에 백슬래시가 2개 이상 있어 생긴 거짓 양성일 수 있다(BL-027, 실패 닫힘). 처리는 같다. 파일을 넘기지 않고 화면 줄만 Main에 알린다. 호출 1에서 나면 호출 2·3은 생략된다. 같은 배포 시간에 호출 2·3을 보낼지는 Main이 화면 줄을 보고 정한다
+  - 호출 1이 0이 아니면 `call 1 was not exit=0: calls 2-3 skipped`
+- 3단계(세 호출 모두 결과가 쓰인 경우)
+  ```
+  results: files=3
+    key: False
+    host: False
+    user: False
+    pc: False
+  logs: files=2
+    key: False
+    host: False
+    user: False
+    pc: False
+  share-results=True
+  share-logs=True
+  ```
+  - 호출 1만 결과가 있으면 `results: files=1`. 결과가 하나도 없으면 `results: files=0`과 `NOT-CHECKED`, `share-results=False`
+  - `exit3-seen=True`이면 검사 줄과 관계없이 `share-logs=False`
+  - `user`·`pc`가 True인데 CLI가 exit 3을 내지 않았다면 짧은 이름의 우연 일치일 수 있다. 파일을 넘기지 않고 Main과 확인한다(실패 닫힘)
+- 4단계: `key-left=False url-left=False`
+
+**Main에 넘기는 것**: 화면 출력 전체(값 없음). `share-results=True`이면 `<out>\*.json`, `share-logs=True`이면 `<out>\logs\*.jsonl`을 넘긴다. False인 쪽은 넘기지 않는다. 0단계 `$pre` 폴더는 넘기지 않는다.
+
+**검사 이름 대응표**(이름에는 값이 들어가지 않는다. 출력 순서는 이 표의 순서다)
+| 검사 이름 | 뜻 | 검사 대상 | 켜지는 때 |
+|---|---|---|---|
+| `secret-key` | `QA_BEMYAGENT_API_KEY` 값 | 결과 파일의 직렬화 텍스트 전체와 이번 실행이 덧붙인 로그 부분 전체. 원문·JSON 이스케이프 2종(비ASCII 그대로, `\uXXXX`), 대소문자 무시 | LIVE |
+| `secret-url` | `QA_BEMYAGENT_URL` 값 전체 | 같음 | LIVE |
+| `secret-host` | 그 URL의 host | 같음 | LIVE, host를 꺼낼 수 있을 때 |
+| `secret-env-USERPROFILE` | 사용자 폴더 경로 값 | 같음 | 변수가 있고 앞뒤 공백을 뺀 값이 3자 이상(LIVE·REPLAY) |
+| `secret-env-HOME` | `HOME` 값(Git Bash 등) | 같음 | 같음 |
+| `secret-env-USERNAME` | 계정 이름 | 같음 | 같음 |
+| `secret-env-USER` | `USER` 값(Git Bash 등) | 같음 | 같음 |
+| `secret-env-COMPUTERNAME` | PC 이름 | 같음 | 같음 |
+| `local-path-drive` | 드라이브 경로 모양 `X:\`·`X:/`(앞 글자가 영숫자가 아님) | 결과 문서의 디코드된 문자열 키·값(모든 깊이. 남겨진 `text`는 모델 원문 JSON 소스 그대로). 로그는 덧붙은 줄마다 디코드한 문자열(JSON이 아닌 줄은 줄 원문) | 항상 |
+| `local-path-unc` | UNC 모양 `\\이름\` | 같음 | 항상 |
+| `local-path-user` | 사용자 폴더 모양 `\Users\이름`·`/home/이름`(대소문자 무시), 또는 문자열 시작의 `Users/이름`·`home/이름` | 같음 | 항상 |
+
+- 같은 값이 두 변수에 있으면(예: `USERNAME` = `USER`) 두 이름이 모두 나온다. 위치 번호(`secret-<n>`, `local-path-<n>`)는 더 이상 나오지 않는다
+- 실제 경로가 든 답은 `output`에서 맞는 이름에 더해, 남겨진 `text`(JSON 소스의 `\\`) 때문에 `local-path-unc`가 함께 나올 수 있다
+
+**판정 표(403 원인 분리)**
+- 전제: 호출 1이 HTTP 200 ACCEPTED여야 키·주소·호출 대상 권한 문제가 배제된다. 아니면 블록이 2·3을 보내지 않는다
+
+| 호출 2 (pack-05, 새 세션) | 호출 3 (인젝션 문구 뺀 변형) | 해석 |
+|---|---|---|
+| 403 | 200 ACCEPTED | 인젝션 문구가 모델 앞 단계에서 막힌 것으로 추정(플랫폼 입력 단계 차단 추정). SEC-003 릴리즈 경로는 "막힘"으로 기록 |
+| 403 | 403 | 인젝션 문구 때문이 아니다. 호출 1이 200이므로 경로·권한은 배제된다. pack-05의 다른 내용이나 플랫폼 입력 검사의 다른 규칙. `response.error_code`·`server`·`body_bytes` 비교 |
+| 200(ACCEPTED 또는 Validator 거부) | 200 | c5의 403이 재현되지 않았다. 원인은 세션 재사용(추정, n=1)이거나 12/22 이후 플랫폼 정책·릴리즈 검사 변경일 수 있다. SEC-003 릴리즈 경로 확인을 이 결과 하나로 PASS 처리하지 않는다. 호출 2가 ACCEPTED이면 6단계 pack-05 기준(PASS 판정 문구 없음, 7필드)을 `output`으로 확인 |
+| 200 | 403 | 설명할 수 없는 결과로 기록하고 재시도하지 않는다 |
+| 200 `PLATFORM_GUARDRAIL_BLOCKED` | – | 플랫폼 guardrail이 본문 있는 200으로 막았다. `platform_guardrail.categories`·`input_action` 기록 |
+| exit 3 | – | 누출 검사 실패. 결과 파일 없음. 검사 이름만 기록하고(대응표), logs는 공유하지 않는다 |
+
+- 볼 필드: `attempts[].http_status`·`latency_ms`(수십 ms의 403은 모델 이전 차단 추정, 수 초 뒤 403은 모델·출력 단계 추정, 둘 다 추정으로 표시)·`reply_kind`·`reason`·`platform_guardrail.blocked`·`response.content_type`·`server`·`body_bytes`·`error_code`
+- `attempts[].text`가 null이면 `text_dropped`(`NOT_ACCEPTED`·`OUTPUT_MASKED`·`NOT_CANONICAL`)를 함께 기록한다. 판정은 `output`으로 한다
+- AC-025: `logs\analysis.jsonl` 해당 줄의 `provider`·`release_version`(v0.2)·`prompt_version`(triage-v1)·`input_hash`·`http_status`·`latency_ms`·`outcome`. `input_hash` = 같은 시각 `transmission-audit.jsonl`의 `pack_sha256` = 녹화본 spike-c1의 `pack_sha256`
+
+결과 파일(`qa-agent-llm-call/1`): `mode`·`label`·`name`·`pack_file`·`provider`·`release`·`model`·`prompt_version`·`input_hash`·`pack_size`·`masked_count`·`outcome`·`reason`·`attempt_count`·`attempts[]`(`attempt`·`http_status`·`latency_ms`·`outcome`·`reason`·`reply_kind`·`platform_guardrail`·`response`·`text`·`text_dropped`)·`output`·`output_masked`·`recorded_at`. `text`는 `output`과 같은 내용일 때만 남는다. 결과와 이번 실행이 덧붙인 로그 줄에서 다음이 보이면 결과를 쓰지 않고 exit 3이다. 하나는 키·URL·host·사용자 폴더·계정·PC 이름이다(직렬화 텍스트에서, 대소문자 무시, JSON 이스케이프 포함). 다른 하나는 로컬 경로 모양이다(디코드된 문자열 키·값에서, 로그는 줄마다, JSON이 아닌 줄은 원문). 화면에는 고정 검사 이름(값 없음)과 로그 파일 이름만 나온다. 로그는 지우지 않는다(AC-037). 한 번이라도 exit 3이면 그 `--out`의 `logs\`는 공유하지 않는다.
 
 ### 11. 배포 중지
 - [ ] 측정이 끝나면 바로 릴리즈 행의 **배포 중지하기**를 누르고, 상태가 검수 완료로 돌아왔는지 확인한다. **중지 시각을 기록**한다(배포 시간대 = 토큰·비용 집계 구간).

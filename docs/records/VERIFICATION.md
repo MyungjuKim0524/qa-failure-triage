@@ -28,9 +28,10 @@
 | REV-019 | T-111 Markdown 리포트 | A | L1 + 비신뢰 문자열 표시 | REVISE(블로커 0) → 수정 | PR #56, `fa4f98e` |
 | REV-020 | T-111 Markdown 리포트 REVISE 1회차 재검수 | A | L1 + 비신뢰 문자열 표시 | PASS(블로커 0, should-fix 0, nit 3) | PR #56, `fa4f98e` |
 | REV-021 | FU-010 토큰 앞 경계 `-`·`_` | B | L3 | PASS(nit 5), Main 판정 A 확인 | PR #59, `9d48913` |
-| REV-022 | T-109b 녹화·재생, 실제 호출 CLI | B | L2 + 외부 전송 경로 | REVISE(블로커 0) → 수정 | (병합 전) |
-| REV-023 | T-109b REVISE 1회차 재검수 | B | L2 + 외부 전송 경로 | REVISE(블로커 0, should-fix 1) → 2회차 수정 | (병합 전) |
+| REV-022 | T-109b 녹화·재생, 실제 호출 CLI | B | L2 + 외부 전송 경로 | REVISE(블로커 0) → 수정 | PR #67, `2777a50` |
+| REV-023 | T-109b REVISE 1회차 재검수 | B | L2 + 외부 전송 경로 | REVISE(블로커 0, should-fix 1) → 2회차 수정 | PR #67, `2777a50` |
 | REV-024 | T-112 CLI `qa-agent analyze`, P1 검수 | A | L3 | REVISE(블로커 0, should-fix 3) → 수정 | (병합 전) |
+| REV-025 | T-109b REVISE 2회차 재검수 | B | L2 + 외부 전송 경로 | PASS(nit 6), 거짓 양성 2종 백로그 | PR #67, `2777a50` |
 | MEAS-001 | T-108 스파이크 측정(v0.2) | U + 분석 세션 | L2 | 측정 완료, 미측정 항목 있음 | N/A(문서 기록) |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
 
@@ -1150,6 +1151,29 @@
 - **미검증**: 실제 호출(오너 실행 대기), `--diff-source github` 실데이터, PowerShell 블록 실행, 8.3 짧은 이름 볼륨, 실제 렌더러 표시(AC-027 수동 확인), T-109b 최종 커밋과의 실제 병합
 - **다음 행동**: 줄기 A가 REVISE 1회차(검수 보고 부록 A)를 같은 브랜치에서 처리한 뒤 재검수(새 세션)한다. Main은 오너에게 A·B·C(T-209 전 필수)와 D~G를 묻고, 오너 블록 수정안(검수 보고 §8)을 병합 기록 때 DEPLOYMENT에 넣는다.
 - **Main 판정(2026-12-26)**: REVISE를 같은 브랜치에서 고친다. 범위의 원본은 TASKS T-112 행 "REVISE 1회차 범위"다. nit N-1·N-2·N-5·N-6·N-13도 같은 커밋에 넣는다(비용이 작고 N-6은 T-109b N-3과 같은 규칙). T-109b와 맞출 것 중 허용 경로(report/**) 밖이 필요한 것은 BL로 넘긴다: `--out` 규칙 공통 도우미(BL-024), 실제 호출 리포트 공유 전 누출 검사(BL-025), `analyze --llm replay`(AC-048, BL-026). 선택지 A~G는 오너 결정으로 따로 기록한다. 오너 블록 수정안(검수 보고 §8)은 병합 기록 때 DEPLOYMENT에 넣는다.
+
+## REV-025 T-109b REVISE 2회차 재검수 (AC-025·AC-037·AC-048, L2 + 외부 전송 경로)
+
+> 전체 근거는 저장소 밖 검수 보고 `D:\dev-tmp\review-b-t109b-recheck2\REVIEW-report.md`에 있다. 아래는 그 요약이다.
+
+- **대상**: `c8dd08a` → `22c8942`(2파일 +258/−25, `src/qa_agent/llm/cli.py`·`tests/unit/llm/test_llm_cli.py`, 브랜치 `s-b/t-109b-replay`, 브랜치 CI `51878845892` success는 Main 확인값). 범위의 원본은 TASKS T-109b 행 "REVISE 2회차 범위"다. 수정 루프 기본 2회의 마지막 회차다
+- **검수**: 새 세션(Opus, REVIEW, 읽기 전용)이 했다. worktree `review-b-fu006`(detached `22c8942`)에서 전용 venv의 `qa_agent.__file__`를 확인했다. 이전 커밋 비교와 변이 중 탐침에는 저장소 밖 `git archive` 사본을 썼다. 실제 be-myagent 호출은 없었다. 키·주소 환경변수는 자식 환경에서 지우고 읽지 않았다. 네트워크는 MockTransport와 소켓 차단만 썼다. 끝난 뒤 worktree는 깨끗했고 llm src·tests의 SHA-256은 변이 전후가 같았다
+- **판정**: **PASS**(blocker 0, should-fix 0, nit 6). 코드 병합 판정이며 DONE이 아니다. AC-025는 오너 실제 호출과 Main 기록이 남아 있다
+- **REV-023 해소**
+  - SF-N1: 경로 패턴은 결과 문서의 디코드된 문자열 키·값(모든 깊이, 스택 순회)에 적용된다. 로그는 이번 실행이 덧붙인 줄마다 디코드하고, 파싱되지 않는 줄(깊은 중첩 포함)은 원문에 적용한다. 값 검사(`_forms`·`_seen`, 직렬화 텍스트, 원문·JSON 이스케이프 2종·casefold)는 `c8dd08a`와 바이트 단위로 같다. 재검수 탐침의 이스케이프 두 경우가 exit 0이고 `text`가 남는다. 이스케이프로 숨긴 드라이브·UNC·사용자 폴더 경로 6형태는 결과와 로그 양쪽에서 exit 3이다. 로그만 걸리는 10형태(JSON 줄·JSON 아닌 줄·CRLF·끝 줄바꿈 없음)도 exit 3이다. 값 검사 11형태는 `c8dd08a`와 exit 코드가 모두 같다. 줄바꿈 바로 뒤 드라이브 경로와 로그 JSON 줄의 이스케이프 숨김 드라이브는 `c8dd08a`가 놓쳤는데 이제 잡는다
+  - N-a: 고정 이름 11개(`secret-key`·`secret-url`·`secret-host`·`secret-env-{USERPROFILE,HOME,USERNAME,USER,COMPUTERNAME}`·`local-path-{drive,unc,user}`)이고 값이 들어가지 않는다(라벨을 값으로 바꾼 변이 KILLED). 환경과 관계없이 같은 이름이다. 문서 예시와 다른 접두어 `secret-env-`는 값/경로 구분이 분명하고 1차 변이 앵커를 지켜 수용했다
+  - N-b: 방어 분기 테스트 3개가 변이 X5·X8·X15를 각각 잡는다
+- **변이**: 1차 M1~M19 **19/19**, 재검수 X1~X16 **17/17**(X5b 포함) KILLED. 새 변이 Y1~Y13은 **8/13** KILLED였다. 생존 5개 중 4개는 지금 동작에서 등가다(`attempts`·`output` 밖 필드 제외, 로그 RecursionError, 키 제외). 1개(리스트 순회 제거)는 코드는 맞고 고정 테스트가 없는 공백이다(nit-1)
+- **남은 거짓 양성 2종(실패 닫힘, 병합 가능, 백로그)**
+  - (a) 남겨진 `text`는 JSON 소스라, 답에 백슬래시가 공백 없이 2개 이상 있으면 `local-path-unc`로 exit 3이 난다. `c8dd08a`에서도 같은 답이 exit 3이었다(그때는 결과와 로그 모두). 회귀가 아니고 범위가 줄었다
+  - (b) `local-path-user`의 `^`가 디코드 문자열마다 맞는다. 그래서 `users/…`·`home/…`으로 시작하는 문장이 exit 3이 된다. 2회차가 새로 만든 좁은 회귀다. `suspected_files`는 출력 가드레일 근거 검사(REJECTED_UNGROUNDED)가 먼저 막는다. SUT 보관 증적의 저장소 상대 경로 34개에는 `users`·`home` 마디가 없다(그런 마디는 러너 절대 경로 `/home/runner/…`뿐, 원래부터 걸림)
+  - 오너 3회 호출의 입력(pack-01, pack-05, pack-05 변형)에는 디코드 백슬래시가 0개이고, 패턴에 맞는 근거 토큰도 0개다. 같은 릴리즈 녹화 답 7개에도 백슬래시가 0개다. 결과를 잃을 위험이 작아 3회차는 권하지 않는다. 최소 수정안은 검수 보고 부록 A(오너 승인 필요)에 있다
+- **nit**: 리스트·키 순회 고정 테스트 없음(Y1·Y2), `splitlines()`가 U+2028 등에서 JSON 줄을 자름(실패 닫힘), 로그 줄 중복 키는 마지막 값만 경로 검사(지금 쓰는 코드에서는 도달 불가), 등가 변이 기록, 드라이브·사용자 폴더 없는 백슬래시 경로는 이제 `output`·로그에서 걸리지 않음(설계대로, 값 검사는 그대로), 변이 앵커 보존용 코드 모양
+- **실행 결과**: ruff check 통과, format --check(llm) 26 files, pytest 전체 **2817 passed**, `tests/unit/llm` 세션 전체 소켓 차단 **375 passed**(네트워크 시도 0). 추가 258줄 스캔은 식별자·합성 표본만 걸렸다(계정·PC 이름·URL·메일 0, examples 0). 작성자는 noreply다. 오너 블록 PowerShell 5.1 파서 오류 0. 이 PC에서 0단계 재생(소켓 차단, 실제 계정·PC 이름·사용자 폴더)은 4건 모두 exit 0, `preflight-ok=True`였다
+- **오너 블록**: 코드는 REV-023 §6과 같다. 기대 출력의 검사 이름 줄과 대응표(고정 이름 11개)를 바꾸었다. 결과 줄 `['local-path-unc']`만 나오고 로그 줄이 없을 때(거짓 양성 (a) 가능)의 처리 1줄을 더했다. 전문은 검수 보고 §8이다
+- **미검증**: 실제 호출(오너 실행 대기), 블록 1단계와 실제 호출 단계, 실제 응답에서의 남은 거짓 양성 빈도, 브랜치 CI 재조회(Main 확인값 인용), 리포트 REPLAY 표시(AC-048, T-112·T-402)
+- **다음 행동**: Main이 `s-b/t-109b-replay`를 병합하고, DEPLOYMENT 10-2(검수 보고 §8)·ARCHITECTURE LLM 연동 계약 줄·TASKS·백로그(§9: (a)·(b)·보강 묶음)를 반영한다. 그 뒤 오너가 실제 호출 3회를 하고 Main이 결과와 AC-025를 기록한다
+- **Main 판정·병합(2026-12-26)**: PASS를 받아들여 PR #67로 병합했다(`2777a50`, PR CI·push CI `51882589066` success, main에서 ruff 통과·pytest 2817 passed). 남은 거짓 양성 2종은 실패 닫힘이고 오너 3회 호출 입력에 해당 형태가 없어 3회차 대신 BL-027·BL-028로 둔다(3회차는 수정 루프 기본 2회를 넘고 실제 호출을 미룬다). nit 묶음은 BL-029, `blocked=false`·`action≠allow` 처리는 BL-030이다. 오너 블록은 DEPLOYMENT 10-2에 옮겼다.
 
 ## 병렬 실행 지표 (DEC-014, 줄기 A·B·C 첫 Task)
 시각은 2026-12-21 KST이고 GitHub PR 기록 기준이다. 줄기 세션의 시작 시각은 기록하지 않아 구현 소요 시간은 미정이다.
