@@ -18,6 +18,10 @@ Data flow (ARCHITECTURE "processing order")::
   manifest is verified) or a collected RawStore run (the folder holds ``collection.json``).
   The run folder and its root are only read: an ``--out`` that is ``<root>`` or anywhere inside
   it is refused.
+- Step logs of the latest attempt come from the combined log ``log-attempt<n>.txt`` (backup) or,
+  when there is none, from the collected per-step files ``logs/attempt-<n>/<job>/<n>_<step>.txt``
+  (FU-012), under one rule (``evidence.step_logs``). ``step_logs_unavailable`` is noted only when
+  neither exists for any indexed step.
 - Only Classifier ``llm_targets`` get a pack and at most one analysis each (AC-015). LLM results
   are keyed by ``cluster_key`` and go only to the report; the Judge and Classifier results are
   compared before and after the LLM stage and a difference stops the run (AC-024).
@@ -71,15 +75,22 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from qa_agent.collect.collector import INDEX_NAME, CollectionIndex, read_index, run_prefix
+from qa_agent.collect.collector import (
+    INDEX_NAME,
+    CollectionIndex,
+    IndexAttempt,
+    read_index,
+    run_prefix,
+)
 from qa_agent.collect.diff_source import DiffSource, GitHubDiffSource
 from qa_agent.collect.github_client import GitHubClient, GitHubError
 from qa_agent.collect.importer import BackupImportError, import_backup
 from qa_agent.collect.raw_store import MANIFEST_NAME, RUNS_DIR, RawStore, RawStoreError
+from qa_agent.collect.safe_zip import UnsafeArchiveError, safe_relpath
 from qa_agent.domain.models import AnalysisOutcome, EvidencePack
 from qa_agent.evidence.pack_builder import BuiltPack, ChangeRange, PackBuilder, PackBuildError
 from qa_agent.evidence.run_loader import evidence_from_index
-from qa_agent.evidence.step_logs import parse_combined_log
+from qa_agent.evidence.step_logs import parse_combined_log, parse_step_logs
 from qa_agent.guardrails.sanitizer import (
     Sanitizer,
     SanitizerConfigError,
@@ -404,16 +415,70 @@ def _load_run(run_dir: Path, work: Path) -> _LoadedRun:
     if not index.attempts:
         raise AnalyzeError("run index lists no attempt")
 
-    latest = max(a.attempt for a in index.attempts)
-    log = f"{run_prefix(run_id)}/log-attempt{latest}.txt"
+    latest = max(index.attempts, key=lambda a: a.attempt)
+    log = f"{run_prefix(run_id)}/log-attempt{latest.attempt}.txt"
+    logs: Mapping[tuple[str, str], tuple[str, ...]]
     if store.exists(log):
         text = store.read_bytes(log).decode("utf-8", errors="replace")
-        logs: Mapping[tuple[str, str], tuple[str, ...]] = parse_combined_log(text)
+        logs = parse_combined_log(text)
     else:
-        # A collected run keeps GitHub's per-step zip members; no loader for them yet.
-        logs = {}
-        notes.append("step_logs_unavailable")
+        # A collected run keeps GitHub's per-step zip members instead (FU-012).
+        try:
+            texts = _step_files(store, run_id, latest)
+        except (RawStoreError, OSError, ValueError) as exc:
+            raise AnalyzeError(f"step log unreadable ({type(exc).__name__})") from None
+        logs = parse_step_logs(texts)
+        if not texts:
+            notes.append("step_logs_unavailable")
     return _LoadedRun(run_id, index, store, logs, tuple(notes))
+
+
+_STEP_FILE = re.compile(r"([0-9]{1,4})_[^/]*\.txt")
+
+
+def _job_folder(name: str) -> str | None:
+    """The folder of a job in the stored log bundle, or None when the name cannot be one.
+
+    The collector stores the zip members through ``safe_relpath(sanitize=True)``, so the folder
+    is the job name with the same replacements. A name that is a path (``/``, ``\\``) or a
+    traversal segment (``..``) is refused: nothing is read for it.
+    """
+    if "/" in name or "\\" in name:
+        return None
+    try:
+        return safe_relpath(name, sanitize=True)
+    except UnsafeArchiveError:
+        return None
+
+
+def _step_files(store: RawStore, run_id: int, attempt: IndexAttempt) -> dict[tuple[str, str], str]:
+    """Log text per (job, step) of the collected bundle ``logs/attempt-<n>/<job>/<n>_<step>.txt``.
+
+    Job and step names are those of the collection index, so the keys are the ones the combined
+    log gives (``parse_combined_log``) and the Classifier looks up. A file is matched to an
+    indexed step by its job folder and step number (GitHub shortens and replaces characters of
+    the step name in the file name); a file directly under the job folder with no indexed step,
+    the job's ``system.txt``, the per-job files at the top and anything deeper are not read. If
+    two files carry the same number, the first in name order is read (as the evaluation B2 does).
+    """
+    folder = f"{run_prefix(run_id)}/logs/attempt-{attempt.attempt}/"
+    numbered: dict[tuple[str, str], str] = {}
+    for member in store.list_prefix(folder):
+        job_dir, sep, name = member[len(folder) :].partition("/")
+        m = _STEP_FILE.fullmatch(name) if sep else None
+        if m is not None:
+            numbered.setdefault((job_dir, m.group(1)), member)
+    texts: dict[tuple[str, str], str] = {}
+    for job in attempt.jobs:
+        job_dir = _job_folder(job.name)
+        if job_dir is None:
+            continue
+        for step in job.steps:
+            member = numbered.get((job_dir, str(step.number)))
+            if member is not None and step.name:
+                data = store.read_bytes(member)
+                texts[(job.name, step.name)] = data.decode("utf-8", errors="replace")
+    return texts
 
 
 def _head_sha(index: CollectionIndex) -> str | None:

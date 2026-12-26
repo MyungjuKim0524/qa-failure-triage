@@ -11,6 +11,10 @@ Format of one line: ``<job>\\t<step>\\t<timestamp> <text>``. Lines whose step is
 credited to the wrong step. The result is bounded (lines per step, characters per line); the
 raw text never leaves the process (DEC-006).
 
+A collected run (GitHub's log zip) has no combined log but one file per step, whose lines are
+``<timestamp> <text>`` (FU-012). :func:`parse_step_logs` reads those texts with the same rule:
+timestamps and ANSI codes removed, the echoed command block dropped, the same bounds.
+
 Pure: it takes text and returns data.
 """
 
@@ -31,10 +35,33 @@ _END_GROUP = "##[endgroup]"
 StepKey = tuple[str, str]  # (job name, step name)
 
 
+class _Printed:
+    """What each step printed, under the one rule both log formats share."""
+
+    def __init__(self) -> None:
+        self._lines: dict[StepKey, list[str]] = {}
+        self._in_command: set[StepKey] = set()
+
+    def add(self, key: StepKey, rest: str) -> None:
+        body = _ANSI.sub("", _TIMESTAMP.sub("", rest, count=1))
+        if body.startswith(_GROUP_RUN):
+            self._in_command.add(key)
+            return
+        if key in self._in_command:
+            if body.startswith(_END_GROUP):
+                self._in_command.discard(key)
+            return
+        bucket = self._lines.setdefault(key, [])
+        if len(bucket) < MAX_LINES_PER_STEP:
+            bucket.append(body[:MAX_LINE_CHARS])
+
+    def result(self) -> dict[StepKey, tuple[str, ...]]:
+        return {key: tuple(value) for key, value in self._lines.items()}
+
+
 def parse_combined_log(text: str) -> Mapping[StepKey, tuple[str, ...]]:
     """Printed output lines per (job, step); the echoed command block of each step is dropped."""
-    lines: dict[StepKey, list[str]] = {}
-    in_command: set[StepKey] = set()
+    printed = _Printed()
     for raw in text.splitlines():
         parts = raw.split("\t", 2)
         if len(parts) != 3:
@@ -42,16 +69,22 @@ def parse_combined_log(text: str) -> Mapping[StepKey, tuple[str, ...]]:
         job, step, rest = parts
         if step == UNKNOWN_STEP or not job or not step:
             continue
-        key = (job, step)
-        body = _ANSI.sub("", _TIMESTAMP.sub("", rest, count=1))
-        if body.startswith(_GROUP_RUN):
-            in_command.add(key)
+        printed.add((job, step), rest)
+    return printed.result()
+
+
+def parse_step_logs(texts: Mapping[StepKey, str]) -> Mapping[StepKey, tuple[str, ...]]:
+    """Printed output lines per (job, step) from one log text per step (FU-012).
+
+    ``texts`` maps (job, step) to that step's own log file; each line is ``<timestamp> <text>``
+    (the first may start with a byte order mark). The rule and bounds are those of
+    :func:`parse_combined_log`, so the same output gives the same lines. Keys with an empty job
+    or step name, or the ``UNKNOWN STEP`` name, are skipped as there.
+    """
+    printed = _Printed()
+    for (job, step), text in texts.items():
+        if step == UNKNOWN_STEP or not job or not step:
             continue
-        if key in in_command:
-            if body.startswith(_END_GROUP):
-                in_command.discard(key)
-            continue
-        bucket = lines.setdefault(key, [])
-        if len(bucket) < MAX_LINES_PER_STEP:
-            bucket.append(body[:MAX_LINE_CHARS])
-    return {key: tuple(value) for key, value in lines.items()}
+        for raw in text.splitlines():
+            printed.add((job, step), raw)
+    return printed.result()
