@@ -40,6 +40,8 @@
 | REV-031 | T-206 교차 에이전트 블라인드 라벨 검토(Codex·Antigravity)와 라벨 동결 | U + 다른 계열 2 | L2 | INJ 27/27 동의, REAL 불일치 오너 해소 → 동결 `fae51443…`·`0f359c4a…` | PR #80·#81·이 PR |
 | REV-032 | T-301 REVISE 2회차 재검수 (RS-1·RN-1·RN-2) | D | L3(DB) | PASS(nit 2, RN2-1은 Main이 병합 전 수정) | PR #83, `eb109a9` |
 | REV-033 | T-207b 평가 실행기(B-CI/B1/B2/B3 × 반복, split 게이트, DEC-041 not_sent) | E | L2 + 외부 전송 게이트 | REVISE(blocker 1, should-fix 1, nit 10) → 1회차 | (병합 전) |
+| REV-034 | FU-012 수집 run 단계 로그 로더(`report/cli.py` `_load_run`, `evidence/step_logs.py`) | A | L2 | REVISE(blocker 0, should-fix 2 테스트만, nit 4, pre-existing 1) → 1회차 → Main 재확인 PASS(DEC-045) | PR #86, `207b723` |
+| REV-035 | T-302 적재 리포지토리·`qa-agent db rebuild` | D | L2 | REVISE(blocker 0, should-fix 4, nit 10) → 1회차(FU-013 뒤) | (병합 전) |
 | MEAS-001 | T-108 스파이크 측정(v0.2) | U + 분석 세션 | L2 | 측정 완료, 미측정 항목 있음 | N/A(문서 기록) |
 | MEAS-002 | T-109b·T-112 실제 호출(v0.2, 합성만) | U + Main | L2 + 외부 전송 경로 | 측정 완료, AC-025 PASS, SEC-003 릴리즈 경로 "막힘" | N/A(문서 기록) |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
@@ -1738,6 +1740,87 @@
   - N-8·N-10(오너 명령 블록)은 검수 부록 B를 바탕으로 T-208 안내에서 Main이 확정한다. N-9와 문서 차이 11개는 동의하고 EVALUATION_PLAN v0.10·ARCHITECTURE에 적는다.
   - O-1(입력 가드레일에 PEM 개인키 패턴 없음)은 BL-034(L3)로 둔다. 이번 평가의 실제 B2 입력 23개(dev 6·test 17)는 검수가 검사해 PEM·토큰 형태 0건이었고, 라벨·수집 run이 동결되어 입력이 바뀌지 않는다.
   - 수정 뒤 재검수는 L2 + 전송 게이트로 유지하되 범위를 diff와 B-1·SF-1·N-2 탐침으로 좁힌다.
+
+## REV-034 FU-012 수집 run 단계 로그 로더 독립 검수 (DEC-043 1, REV-033 위험 1, L2)
+- **대상**: 브랜치 `s-a/fu-012-collected-step-logs` 커밋 `73ea14a`(4파일, +478/−23), 기준 origin/main `cf8979f`. 범위 원본은 TASKS FU-012 "작업 범위" ①~⑧
+- **검수 방식**: 새 세션, REVIEW(코드·설정·문서 수정 없음). worktree `review-b-fu006`(73ea14a detached, `qa_agent.__file__` 확인), 기준 비교는 `git archive cf8979f` 저장소 밖 사본. 실제 LLM·GitHub 쓰기 없음, 환경변수 값 미사용(`environ={}`), `--llm none`·`fake`만 사용, 소켓 차단. 스크립트·출력은 `D:\dev-tmp\review-b-fu012`
+- **판정**: REVISE. 코드 동작은 ①~⑦을 충족한다. ② "합본 로그 우선"과 "읽기 오류 메시지에 본문 없음"을 지키는 테스트가 없어 변이가 살아남았으므로, 테스트만 추가하는 1회차 수정을 같은 브랜치에서 한다.
+- **증거**
+  - 범위: 허용 경로 안 4파일. `eval/`·docs·guardrails·llm·의존성·`tests/golden/**` 변경 0. 기존 테스트 약화 없음(삭제 줄은 docstring 1줄)
+  - ③ 보관본 8 run × none·fake: 58파일 중 48개 바이트 동일. 나머지 10개는 벽시계 필드(`analysis_id`·`created_at`·`recorded_at`)만 다르고, 기준끼리 2회 비교해도 같은 결과. 이전·새 `parse_combined_log`가 보관본 합본 로그 21개와 무작위 텍스트 3000개에서 같은 결과
+  - ⑤ dev 9 `--llm none`: `step_logs_unavailable` 9→0, 규칙 결과(verdict·check·cluster·category·decided_by·rule) 변화 0, 로그 근거가 있는 pack 0→8/9(P08 제외), pack 최대 4773자(상한 12000 안). test 수집 run 18: unavailable 18→0(개수만, 라벨 비교 없음)
+  - 번호 매칭 근거: 수집 store 32 run, 파일이 있는 step 1825개 모두 파일 이름과 색인 이름이 같다. 중복 번호 0, 색인 밖 번호 0
+  - 경로 안전 탐침 36 + junction 2: `..`·`.`·빈 이름·절대·`\`·`/`·대소문자·201자·CON·NUL·NFC/NFD·MANIFEST 밖 파일·`..` MANIFEST·attempt-10·run 접두·깊은 파일 모두 run·attempt 폴더 밖을 읽지 않음. root 밖 junction은 `RawStoreError`. 읽기 대상은 MANIFEST 항목에서만 나오고, 색인 이름은 비교에만 쓰인다
+  - 변이 17개: KILLED 13, SURVIVED 4(R1 합본 우선, R2 attempt 순서, R8 fullmatch, R15 오류 메시지 → 모두 테스트 빈칸)
+  - ruff check 통과, pytest 전체 3186 passed / 5 skipped(QA_DATABASE_URL), 소켓 차단 tests/unit/report 510 passed, 추가 줄 478개 비밀 스캔 0건, 브랜치 CI run 51947183220 success(직접 조회, headSha 73ea14a), MANIFEST 시작·끝 145 OK, lab store 2257 OK, worktree 깨끗함
+  - T-207b(d60d29a)와 저장소 밖 clone에서 `merge-tree`: 텍스트 충돌 0. 병합 tree의 report·evidence·eval 테스트는 847 passed. 실패 4개는 하네스 문제이고 기준 사본에서도 똑같이 실패
+- **발견**
+  - SF-1(should-fix, 테스트): `report/cli.py:421` 합본 로그 우선이 테스트로 고정되지 않음(R1 생존)
+  - SF-2(should-fix, 테스트): `report/cli.py:429` 오류 메시지가 타입 이름만 쓴다는 성질이 테스트로 고정되지 않음(R15 생존)
+  - N-1 attempts 순서 테스트(R2, collector는 순서대로 써서 실제로는 같음), N-2 `fullmatch` 테스트(R8), N-3 sanitize 충돌(`a:b`·`a_b`)로 다른 job 파일을 읽음(이 SUT 해당 없음, 한계로 적음), N-4 400줄 넘는 STEP 클러스터의 "끝 30줄"이 실제로는 L371-400(이전부터 있던 동작, 위험 1과 같은 뿌리)
+  - PE-1(pre-existing): RawStore 읽기에 해시 검증 없음. store 안 다른 run을 가리키는 junction은 따라간다(store 쓰기 권한이 필요. 합본 로그·색인도 같음)
+- **위험 1(Main·오너 결정)**: 이 SUT의 Vitest step은 모든 run에서 3180~3323줄이다. 그래서 VITEST TEST 클러스터는 앞 400줄 상한 때문에 B1·B3 pack에 로그 근거가 없고 B2만 끝부분을 가진다. dev에서는 P08 1건이다. 보관본 GT-REAL 50690726798도 같다(이전부터 있던 편향). 상한이 없으면 각각 `#L3185-L3214`·`#L2513-L2531`을 얻는다. 검수 의견: FU-012의 결함은 아니므로 병합을 막지 않는다. T-208 전에 "앞 N + 뒤 M, 원래 줄 번호 보존" FU(골든 재검수 포함)를 권하고, 차선은 한계 공개와 사례별 tool 표기다. 상한만 올리는 것은 권하지 않는다
+- **미실시**: 파일 symlink 탐침(권한 없음, junction으로 대신함), 실제 zip의 특수 job 이름, test split 규칙 변화, 위험 1 선택지의 규칙 골든 영향, 실제 LLM 효과
+- **다음 행동**: 구현 세션이 SF-1·SF-2 테스트를 추가하고(선택: N-1·N-2) 재검증한다. 검수 세션은 변이 R1·R15 KILLED를 국소 재확인한다. Main은 위험 1 선택지 결정, TASKS·ARCHITECTURE 문구 반영(검수 보고 §7), T-207b와의 병합 순서(뒤에 병합하는 쪽이 main merge 후 pytest 전체·CI)를 처리한다
+- **Main 판정(2026-12-26)**: REVISE를 받아들인다. 같은 브랜치에서 테스트만 더하는 1회차 수정을 한다. 범위는 TASKS FU-012 행의 "REVISE 1회차 범위"다.
+  - SF-1·SF-2는 고친다. 코드는 맞지만 그 성질(합본 로그 우선, 오류 메시지에 경로·본문 없음)을 지키는 테스트가 없다. 특히 SF-2는 DEC-006(원문을 밖으로 내지 않음)과 이어진다.
+  - N-1·N-2도 같은 수정에 넣는다. 각각 테스트 한 사례이고 변이 R2·R8을 잡는다.
+  - N-3(sanitize 충돌)은 이 SUT에 해당하지 않는다. 병합 때 ARCHITECTURE에 한계로 적는다.
+  - N-4와 위험 1은 FU-013으로 고친다(DEC-044, 오너 결정). FU-012의 결함이 아니므로 FU-012 병합을 막지 않는다.
+  - PE-1(RawStore 읽기에 해시 검증 없음)은 FU-012 이전부터 있던 문제다. BL-035로 둔다.
+  - 재검수: diff가 테스트만이면 Main이 변이 R1·R15·R2·R8 KILLED를 직접 확인하고 닫는다(DEC-045).
+- **1회차 수정·Main 재확인(2026-12-26, DEC-045)**: 커밋 `a6e6b87`은 `tests/unit/report/test_analyze_collected_steps.py` 한 파일만 바꿨다(+83/−1, `src/` 변경 0). 테스트 4개를 더하고 기존 `.txt.bak` 테스트에 이름 2개를 넣었다. 구현 세션 결과는 ruff 통과, pytest 3190 passed / 5 skipped, 소켓 차단 tests/unit/report 514 passed, 추가 줄 비밀 스캔 0, MANIFEST 145 OK, 브랜치 CI 51953782504 success다. Main이 `review-b-fu006`을 `a6e6b87`로 옮겨 `mutate.py R1 R15 R2 R8`을 돌렸고, 넷 다 KILLED였으며 worktree는 깨끗했다. 판정은 PASS다. PR #86으로 병합했다(`207b723`, PR CI 51954181343·push CI 51954368894 success). 병합된 main에서 ruff 통과, pytest 3190 passed / 5 skipped, MANIFEST 145 OK였다. N-3은 ARCHITECTURE report 줄에 한계로 적었다.
+
+## REV-035 T-302 적재 리포지토리·`qa-agent db rebuild` 독립 검수 (L2, 줄기 D)
+- **일자·세션**: 2026-12-26, 새 세션(REVIEW, Opus 5.5), 구현 세션과 분리
+- **대상**: `s-d/t-302-loader` `fd499b4`(6파일 +1854, 모두 추가), 기준 origin/main `cf8979f`. 범위 원본은 TASKS T-302 행(T-301 인계 1~3, 작업 범위 ①~⑧)
+- **판정**: **REVISE**(blocker 0, should-fix 4, nit 10)
+- **확인한 것**
+  - 범위: 허용 경로(`store/**`·`tests/unit/store/**`)만 바뀌었다. alembic·0001 DDL·tables.py·db.py·guardrails·llm·docs·pyproject 변경, 기존 테스트 약화, 의존성 변경은 없다.
+  - AC-024
+    - `run_verdict`·`check_result`는 `JudgeResult`에서만 만들어진다. 직접 만든 적대 analysis 기록으로 적재해도 두 테이블과 규칙 클러스터가 analysis 없는 적재와 같다(탐침 A1~A10). 적대 기록은 모든 category·outcome, SQL·인젝션 문자열, 규칙 클러스터 대상 ACCEPTED, 다른 run, `verdict` 키 추가, analysis_id 충돌이다.
+    - 거부되는 경우는 DB가 바뀌지 않는다.
+  - 멱등·롤백
+    - 다시 적재해도 행 수, `ci_run`·`raw_artifact`·`test_case`·`repository` id, 첫 `collected_at`, 다른 run의 전 행(id 포함)이 같다(B1~B5).
+    - 기존 run의 5단계 실패·Python 예외·가드 거부와 새 run 실패는 모두 롤백된다(C1~C4).
+  - N-3 행·DB 검사(D1·D2)와 RN-3 None 거부·JSON null 0(D3·D4)
+  - 합성 비밀 5종과 조각이 전 테이블 전 행에서 0이다(E1). excerpt 잔여 탐지는 0이다.
+  - 사용 오류 10종은 DB 접속 전에 exit 2로 끝나고 sentinel이 0이다(F1). 접속 불가는 가린 URL만 나온다(F2).
+  - 실데이터: 보관 8 run + 수집 INJ 27 run을 CLI로 두 번 적재했다. 테이블별 행 수(repository 2, ci_run 35, ci_job 104, raw_artifact 126, test_case 997, test_result 15489, check_result 140, run_verdict 35, failure_cluster 56, analysis 0), `ci_run.id` 35쌍, 판정, collected_at이 같다. 보관 8 run 판정·클러스터 수는 `analyze --llm none`과 8/8 같다.
+  - 변이 16개(구현 세션 12개와 다름): KILLED 11, SURVIVED 5(동치 1, 검수 탐침으로 잡힘 3, 테스트 없음 1)
+  - 회귀: ruff check·format 통과. store 테스트 DB 없음 122 passed·18 skipped, DB 있음 140 passed. 전체 DB 없음 3201 passed·18 skipped, DB 있음 3219 passed. 브랜치 CI 51947300641 success. 추가 줄 비밀 0(합성 값만). MANIFEST 시작·끝 145 OK. 수집 store 불변, 개발 DB `qa_agent` 불변(행 0, alembic 0001, 스키마 같음), 임시 DB 잔여 0, worktree 깨끗
+- **should-fix**
+  - SF-1 분석 유실 가드 우회(`repository.py:672`, `cli.py:196-207`): `--analysis-log`에 그 run의 기록이 없으면(다른 run 로그, 빈 파일, 정수 `run_id`) 저장된 analysis 행이 cascade로 exit 0과 함께 지워진다(탐침 F6b 2→1, F6c →0).
+  - SF-2 `read_analysis_log`가 필드 형식을 검사하지 않는다(`repository.py:238-257`, `cli.py:284`): `created_at` 정수, `cluster_ref` 목록, `output` 목록이면 TypeError로 rebuild 전체가 "unexpected error"로 멈추고, 다른 run도 적재하지 않는다(exit 1 의미 위반, 줄 번호 없음). 실패 닫힘이라 데이터 위험은 없다.
+  - SF-3 분석 없는 규칙 미결정 클러스터가 NULL이다(`repository.py:481-482`). TASKS 인계 "그 밖에는 TO_INVESTIGATE"와 `analyze` 리포트 §5 "판단 보류 (TO_INVESTIGATE)"와 다르다(실데이터 47행). Main 결정이 필요하고, 추천은 코드 수정이다.
+  - SF-4 cascade 범위 테스트 빈 곳: stale artifact 삭제에서 run 조건을 빼도(M3) 테스트가 모두 통과한다. 검수 탐침 P-B7(이름이 다른 두 run)이 잡는다.
+- **nit**
+  - N-1 excerpt 경계 순서 테스트(M8)
+  - N-2 다시 적재할 때 ci_run 메타 갱신 테스트(M2)
+  - N-3 test_case tool 충돌 테스트(M12)
+  - N-4 RETURNING 검사는 도달할 수 없다(M6 동치)
+  - N-5 식별자(test_key·job·step·artifact 이름) 원문 저장을 문서로 정한다
+  - N-6 rerun 뒤 다시 수집하면 ci_run 행이 2개가 된다(코드 읽기)
+  - N-7 오류 메시지가 `analysis_id` 원문을 낸다
+  - N-8 `--backup` 검증 실패는 접속 확인 뒤에 난다(쓰기 없음)
+  - N-9 `test_case=N` 의미
+  - N-10 `sys.path` 재사용
+- **해석 의견(구현 보고 §2)**
+  - 1은 코드 수정 추천(SF-3)
+  - 2·4·5·7·11은 문서와 맞아 유지하고 ARCHITECTURE에 적는다
+  - 3(모든 attempt)은 유지하고 "행 = attempt × case" 문서화, T-303에 attempt 선택 규칙을 넘긴다
+  - 6(유실 가드)은 유지하고 SF-1로 보완한다
+  - 8은 FU-012 병합 직후 step 로그 로딩을 공용 함수로 옮기고 rebuild = analyze 동치 테스트를 둔다
+  - 9는 FOUNDATION 정리 조회를 `^qa_agent_[tr]30[0-9]_`로 넓힌다
+  - 10·12는 nit
+- **증거 위치**: `D:\dev-tmp\review-d-t302\REVIEW-report.md`. 스크립트는 `scripts\`(probe_lib·probe_cli·probe_real·probe_survivors·mutate·devdb_snap), 출력은 `out\`(probe_*.txt, real.json, mutations*.txt/json, devdb-*.txt, pytest-*.txt, lab-*.txt), `analyze\<run>\summary.json`
+- **미실시**: 동시 적재, 성능, CREATEDB 없는 role, 실제 be-myagent `analysis.jsonl`, N-6 탐침, FU-012 병합 뒤 동치 측정
+- **다음 행동**: Main이 SF-3·N-5·N-6·해석 8을 정한다 → 같은 브랜치 REVISE 1회차(보고 부록 A) → 검수 탐침 F4·F6·P-B7 재실행과 M3 KILLED 확인 → 병합 판단
+- **Main 판정(2026-12-26)**: REVISE를 받아들인다. 수정은 FU-013 병합 뒤로 미룬다(DEC-045, T-208에 필요 없음). 범위는 TASKS T-302 행의 "REVISE 1회차 범위"다.
+  - SF-3은 코드를 고친다(TO_INVESTIGATE·NONE). TASKS 인계 1과 리포트가 이미 그렇게 정했다. NULL을 두면 DB와 리포트가 서로 다르게 말한다.
+  - N-5(식별자 원문)는 허용하고 ARCHITECTURE에 적는다. 리포트도 test_key를 원문으로 보이고, 메시지 원문은 excerpt로만 저장한다.
+  - N-6(rerun 재수집 시 ci_run 2행)은 문서에 적고, 최대 attempt 규칙은 T-303에서 정한다.
+  - 해석 8(수집 run step 로그 배선)은 FU-014로 둔다(FU-013 뒤, 공용 로더).
 
 
 ## 병렬 실행 지표 (DEC-014, 줄기 A·B·C 첫 Task)
