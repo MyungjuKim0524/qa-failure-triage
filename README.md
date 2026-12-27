@@ -2,30 +2,138 @@
 
 > CI 테스트 증적을 보존하고 결정적으로 판정하며, 실패 원인 후보를 **근거가 검증된 LLM 분석**으로 제시하는 Evidence-driven QA Agent
 
-**상태: 설계 완료, 구현 시작 전 (2026-12-21)**
+**상태: MVP 평가 완료, 결과 문서 독립 검수 전 (2026-12-28)** · Python 3.12 · 로컬 CLI · 1인 개발 공개 프로젝트
 
 ## 해결하려는 문제
-- 실행되지 않은 검증이 "완료"로 기록된다.
+- 실행되지 않은 검증이 "완료"로 기록된다. E2E job이 skip돼도 CI는 초록색이다.
 - 재시도로 통과한 flaky 테스트가 CI 화면에서 사라진다.
 - CI 테스트 증적(JUnit artifact)이 보존 기간이 지나면 사라진다.
-- 실패 원인을 찾으려면 노이즈가 많은 로그를 반복해서 읽어야 한다.
+- 실패 원인을 찾으려면 노이즈가 많은 로그를 반복해서 읽어야 하고, LLM에 로그를 통째로 붙이면 비밀값이 새고 근거 없는 답이 나온다.
 
 근거와 사례: [`docs/planning/IDEA.md`](docs/planning/IDEA.md)
 
 ## 설계 원칙
-- **Evidence-first**: 판정은 실제 테스트 결과에서만 나온다. 실행되지 않은 검사는 통과가 아니다(`NOT_RUN` → `BLOCKED`).
-- **Deterministic-first**: 파싱, 집계, 판정, 비교는 코드로 한다. LLM은 규칙으로 분류되지 않은 실패의 원인 후보만 제시하며 **판정을 바꿀 수 없다**.
-- **가드레일 4계층**: 입력(외부 전송 전 개인정보·비밀값 마스킹과 차단), 출력(스키마·근거 실존 검증), 행동(도구·권한 없음), 운영(키·호출 제한)
+- **Evidence-first**: 판정은 실제 테스트 결과에서만 나온다. 실행되지 않은 필수 검사는 통과가 아니다(`NOT_RUN` → `BLOCKED`). 이전 attempt에서 실패하고 재시도로 통과하면 `UNSTABLE`이다.
+- **Deterministic-first**: 파싱, 집계, 판정, 규칙 분류는 코드로 한다. LLM은 규칙으로 분류되지 않은 실패의 **원인 후보만** 제시하며 판정을 바꿀 수 없다(판정 필드가 LLM 출력 계약에 없다).
+- **근거 검증**: LLM 답은 스키마, 근거 ref 실존, 의심 파일이 pack 안에 있는지를 통과해야 리포트에 실린다. 통과한 답도 "후보"로 표시한다.
+
+## 구조
+```mermaid
+flowchart LR
+  GH["GitHub Actions run<br/>(읽기 전용 토큰)"] --> C["collect<br/>RawStore: 파일 + sha256, 덮어쓰지 않음"]
+  C --> P["parsers<br/>JUnit(pytest·vitest·playwright), step 로그"]
+  P --> J["rules: Judge<br/>검사 상태·run 판정 확정"]
+  J --> K["rules: Classifier<br/>ENV·FLAKY·NOT_RUN 규칙"]
+  K -->|규칙으로 분류됨| R["report<br/>Markdown 리포트"]
+  K -->|미분류 클러스터만| E["evidence: PackBuilder<br/>허용 필드·크기 상한"]
+  E --> G1["① 입력 가드레일<br/>마스킹·잔여 탐지 시 차단"]
+  G1 -->|정제된 pack만| L["LLM<br/>be-myagent 릴리즈"]
+  L --> G2["② 출력 가드레일<br/>스키마·근거 실존·재검사"]
+  G2 -->|원인 후보| R
+  J -. 판정은 이후 단계에서 바뀌지 않음 .-> R
+```
+
+처리 순서는 `collect → parse → judge(판정 확정) → classify → (미분류만) pack → sanitize → LLM → validate → report`다. 자세한 설계는 [ARCHITECTURE](docs/engineering/ARCHITECTURE.md)에 있다.
+
+## 가드레일 4계층
+| 계층 | 막는 것 | 방법 |
+|---|---|---|
+| ① 입력 | 개인정보·비밀값 유출, 과도한 전송 | 허용 필드만 담는 Evidence Pack, 크기 상한, 마스킹(이메일·전화·토큰·키·사용자 경로 등), 마스킹 뒤 잔여 탐지 시 전송 차단, 전송 감사 로그 |
+| ② 출력 | 환각, 형식 위반, 응답 속 개인정보 | JSON 스키마, 근거 ref 실존, 값 집합, 출력 재검사. 통과하지 못하면 원인 후보 없이 `TO_INVESTIGATE` |
+| ③ 행동 | LLM이 판정을 바꾸거나 명령 실행 | 출력 계약에 판정 필드 없음, 도구 없음, 판정 뒤 쓰기 경로 없음 |
+| ④ 운영 | 키 유출, 과다 호출 | 키는 환경변수로만, 로그 마스킹, 호출 대상 1개·만료 있는 키, 실행당 호출 상한, 평가 시간에만 배포 |
+
+가드레일 코드는 변경마다 L3 독립 검수(새 세션)를 거쳤다. 정규식 탐지의 알려진 한계는 [DECISIONS](docs/records/DECISIONS.md) DEC-031·032·036에 공개했다.
+
+## 결과 (test split 24건, 2026-12-27)
+SUT 1개(오너 소유 웹 서비스)의 CI에서 **결함 주입 18건 + 실제 실패 6건**을 평가했다. 라벨은 실행 전에 동결했고, 다른 계열 에이전트 2개가 블라인드로 교차 검토했다. 주입 결함의 1/3은 분석기 정보를 받지 않은 다른 계열 에이전트가 설계했다.
+
+| 조건 | 설명 | macro-F1 | 정확도 | 기권률 | 원인 파일 hit@1 | False PASS |
+|---|---|---|---|---|---|---|
+| B-CI | CI 결과 그대로 | – | – | – | – | **4** |
+| B1 | 규칙만(LLM 없음) | 0.45 | 0.29 | 0.71 | – | 0 |
+| B2 | 같은 LLM + 원본 실패 로그 끝부분 | 0.61 | 0.43 | 0.57 | 0.10 | 0 |
+| **B3** | **QA Agent 전체**(규칙 + Evidence Pack + LLM + 가드레일) | **0.72** | **0.71** | 0.08 | **0.92** | **0** |
+
+- B2·B3은 3회 반복 평균이다. 두 조건의 실제 호출 165회가 모두 출력 가드레일을 통과했고(근거 유효율 1.00), B3은 3회 답이 모두 같았다(일관성 1.00). 호출 지연 중앙값 7.7초
+- 측정 환경: 로컬 1대, be-myagent 릴리즈 v0.2, 모델 `claude-opus-5-5`, 프롬프트 `triage-v1`, 2026-12-27
+
+### 불리한 결과
+- **실제 실패 6건에서는 B3이 1건만 맞혔다**(macro-F1 0.11). 주입 결함 18건의 성능(정확도 0.89)이 실제 실패 성능을 대신하지 않는다.
+- 틀린 5건은 3회 모두 같은 답이었다. 반복으로 잡히지 않는 체계적 오류다.
+  - 미실행(NOT_RUN)을 그 원인의 분류(TEST·ENV)로 답함 2건
+  - 날짜에 기대는 테스트 결함을 FLAKY로 답함 2건(원인 파일은 맞힘)
+  - 정답 원인 파일이 그 run의 변경 파일이 아니라 pack에 없었음 1건
+- dev split에서는 테스트 파일 이름 변경으로 테스트 13개가 수집되지 않은 run을 **PASS로 판정**했다(False PASS 1). 기준 run과 비교해야 드러나는데 그 비교 기능은 이번 범위에서 뺐다.
+- 오너가 같은 6건을 GitHub 화면만 보고 분류한 결과(B0)도 4/6으로 B3과 같았고, 분석 시간 차이는 측정 오차 안이었다(참고치: 측정자가 정답을 안다). 규칙으로 분류된 리포트 3건은 "근거가 부실해 납득되지 않는다"는 평가를 받았다.
+
+### v1.1 규칙 시뮬레이션 (독립 평가 아님)
+위 오류 두 가지를 막는 규칙을 **결과를 본 뒤 만들어 저장된 출력에 적용**하면 B3 macro-F1이 0.72 → 0.89가 된다. 코드에 넣지 않았고, test 오답에 맞춘 규칙이라 낙관 편향이 있다. 성능 주장에 쓰지 않는다. 실제 실패 정확도는 그대로(1/6)다.
+
+### 한계
+- 단일 SUT, 단일 모델(다른 후보 릴리즈가 플랫폼 검수에서 반려되어 모델 비교 없음), test 24건. 신뢰구간 없이 n을 적고 일반화하지 않는다.
+- 프롬프트 튜닝 0회(튜닝 전 성능). 평가 계획은 라벨 동결 뒤, 첫 실제 LLM 실행 전에 동결했다.
+- **미구현(범위 축소)**: run 간 비교(신규 실패·사라진 테스트·새 skip, AC-016~018), 읽기 전용 API(AC-029), 웹 화면(AC-030), run 단위 삭제 명령(AC-038). 화면 대신 Markdown 리포트를 낸다.
+- 토큰 사용량과 리포트 주장 정확도는 측정하지 않았다.
+
+전체 표(클래스별·케이스별·설계자별), 오류 분석, 계획과 달라진 점: **[결과 문서](docs/records/RESULTS.md)**. 측정 원본: [VERIFICATION](docs/records/VERIFICATION.md) MEAS-003·004·005, SIM-001.
+
+## 실행 방법
+Windows 11 + PowerShell 기준이다(CI는 Ubuntu에서 같은 테스트를 돌린다).
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.venv\Scripts\ruff.exe check .
+.venv\Scripts\python.exe -m pytest -q          # PostgreSQL 통합 테스트는 QA_DATABASE_URL이 없으면 skip
+.venv\Scripts\qa-agent.exe verify-archive evidence-archive   # 보관 증적 sha256 확인
+```
+
+**오프라인 분석(LLM 없음, 네트워크 없음)**: 저장소에 보관된 실제 CI run을 판정하고 리포트를 만든다.
+```powershell
+.venv\Scripts\qa-agent.exe import-archive --src evidence-archive --root $env:TEMP\qa-raw --run-id 50027729111
+.venv\Scripts\qa-agent.exe analyze --run-dir $env:TEMP\qa-raw\runs\50027729111 --out $env:TEMP\qa-out
+# run 50027729111: verdict UNSTABLE ... → CI는 success였지만 attempt 1 실패, attempt 2 통과한 flaky
+```
+`report.md`의 섹션은 판정 → 미실행·불안정 → 결정적 사실 → LLM 원인 후보 → 판단 보류·미검증 순서다. 출력 폴더는 매번 새로 지정한다(덮어쓰지 않음).
+
+## 재생 데모 (REPLAY, 실시간 호출 아님)
+API 키와 네트워크 없이 LLM 단계를 재현한다. `examples/replay/`에는 **합성 pack**에 대해 2026-12-22에 실제로 받은 응답이 녹화되어 있다(릴리즈 v0.2, `claude-opus-5-5`, `triage-v1`).
+
+```powershell
+.venv\Scripts\qa-agent.exe llm call --provider replay --pack tests\fixtures\packs\pack-01-product-defect.json --out $env:TEMP\replay-demo
+# REPLAY(녹화 응답): recorded answer, not a live call
+# pack-01-product-defect  REPLAY  HTTP 200  ACCEPTED ...
+```
+- pack은 실시간 호출과 똑같이 정제·직렬화되고, 녹화는 전송 payload의 SHA-256으로 찾는다. 답은 출력 가드레일을 다시 통과한다. 결과 JSON에 `"mode": "REPLAY"`, `"label": "REPLAY(녹화 응답)"`이 찍힌다.
+- 녹화에 없는 pack은 네트워크 없이 `REPLAY_NOT_RECORDED`로 끝난다.
+- **재생 결과는 녹화된 답이지 현재 LLM 성능의 증거가 아니다.** 성능은 위 결과표(실시간 측정)만 본다. 녹화본 상세: [`examples/replay/README.md`](examples/replay/README.md)
+
+**실시간 호출**은 be-myagent 릴리즈 배포와 API 키(환경변수)가 필요하다. 절차와 안전 조건은 [DEPLOYMENT](docs/engineering/DEPLOYMENT.md)에 있다. 실제 실패 데이터(GT-REAL)는 실시간 분석 대상에서 막혀 있고, 외부로는 입력 가드레일을 통과한 pack만 나간다.
+
+## 비교: gstack
+[gstack](https://github.com/garrytan/gstack)은 코딩 에이전트용 프롬프트 스킬 모음이다. 비교 기준 커밋은 `0e90804`(2026-12-27, main)다.
+
+| 항목 | gstack (`0e90804`) | 이 프로젝트 |
+|---|---|---|
+| 형태 | Claude Code 등에 설치하는 스킬(SKILL.md) | 독립 Python CLI |
+| 관련 스킬 | `/health`: typecheck·lint·test·dead-code를 0~10 가중 점수로. `/ci-audit`: Actions 속도·비용 감사. `/qa`는 README 기준 "삭제됨" | CI 증적 보존, 결정적 판정(NOT_RUN·UNSTABLE), 실패 원인 후보 |
+| 판정 주체 | 에이전트(LLM)가 지시문대로 수행 | 코드 규칙. LLM은 판정 불가 |
+| 차용한 개념 | 실행마다 새 디렉터리(덮어쓰지 않음), baseline 비교, report-only 기본, 수정·재시도 상한, 평가 라벨 사전 등록, 불리한 결과 공개 | |
+| 차용하지 않은 것 | 가중 점수(가중치 근거를 방어하기 어렵다), 설치·의존(전역 훅) | |
+
+gstack 내용은 위 커밋의 README와 SKILL.md 머리말만 읽고 적었다. 기능 비교 실험은 하지 않았다(DEC-003).
 
 ## 문서
 | 문서 | 내용 |
 |---|---|
+| [결과 문서](docs/records/RESULTS.md) | 평가 결과 전체, 오류 분석, 한계 |
 | [현재 상태](docs/CURRENT_STATE.md) | 진행 단계와 다음 작업 |
-| [기획서](docs/planning/PROPOSAL.md) · [요구사항](docs/planning/PRD.md) | 기능, 범위, 완료 조건 |
+| [기획서](docs/planning/PROPOSAL.md) · [요구사항](docs/planning/PRD.md) | 기능, 범위, 완료 조건(AC) |
+| [평가 계획](docs/planning/EVALUATION_PLAN.md) | 실행 전에 동결한 실험 설계와 지표(v1.0) |
 | [기술 설계](docs/engineering/ARCHITECTURE.md) | 구성 요소, LLM 연동 계약, 데이터 모델, 보안 설계 |
-| [평가 계획](docs/planning/EVALUATION_PLAN.md) | 사전 등록한 실험 설계와 지표 |
-| [의사결정 기록](docs/records/DECISIONS.md) | 기술 선택과 기각 사유 |
-| [작업 계획](docs/engineering/TASKS.md) | 단계별 작업과 위험 |
+| [의사결정 기록](docs/records/DECISIONS.md) · [검증 기록](docs/records/VERIFICATION.md) | 결정·기각 사유, 독립 검수와 측정 원본 |
+| [작업 계획](docs/engineering/TASKS.md) | 단계별 작업, 후속 수정, 백로그 |
 
 ## 개발 방식
-[VibeCoding Development Standard v1.3.1](AGENTS.md) 기반의 문서 주도 개발이다. 측정하지 않은 수치는 성과로 기재하지 않는다.
+[VibeCoding Development Standard v1.3.1](AGENTS.md) 기반의 문서 주도 개발이다. AI 코딩 에이전트가 작업 단위(Task)별로 구현하고, 가드레일·평가처럼 위험한 변경은 새 세션의 독립 검수를 통과해야 병합했다. 측정하지 않은 수치는 성과로 기재하지 않는다.

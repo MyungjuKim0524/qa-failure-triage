@@ -1977,7 +1977,7 @@
 
 **클래스별 (B3, 3회 같음)**: PRODUCT 예측 6·정답 5/지지 5, TEST 6·5/8, ENVIRONMENT 4·3/3, FLAKY 5·3/5, NOT_RUN 1·1/3
 
-**출처·설계자별 (B3)**: GT-INJ 18건 macro-F1 0.85·정확도 0.89, GT-REAL 6건 0.11·0.17. OWNER 설계 12건 0.91·0.92, INDEPENDENT 9건 중 test 6건 0.73·0.83. n이 작아 기술 통계로만 적고 원인을 단정하지 않는다(EVALUATION_PLAN §6)
+**출처·설계자별 (B3)**: GT-INJ 18건 macro-F1 0.85·정확도 0.89, GT-REAL 6건 0.11·0.17. OWNER 설계 12건 0.90·0.92(정정 2026-12-28: 처음 적은 0.91은 반올림 오기, 채점 값 0.905), INDEPENDENT 9건 중 test 6건 0.73·0.83. n이 작아 기술 통계로만 적고 원인을 단정하지 않는다(EVALUATION_PLAN §6)
 
 **케이스별 (✗ = 오답, TI = TO_INVESTIGATE)**
 
