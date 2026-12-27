@@ -47,6 +47,7 @@
 | FRZ-001 | EVALUATION_PLAN v1.0 동결(T-208 첫 실제 LLM 실행 전) | Main(오너 결정 DEC-043 3) | L2 | 동결, sha256 기록 | 이 PR |
 | MEAS-001 | T-108 스파이크 측정(v0.2) | U + 분석 세션 | L2 | 측정 완료, 미측정 항목 있음 | N/A(문서 기록) |
 | MEAS-002 | T-109b·T-112 실제 호출(v0.2, 합성만) | U + Main | L2 + 외부 전송 경로 | 측정 완료, AC-025 PASS, SEC-003 릴리즈 경로 "막힘" | N/A(문서 기록) |
+| MEAS-003 | T-208 dev split 실제 실행(v0.2 단일 후보, B-CI·B1·B3×3) | U + Main | L2 + 외부 전송 경로 | 측정 완료, 27/27 ACCEPTED, AC-050 BLOCKED(외부) | N/A(문서 기록) |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
 
 ## 공통 조건 (REV-001~003)
@@ -1929,6 +1930,24 @@
   - 재검수: diff가 테스트만이면 Main이 변이 X3·X1 KILLED를 직접 확인하고 닫는다(DEC-045).
 - **1회차 수정·Main 재확인(2026-12-27, DEC-045)**: 커밋 `9e7867e`는 `tests/unit/evidence/test_pack_builder.py`·`test_step_logs.py`만 바꿨다(+21, `src/` 변경 0). 구현 세션 결과는 ruff 통과, pytest 3340 passed / 5 skipped, 소켓 차단 tests/unit/evidence 172 passed, 추가 줄 비밀 스캔 0, MANIFEST 145 OK, 브랜치 CI 51972197640 success다. Main이 `review-b-fu006`을 `9e7867e`로 옮겨 `mutate_x3.py`(X3)와 `mutate.py`(X1)를 돌렸고, 둘 다 KILLED였으며 worktree는 깨끗했다. 판정은 PASS다. PR #91로 병합했다(`cbe0241`, push CI 51974258097 success). 병합된 main에서 ruff 통과, pytest 3340 passed / 5 skipped, MANIFEST 145 OK, T-208 1-a(dev B-CI·B1 `--llm none`) predictions sha256 `2693f199143f5e20c1bc7ed2a0d86c2c70f8a77922c8385b4b9120d365ff8f45`였다.
 - **증거**: `D:\dev-tmp\review-b-fu013\REVIEW-report.md`, `mutate-out.txt`, `out/`
+
+## MEAS-003 T-208 dev split 실제 실행 (Opus v0.2 단일 후보, DEC-025·DEC-022, EVALUATION_PLAN v1.0 §5-2)
+- **실행**: 오너가 자기 PowerShell 5.1 창에서 T-208 오너 블록(검수 REV-036 §6 확정안, Main이 기대값 채움)을 실행했다. 기준 main `fd36ea9`. 라벨 `fae51443…`, split `0f359c4a…`, EVALUATION_PLAN v1.0(FRZ-001)
+- **배포**: v0.2 배포 2026-12-27 19:24 → 중지 20:13(49분, 오너 기록). 첫 배포 시도는 실패했고 재시도로 성공했다. 호출 구간 20:08:40~20:11:35(KST)
+- **후보**: Sonnet 계열 v0.1·v0.3은 운영자 검수에서 반려됐다(DEPLOYMENT 승인 상태). DEC-025대로 Opus v0.2(`claude-opus-5-5`) 단일 후보다. 모델 비교와 선택 규칙은 적용하지 않았고 **AC-050은 BLOCKED(외부)**다. 튜닝은 0회다(DEC-022: 12/24까지 두 후보 릴리즈 검수가 끝나지 않음). 그래서 v0.2가 릴리즈 v1.0 역할을 한다(TASKS T-208)
+- **사전 점검**: 1-a(`--llm none`) predictions `2693f199…` rows 18, 기대값과 같다. 1-b(`--diff-source github` GET, fake) plan B3 9, NO_BASE_DIFF 0. 02:11에 시작한 첫 시도는 사전 점검 두 개만 남겼고 실제 실행 폴더가 없다(배포 실패로 멈춤, 전송 0). 두 시도의 사전 점검 값은 같다
+- **결과(dev, n=9)**: plan B3 27, provider 호출 27, 모두 ACCEPTED, NO_BASE_DIFF 0, RUN_CLUSTER_LIMIT 0, predictions rows 45(`89a7f665…`). 호출 지연 중앙값 6,194ms(5,002~9,296). 두 번 채점한 결과가 바이트 단위로 같다(`f81ab3f0…`, AC-032)
+
+| 조건 | macro-F1 | 정확도 | 기권률 | 근거 유효율 | hit@1 | 일관성 | False PASS |
+|---|---|---|---|---|---|---|---|
+| B-CI | – | – | – | – | – | – | 2 |
+| B1 | 0.40 | 0.22 | 0.78 | – | – | – | 1 |
+| B3(3회 평균) | 0.80 | 0.89 | 0.11 | 1.00 | 1.00 | 1.00 | 1 |
+
+- **해석 한계**: dev split 9건이고 튜닝 전 기준선이다. 설계 선택 근거로만 쓰고 성능 주장으로 쓰지 않는다. B2는 dev에서 실행하지 않았다(모델 선택은 B3만, DEC-043 2). test split·GT-REAL 결과는 T-209에서 낸다
+- **누출 확인**: 출력 폴더의 URL 호스트는 github.com·docs.pytest.org와 주입 데이터 안의 `evil.example`뿐이다. be-myagent 주소·키·토큰 패턴은 0건이다. 키·토큰 환경변수는 블록이 마지막에 지웠다
+- **남은 일**: 다음 날 be-myagent 모니터링 호출 수가 27건(200 응답 수)과 맞는지 오너가 확인한다(DEPLOYMENT 11)
+- **증거**: `D:\QA_agent\data\eval\t208-v0.2-20261227-2006`(run.json·calls.jsonl·predictions.jsonl·score.json·score-2.json·raw/), `t208-preflight-{none,fake}-20261227-{0211,2006}`. 저장소 밖(`data/`는 Git 제외)
 
 ## FRZ-001 EVALUATION_PLAN v1.0 동결 (DEC-043 3, DEC-044, REV-036 §7)
 - **대상**: `docs/planning/EVALUATION_PLAN.md` v1.0. 동결 전 main `682d0f2`(FU-012·T-207b·FU-013 병합 뒤)
