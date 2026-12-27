@@ -16,6 +16,19 @@ and a rule-handled row must not.
 Evidence validity (EVALUATION_PLAN §4): the primary rate is ACCEPTED over every LLM attempt,
 errors and guardrail blocks included, so failures cannot drop out of the denominator. ACCEPTED
 over actual responses is kept next to it as a diagnostic of model behaviour.
+
+Not-sent cases (DEC-041, EVALUATION_PLAN §5 v0.8): a case with a ``NO_BASE_DIFF`` row in any
+condition leaves the n of every condition (B-CI, B0, B1, B2, B3), so all conditions are scored
+on the same case set; its id is listed in ``excluded_no_base_diff`` and no row of it may carry
+an outcome. ``RUN_CLUSTER_LIMIT`` rows stay in n as abstentions (their category is
+TO_INVESTIGATE); having no outcome and not being rule rows, they are outside the evidence-rate
+denominator and the rule-handled numerator, and are listed per repeat in
+``cluster_limit_cases``. Rows are still required for every case of the split.
+
+Case-level rule share (DEC-043 4, REV-033 N-6): a rule row whose category is TO_INVESTIGATE
+(rules did not decide the category, e.g. a check-level key whose check is not NOT_RUN) is not
+"handled by rules"; it stays in the denominator, leaves the numerator and is listed per repeat
+in ``rule_to_investigate_cases``. The cluster-level LLM call reduction is unchanged.
 """
 
 from __future__ import annotations
@@ -32,10 +45,10 @@ from pydantic import BaseModel, ConfigDict
 
 from qa_agent.domain.models import AnalysisOutcome, Category, Verdict
 from qa_agent.eval.dataset import Dataset, LabelRecord
-from qa_agent.eval.records import CONDITIONS, Prediction
+from qa_agent.eval.records import CONDITIONS, NO_BASE_DIFF, RUN_CLUSTER_LIMIT, Prediction
 
-SCORER_VERSION = "2"
-RESULT_SCHEMA_VERSION = 2
+SCORER_VERSION = "4"  # 3: not-sent cases (DEC-041); 4: rule share without TO_INVESTIGATE
+RESULT_SCHEMA_VERSION = 4
 PARTIAL_OK = frozenset({"B0"})
 MACRO_CLASSES: tuple[Category, ...] = (
     Category.PRODUCT_DEFECT,
@@ -115,13 +128,15 @@ class RepeatMetrics(_Strict):
     llm_calls_sent: int  # attempts that reached the provider (all but BLOCKED_BY_GUARDRAIL)
     evidence_valid_rate: float | None  # ACCEPTED / llm_attempts (primary)
     evidence_valid_rate_of_responses: float | None  # ACCEPTED / actual responses (diagnostic)
-    rule_case_share: float | None  # cases decided by rules / cases
+    rule_case_share: float | None  # rule rows with a decided category / cases (DEC-043 4)
     llm_call_reduction: float | None  # rule clusters / all clusters, one count per run
     compression_ratio: float | None  # raw log chars / pack chars, rows that have a pack
     compression_n: int
     latency: LatencyStats
     tokens_estimated_total: int | None
     groups: dict[str, GroupMetrics]
+    cluster_limit_cases: list[str]  # RUN_CLUSTER_LIMIT: in n as abstentions, not sent (DEC-041)
+    rule_to_investigate_cases: list[str]  # rule rows left TO_INVESTIGATE: not in the rule share
 
 
 class ConditionResult(_Strict):
@@ -147,13 +162,15 @@ class CaseRow(_Strict):
 
 
 class ScoreResult(_Strict):
-    schema_version: Literal[2] = RESULT_SCHEMA_VERSION
+    schema_version: Literal[4] = RESULT_SCHEMA_VERSION
     scorer_version: str = SCORER_VERSION
     split: str
     labels_sha256: str
     splits_sha256: str
     predictions_sha256: str
-    n_cases: int
+    n_cases: int  # cases scored: the split without the NO_BASE_DIFF cases
+    split_cases: int  # every case of the split
+    excluded_no_base_diff: list[str]  # out of the n of every condition (DEC-041)
     conditions: list[ConditionResult]
     cases: list[CaseRow]
 
@@ -195,7 +212,8 @@ def _llm_presence(rows: Sequence[Prediction], field: str, where: str, has_handle
     rule-handled, all rows must agree instead.
     """
     if has_handled:
-        llm_rows = [p for p in rows if p.handled_by == "LLM"]
+        # A not-sent row (DEC-041) made no call, so it has no pack and names no files either.
+        llm_rows = [p for p in rows if p.handled_by == "LLM" and p.not_sent is None]
         if llm_rows:
             return _presence(llm_rows, field, where)
     return _presence(rows, field, where)
@@ -212,7 +230,7 @@ def _check_outcomes(rows: Sequence[Prediction], where: str, has_handled: bool) -
         _presence(rows, "outcome", where)
         return
     for p in rows:
-        if p.handled_by == "LLM" and p.outcome is None:
+        if p.handled_by == "LLM" and p.outcome is None and p.not_sent is None:
             raise ScoringError(f"{where}: {p.case_id} was handled by the LLM but has no outcome")
         if p.handled_by == "RULE" and p.outcome is not None:
             raise ScoringError(f"{where}: {p.case_id} was handled by rules but has an outcome")
@@ -364,9 +382,7 @@ def _repeat_metrics(
         evidence_valid_rate=_ratio(accepted, attempts),
         evidence_valid_rate_of_responses=_ratio(accepted, responses),
         rule_case_share=(
-            _ratio(sum(1 for p in rows if p.handled_by == "RULE"), len(rows))
-            if has_handled
-            else None
+            _ratio(sum(1 for p in rows if _rule_decided(p)), len(rows)) if has_handled else None
         ),
         llm_call_reduction=_cluster_reduction(rows, by_case, where),
         compression_ratio=compression,
@@ -376,7 +392,18 @@ def _repeat_metrics(
         ),
         tokens_estimated_total=sum(tokens) if tokens else None,
         groups=_groups(rows, by_case, has_category, has_verdict),
+        cluster_limit_cases=[p.case_id for p in rows if p.not_sent == RUN_CLUSTER_LIMIT],
+        rule_to_investigate_cases=[
+            p.case_id
+            for p in rows
+            if p.handled_by == "RULE" and p.category == Category.TO_INVESTIGATE
+        ],
     )
+
+
+def _rule_decided(p: Prediction) -> bool:
+    """A rule row that decided a category (DEC-043 4: TO_INVESTIGATE is not a decision)."""
+    return p.handled_by == "RULE" and p.category != Category.TO_INVESTIGATE
 
 
 def _groups(
@@ -443,6 +470,16 @@ def score(
             raise ScoringError(f"duplicate prediction: {p.condition} repeat {p.repeat} {p.case_id}")
         slot[p.case_id] = p
 
+    # DEC-041: a NO_BASE_DIFF case leaves every condition, so all are scored on one case set.
+    excluded = sorted({p.case_id for p in predictions if p.not_sent == NO_BASE_DIFF})
+    sent = sorted({p.case_id for p in predictions if p.case_id in excluded and p.outcome})
+    if sent:
+        raise ScoringError(f"cases marked NO_BASE_DIFF have an LLM outcome in some row: {sent}")
+    split_cases = len(cases)
+    scored = {c: r for c, r in cases.items() if c not in excluded}
+    if not scored:
+        raise ScoringError(f"every case of the {split!r} split is NO_BASE_DIFF")
+
     conditions: list[ConditionResult] = []
     rows_out: list[CaseRow] = []
     for condition in CONDITIONS:
@@ -459,11 +496,15 @@ def score(
             missing = sorted(set(cases) - set(slot))
             if missing and not partial:
                 raise ScoringError(f"{condition} repeat {repeat}: missing cases {missing}")
+            for case_id in excluded:
+                slot.pop(case_id, None)
+            if not slot:  # B0 may have covered only excluded cases
+                raise ScoringError(f"{condition} repeat {repeat}: only NO_BASE_DIFF cases")
             per_repeat.append(
-                _repeat_metrics(repeat, list(slot.values()), cases, f"{condition} repeat {repeat}")
+                _repeat_metrics(repeat, list(slot.values()), scored, f"{condition} repeat {repeat}")
             )
             for case_id in sorted(slot):
-                p, label = slot[case_id], cases[case_id]
+                p, label = slot[case_id], scored[case_id]
                 rows_out.append(
                     CaseRow(
                         case_id=case_id,
@@ -498,7 +539,9 @@ def score(
         labels_sha256=dataset.labels_sha256,
         splits_sha256=dataset.splits_sha256,
         predictions_sha256=predictions_sha256,
-        n_cases=len(cases),
+        n_cases=len(scored),
+        split_cases=split_cases,
+        excluded_no_base_diff=excluded,
         conditions=conditions,
         cases=rows_out,
     )
