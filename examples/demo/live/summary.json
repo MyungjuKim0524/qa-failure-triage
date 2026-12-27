@@ -1,0 +1,28 @@
+{
+  "analysed": 1,
+  "checks": {
+    "playwright": "PASS",
+    "pytest-postgres": "PASS",
+    "pytest-unit": "PASS",
+    "vitest": "FAIL"
+  },
+  "classify_version": "classify-1",
+  "clusters": 1,
+  "judge_version": "judge-2",
+  "llm": "bemyagent",
+  "llm_targets": 1,
+  "notes": [],
+  "outcomes": {
+    "C1": "ACCEPTED"
+  },
+  "packs": 1,
+  "policy_version": "academy-3",
+  "provider_calls": 1,
+  "release_version": "v0.2",
+  "report_format": "report-1",
+  "report_sha256": "1f83d32b059884e2e7dd1a14d7c4dba5d4ef49204ca2afba507edede5d04130d",
+  "rule_decided": 0,
+  "run_id": 9000001,
+  "source": "backup",
+  "verdict": "FAIL"
+}
