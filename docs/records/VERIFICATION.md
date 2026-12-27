@@ -41,9 +41,10 @@
 | REV-032 | T-301 REVISE 2회차 재검수 (RS-1·RN-1·RN-2) | D | L3(DB) | PASS(nit 2, RN2-1은 Main이 병합 전 수정) | PR #83, `eb109a9` |
 | REV-033 | T-207b 평가 실행기(B-CI/B1/B2/B3 × 반복, split 게이트, DEC-041 not_sent) | E | L2 + 외부 전송 게이트 | REVISE(blocker 1, should-fix 1, nit 10) → 1회차 → REV-036 PASS | PR #88, `72db528` |
 | REV-034 | FU-012 수집 run 단계 로그 로더(`report/cli.py` `_load_run`, `evidence/step_logs.py`) | A | L2 | REVISE(blocker 0, should-fix 2 테스트만, nit 4, pre-existing 1) → 1회차 → Main 재확인 PASS(DEC-045) | PR #86, `207b723` |
-| REV-035 | T-302 적재 리포지토리·`qa-agent db rebuild` | D | L2 | REVISE(blocker 0, should-fix 4, nit 10) → 1회차(FU-013 뒤) | (병합 전) |
+| REV-035 | T-302 적재 리포지토리·`qa-agent db rebuild` | D | L2 | REVISE(blocker 0, should-fix 4, nit 10) → 1회차 → REV-038 PASS | PR #98, `bbf7268` |
 | REV-036 | T-207b REVISE 1회차 재검수(B-1 PR base, SF-1 limiter, 전송 게이트 회귀) | E | L2 + 외부 전송 게이트 | PASS(blocker 0, should-fix 0, nit 5) | PR #88, `72db528` |
 | REV-037 | FU-013 step 로그 앞+뒤 줄 유지(`evidence/step_logs.py`, `pack_builder.py`) | A | L2 | REVISE(blocker 0, should-fix 1 테스트만, nit 3) → 1회차 → Main 재확인 PASS(DEC-045) | PR #91, `cbe0241` |
+| REV-038 | T-302 REVISE 1회차 좁힌 재검수(SF-1 run 단위 가드, SF-2 로그 형식) | D | L2 | PASS(blocker 0, should-fix 0) | PR #98, `bbf7268` |
 | FRZ-001 | EVALUATION_PLAN v1.0 동결(T-208 첫 실제 LLM 실행 전) | Main(오너 결정 DEC-043 3) | L2 | 동결, sha256 기록 | 이 PR |
 | MEAS-001 | T-108 스파이크 측정(v0.2) | U + 분석 세션 | L2 | 측정 완료, 미측정 항목 있음 | N/A(문서 기록) |
 | MEAS-002 | T-109b·T-112 실제 호출(v0.2, 합성만) | U + Main | L2 + 외부 전송 경로 | 측정 완료, AC-025 PASS, SEC-003 릴리즈 경로 "막힘" | N/A(문서 기록) |
@@ -1955,6 +1956,28 @@
 - **v0.10과 다른 점**: §2 PR base 선택 규칙, §2 live 실행 동결 기준(RN-4), §3 B1·B3 step 로그 입력(FU-012·FU-013), §8 채점 schema 4. 선택 규칙(§5-2)·지표·split·라벨은 바꾸지 않았다
 - **시점**: 라벨 동결(REV-031, 2026-12-26)보다 늦다. 실제 LLM 결과는 아직 없다(T-208 전). dev split의 비 LLM(`none`·`fake`) 실행값은 구현·검수 중에 보았고 튜닝에는 쓰지 않았다
 - **이후 규칙**: 이 문서를 바꾸면 변경 이력에 사유를 적고 결과 문서에 공개한다(문서 머리말)
+
+## REV-038 T-302 REVISE 1회차 좁힌 재검수 (L2, DEC-045)
+- **일자·세션**: 2026-12-27, REVIEW(Opus 5.5). REV-035 검수자의 같은 세션이 이어 맡았다(좁힌 재검수, DEC-045). 구현 세션과는 분리되어 있다.
+- **대상**: `s-d/t-302-loader` merge `f86718d`(origin/main `fd36ea9`, 충돌 0) + 수정 `e2d847a`(5파일 +322/−32). 범위 원본은 TASKS T-302 "REVISE 1회차 범위" ①~⑧이다.
+- **판정**: **PASS**(blocker 0, should-fix 0, 새 nit 0)
+- **확인**
+  - 범위: 수정 5파일은 모두 허용 경로다. merge는 main 위에 T-302 원래 diff를 그대로 얹은 것이다(diff 동치).
+  - SF-1(run 단위 analysis_id 가드)
+    - probe_cli F6a·b·c PASS: 이전 F6b·F6c는 rc 0·행 유실이었고, 지금은 rc 1·2→2다.
+    - probe_sf1 6/6: 다시 연결된 기록 거부, 일부 누락 거부, discard 0행·TO_INVESTIGATE, 오탐 없음
+  - SF-2(필드 형식): TASKS ② 기준 F4' 8/8. 결과는 rc 2, `analysis log line 2: invalid field <name>`, 값 0, DB 접속 0, 적재 0이다.
+  - F4 판정식 변경(Main 판정)에 반대하지 않는다. REV-035 부록 A 지시가 "exit 2, DB 접속 전"이었다.
+  - SF-3: 실데이터 NULL·NONE 클러스터 47 → 0
+  - SF-4·N-1~N-3
+  - 변이 10/10 KILLED: 이전 생존 M2·M3·M8·M12와 새 M17~M22(SF-1 2, SF-2 3, SF-3 1)
+  - probe_lib 32/32, probe_survivors 실제 코드 전부 True
+- **회귀**: ruff check·format 통과. pytest DB 없음 3404 passed·24 skipped, DB 있음 3428 passed. CI 52102754531 success.
+- **실데이터**: 보관 8 + INJ 27 run을 두 번 적재했다. 테이블별 행 수(ci_run 35, test_result 15489, failure_cluster 56 등), `ci_run.id`, 판정이 같다.
+- **데이터 안전**: 추가 줄 비밀 0(합성 값만). MANIFEST 145 OK. 개발 DB `qa_agent` 불변, 임시 DB 잔여 0, lab store 불변
+- **남은 것**: FU-014(rebuild가 수집 run step 로그를 읽음. FU-012가 main에 있어 그때까지 GT-INJ 클러스터는 analyze와 다를 수 있다). ARCHITECTURE category·analysis 재적재 문구 갱신(Main)
+- **증거**: `D:\dev-tmp\review-d-t302\recheck\`(REVIEW-report.md, scripts\, out\)
+- **Main 판정(2026-12-27)**: PASS를 받아들이고 병합했다(PR #98, `bbf7268`). F4 판정식은 TASKS ② 기준(rc 2, 줄 번호·필드 이름만, DB 접속 0, 적재 0)이 맞다고 본 Main 판정을 검수가 받아들였다. 병합된 main에서 ruff 통과, pytest 3404 passed / 24 skipped(DB 없음), MANIFEST 145 OK였다. ARCHITECTURE 데이터 모델·store 줄과 FOUNDATION 재현 명령을 REV-035 §6·REV-038 제안대로 고쳤다. FU-014(rebuild의 수집 run step 로그)가 남았다.
 
 ## 병렬 실행 지표 (DEC-014, 줄기 A·B·C 첫 Task)
 시각은 2026-12-21 KST이고 GitHub PR 기록 기준이다. 줄기 세션의 시작 시각은 기록하지 않아 구현 소요 시간은 미정이다.

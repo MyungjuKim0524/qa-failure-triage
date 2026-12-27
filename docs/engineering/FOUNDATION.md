@@ -68,11 +68,13 @@
   alembic upgrade head && alembic current && alembic check         # 0001 (head) / No new upgrade operations detected.
   pytest tests/unit/store                   # DB 없음: 81 passed, 5 skipped (QA_DATABASE_URL not set)
   QA_DATABASE_URL=postgresql+psycopg://qa:<로컬 개발 값>@127.0.0.1:55441/qa_agent pytest tests/unit/store   # 86 passed. CREATEDB 권한 필요
+  QA_DATABASE_URL=postgresql+psycopg://qa:<로컬 개발 값>@127.0.0.1:55441/<임시 DB> qa-agent db rebuild --backup evidence-archive --run <id>   # T-302
+  QA_DATABASE_URL=... qa-agent db rebuild --store <RawStore root> [--analysis-log <analysis.jsonl> ...]   # exit 0 전부, 1 일부 run 실패, 2 사용·환경 오류. QA_DATABASE_URL이 없으면 개발 DB qa_agent에 쓴다
   docker stop qa-agent-postgres             # 또는 docker compose stop. down·down -v 금지(DEC-008). 어느 worktree의 down도 공용 컨테이너를 지운다
   ```
   - 모델=마이그레이션 비교와 잘못된 URL 자식 pytest(약 16초)는 DB 없이 돈다. pytest 전체는 DB 없음 3105 passed·5 skipped, DB 있음 3110 passed다(T-301 수정 2회차, Windows). CI는 DB 없이 돈다.
   - 통합 테스트 skip 사유: `QA_DATABASE_URL not set`(미설정), `PostgreSQL authentication failed for <가린 URL> (password authentication failed): check the QA_DATABASE_URL credentials`(인증 실패, 서버 문구로 판별. psycopg가 sqlstate를 주면 괄호는 `(invalid_password, 28P01)`), `PostgreSQL not reachable at <가린 URL> (<예외 종류>)`(접속 불가·없는 DB·SSL·timeout 등), `cannot create a scratch database (…)`(권한). 잘못된 URL은 skip이 아니라 오류다. 인증 판별은 서버 `lc_messages`가 영어라는 전제에 기댄다.
-  - 정리: 통합 테스트가 중단되면 `SELECT datname FROM pg_database WHERE datname LIKE 'qa_agent_t301_%'`로 남은 임시 DB를 확인하고, `DROP DATABASE "<이름>" WITH (FORCE)`로 지운다(개발 DB `qa_agent` 제외).
+  - 정리: 통합 테스트가 중단되면 `SELECT datname FROM pg_database WHERE datname ~ '^qa_agent_[tr]30[0-9]_'`로 남은 임시 DB를 확인하고, `DROP DATABASE "<이름>" WITH (FORCE)`로 지운다(개발 DB `qa_agent` 제외). pg_dump 17의 `\restrict` 토큰은 실행마다 바뀌므로 스키마 비교에서는 그 줄을 뺀다. pytest 전체는 T-302 뒤 DB 없음 3404 passed·24 skipped, DB 있음 3428 passed다.
 
 ### B-2. 병렬 작업 공간(git worktree) — DEC-014, TASKS §병렬 실행 묶음
 줄기(A·B·C·D)마다 별도 worktree와 **별도 venv**를 쓴다. 메인 폴더의 venv는 `D:\QA_agent\src`를 가리키는 editable 설치라서, worktree에서 그 venv를 쓰면 **엉뚱한 코드를 테스트하고도 통과**한다.
