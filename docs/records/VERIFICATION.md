@@ -49,10 +49,11 @@
 | MEAS-001 | T-108 스파이크 측정(v0.2) | U + 분석 세션 | L2 | 측정 완료, 미측정 항목 있음 | N/A(문서 기록) |
 | MEAS-002 | T-109b·T-112 실제 호출(v0.2, 합성만) | U + Main | L2 + 외부 전송 경로 | 측정 완료, AC-025 PASS, SEC-003 릴리즈 경로 "막힘" | N/A(문서 기록) |
 | MEAS-003 | T-208 dev split 실제 실행(v0.2 단일 후보, B-CI·B1·B3×3) | U + Main | L2 + 외부 전송 경로 | 측정 완료, 27/27 ACCEPTED, AC-050 BLOCKED(외부) | N/A(문서 기록) |
-| MEAS-004 | T-209 test split + GT-REAL 실제 실행(v0.2, B-CI·B1 1회, B2·B3×3) | U + Main | L3 | 측정 완료, 165/165 ACCEPTED, B3 False PASS 0, L3 검수 대기 | N/A(문서 기록) |
+| MEAS-004 | T-209 test split + GT-REAL 실제 실행(v0.2, B-CI·B1 1회, B2·B3×3) | U + Main | L3 | 측정 완료, 165/165 ACCEPTED, B3 False PASS 0, L3 독립 검수 REV-039 PASS(1회차 문구 수정 뒤) | N/A(문서 기록) |
 | SIM-001 | 분류 규칙 v1.1 사후 시뮬레이션(DEC-047·048, 코드 미반영) | Main | L2 | 계산 완료, 독립 평가 아님 | N/A(문서 기록) |
 | MEAS-005 | T-209 B0 수동 분석(오너, 층화 6건, 참고치) | U + Main | L3 | 측정 완료, B0 4/6 = B3 4/6, 규칙 경로 리포트 납득 0/3 | N/A(문서 기록) |
-| SCAN-001 | T-404 보안 자동 검사(비밀·이력·추적 파일·의존성) | Main | L3 | 차단 0, AC-043 오너 확인 대기 | 최종 독립 검수에 묶음(DEC-048) |
+| SCAN-001 | T-404 보안 자동 검사(비밀·이력·추적 파일·의존성) | Main | L3 | 차단 0, AC-043 오너 확인 PASS | 최종 독립 검수에 묶음(DEC-048) |
+| REV-039 | 최종 독립 검수(DEC-048 3): T-209 결과(L3)·T-403 RESULTS·T-404 SCAN-001·T-402 README | M+R | L3 | REVISE(blocker 0, should-fix 3 문구만, nit 6), 수치 전부 재현 → 1회차 문구 수정 `b6d6863` → 좁힌 재검수 **PASS**(blocker 0, should-fix 0, 상태 nit 3) | PR #104·#105, `6319b68`, `b6d6863` |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
 
 ## 공통 조건 (REV-001~003)
@@ -1978,7 +1979,7 @@
 
 **클래스별 (B3, 3회 같음)**: PRODUCT 예측 6·정답 5/지지 5, TEST 6·5/8, ENVIRONMENT 4·3/3, FLAKY 5·3/5, NOT_RUN 1·1/3
 
-**출처·설계자별 (B3)**: GT-INJ 18건 macro-F1 0.85·정확도 0.89, GT-REAL 6건 0.11·0.17. OWNER 설계 12건 0.90·0.92(정정 2026-12-28: 처음 적은 0.91은 반올림 오기, 채점 값 0.905), INDEPENDENT 9건 중 test 6건 0.73·0.83. n이 작아 기술 통계로만 적고 원인을 단정하지 않는다(EVALUATION_PLAN §6)
+**출처·설계자별 (B3)**: GT-INJ 18건 macro-F1 0.85·정확도 0.89, GT-REAL 6건 0.11·0.17. OWNER 설계 12건 0.90·0.92(정정 2026-12-28: 처음 적은 0.91은 반올림 오기, 채점 값 0.905), INDEPENDENT 9건 중 test 6건 0.73·0.83. 묶음별 macro-F1은 나온 클래스만 평균한다. GT-REAL 5개 클래스 고정 평균은 B3 0.07이고 비교는 정확도로 본다(REV-039 SF-3). n이 작아 기술 통계로만 적고 원인을 단정하지 않는다(EVALUATION_PLAN §6)
 
 **케이스별 (✗ = 오답, TI = TO_INVESTIGATE)**
 
@@ -2057,9 +2058,56 @@
 - **③ GitHub 설정(GET)**: secret scanning 켜짐, push protection 켜짐, 알림 0건. Dependabot 알림은 꺼져 있다. CI 워크플로 권한은 `contents: read`
 - **④ 의존성(AC-044)**: `pip-audit 2.10.1`을 저장소 밖 venv(`D:\dev-tmp\t404\audit-venv`)에만 설치했다(오너 승인 2026-12-28, DEC-049, 프로젝트 의존성 변경 없음). 프로젝트 venv의 `pip freeze --exclude-editable` 33개(직접 의존성 11개 `==` 고정 + 전이)를 `--no-deps --disable-pip`로 검사했다. PyPI 소스·OSV 소스 모두 **알려진 취약점 0건**. 외부로 간 것은 패키지 이름·버전뿐이다
 - **판정**: 차단 0건
-- **남은 위험(차단 아님)**: 전이 의존성 버전·해시 미고정(락 파일 없음, FOUNDATION B), GitHub Actions가 태그(`@v4`·`@v5`)로 고정돼 SHA 고정이 아님(DEC-017 T-404a 미실시), Dependabot 알림 꺼짐, 정규식 스캔은 패턴 밖 비밀을 놓칠 수 있다
-- **미검증**: **AC-043**(GitHub 토큰이 fine-grained 읽기 전용인지)은 토큰 설정 화면을 봐야 하는 수동 항목이라 오너 확인이 필요하다. be-myagent 키 폐기는 DEC-046 종료 때 한다
+- **남은 위험(차단 아님)**: 전이 의존성 버전·해시 미고정(락 파일 없음, FOUNDATION B), GitHub Actions가 태그(`@v4`·`@v5`)로 고정돼 SHA 고정이 아님(DEC-017 T-404a 미실시), Dependabot 알림 꺼짐, 정규식 스캔은 패턴 밖 비밀을 놓칠 수 있다. `git log -p`는 병합 커밋의 충돌 해결 diff를 보이지 않는다(REV-039가 HEAD 트리 `git grep` 0건으로 보완)
+- **AC-043**(GitHub 토큰이 fine-grained 읽기 전용): 토큰 설정 화면을 보는 수동 항목이다. **오너가 2026-12-28 확인했다(PASS)**. be-myagent 키 폐기는 DEC-046 종료 때 한다
 - **재현**: `python -m venv <폴더>` → `<폴더>\Scripts\python.exe -m pip install pip-audit` → `.venv\Scripts\python.exe -m pip freeze --exclude-editable > freeze.txt` → `<폴더>\Scripts\pip-audit.exe -r freeze.txt --no-deps --disable-pip` (`-s osv` 추가로 OSV 소스)
+
+## REV-039 최종 독립 검수 — T-209 결과·RESULTS·보안 점검·README (L3, DEC-048 3, DEC-045)
+- **일자·세션**: 2026-12-28, REVIEW, Opus 5.5. 새 세션이고 구현·측정 세션과 분리돼 있다. 검수 worktree `review-d`는 origin/main `6319b68`(detached)에서 그 venv로 돌렸다. 실제 LLM 호출 0, GitHub는 GET만 했다
+- **판정**: **REVISE**. 문서 문구 3건이다. 측정을 다시 할 것은 없다. 고친 뒤 좁힌 재검수(문구 diff만)를 한다
+- **확인**
+  - T-209 무결성
+    - 라벨·split·평가 계획 해시가 동결값과 같다(`fae51443…`·`0f359c4a…`·`957580b7…`, 커밋된 LF 기준). run.json·score.json·freeze 기록과도 같다
+    - 두 번 다시 채점한 결과가 `d6bec0aa…`로 저장본과 바이트 단위로 같다(AC-032)
+    - 라벨을 바꾼 사본은 `REFUSED`, rc 1이다(AC-031)
+    - 릴리즈·모델·프롬프트는 T-208과 같다(v0.2, `claude-opus-5-5`, `triage-v1`). 프롬프트 파일의 마지막 변경은 `5472b8c`이고 `086db6b` 뒤 `src/` 변경은 0이다
+    - `bemyagent` test 실행은 1개뿐이다. T-208은 dev 9건만 다뤘고 test와 겹침이 0이다
+    - 누출 탐침에서 패턴 0, 호스트는 github.com·testserver·docs.pytest.org·vitest.dev뿐이다
+    - calls 165 = B2 51 + B3 114, 모두 ACCEPTED
+  - RESULTS(AC-033): 채점기를 쓰지 않는 독립 재계산으로 조건별·클래스별·출처/설계자별·케이스별 24행·dev·SIM 표와 보조 지표를 모두 맞췄다. EVALUATION_PLAN §8 항목이 다 있다. 미구현 AC·SIM-001·B0 참고치는 README·RESULTS 모두에 표시돼 있다. AC-050 BLOCKED(외부)는 RESULTS에 표시돼 있다. 미측정 지표는 성과로 쓰지 않았다
+  - B0(MEAS-005)
+    - 표본·표시 순서를 해시 규칙으로 다시 뽑아 같은 6건을 얻었다
+    - 4/6 = B3 4/6이고 오답 2건이 같다. 시간 약 10분 대 29.1초 + 약 8분, 납득 3/3·0/3도 맞다
+    - `11-28` 오기 해석과 원인 파일 칸 미측정 처리에 반대 근거는 없다
+  - SIM-001: 규칙 입력에 라벨을 쓰지 않는다(pack 결정적 사실만). 다시 만든 predictions `00b7ed5e…`·`89a7f665…`와 채점 결과가 저장본과 같다. 바뀐 행은 20개이고 기록된 케이스뿐이다
+  - 보안(SCAN-001)
+    - 이력 398커밋에서 실제 비밀·개인정보 0. 합성 값만 걸렸고 HEAD `git grep`도 0이다
+    - 추적 민감 파일 0. secret scanning·push protection은 켜져 있고 알림 0이다
+    - pip-audit 2.10.1을 PyPI·OSV 소스로 다시 돌려 freeze 33개(기록본과 같음)에서 취약점 0을 얻었다
+    - README·RESULTS에 개인정보·비밀은 없다
+  - README(AC-048)
+    - HEAD export에서 소켓을 막고 키 환경변수 없이 재생 데모를 돌렸다. pack-01은 `REPLAY(녹화 응답)` ACCEPTED rc 0, probe는 `REPLAY_NOT_RECORDED` rc 1
+    - gstack `0e90804`의 사실(`/qa` Removed, `/health` 가중 점수, `/ci-audit`)을 GET으로 확인했다
+  - ruff 통과. pytest는 3404 passed, 24 skipped(DB 없음). `verify-archive`는 145 OK이고 UNLISTED `artifacts.log` 20개는 모두 MANIFEST 이전이다(설계상 manifest 밖)
+- **should-fix**
+  - SF-1 README L115: "GT-REAL은 실시간 분석에서 막혀 있고"를 "기본으로 막혀 있고, 평가 실행에서만 `--confirm-test-split`으로 명시 허용해 입력 가드레일을 통과한 pack만 보냈다"로 고친다
+  - SF-2 README L128: 차용 개념은 DEC-003 초기 조사(커밋 미고정)에서 왔고 `/qa-only`는 `0e90804`에서 삭제됐다고 적는다. "위 커밋만 읽고 적었다"의 범위를 형태·관련 스킬·판정 주체로 좁힌다
+  - SF-3 RESULTS §6(MEAS-004 출처·설계자별 줄, README L62): 묶음별 macro-F1은 나온 클래스만 평균한다는 각주를 단다. GT-REAL은 B1·B2가 2개, B3이 3개 클래스 평균이고, 5개 클래스로 고정하면 0.10·0.10·0.07이다. 비교는 정확도(1/6)로 본다
+- **nit**
+  - N-1: B3 TEST 재현율 0.625를 0.62로 적었다
+  - N-2: §4 hit@k의 상대 경로 거부 효과(관찰 0건)를 적는다
+  - N-3: 재생 결과의 `recorded_at`은 재생 시각이다. README에 녹화 시각과 다르다고 적는다
+  - N-4: README에 AC-050 BLOCKED 이름을 적는다(선택)
+  - N-5: SCAN-001 남은 위험에 "병합 커밋 diff 미포함, HEAD grep으로 보완"을 적는다
+  - N-6: 검수 지시의 UNLISTED 기대값을 "1개"에서 "20개"로 바로잡는다
+- **미검증**
+  - AC-043: 오너 확인이 필요하다
+  - be-myagent 플랫폼 쪽(v0.2 내용 불변, 모니터링 165 = 165): 오너 기록만 있다
+  - README `collect`와 새 clone 설치: 토큰·새 설치가 필요해 실행하지 않았다
+  - B0 측정 규칙 준수: 자기 기록만 있다
+- **증거**: `D:\dev-tmp\review-final\REVIEW-report.md`와 탐침 파일들(저장소 밖)
+- **Main 처리(2026-12-28)**: SF-1~3과 N-1~N-5를 같은 브랜치 문구로 고쳤다(README·RESULTS·VERIFICATION MEAS-004·SCAN-001). N-6은 검수 지시 기대값 정정이라 HANDOFF에만 반영했다. AC-043은 오너가 2026-12-28 확인했다(SCAN-001). 좁힌 재검수는 문구 diff만 본다
+- **좁힌 재검수(2026-12-28, 같은 검수자)**: **PASS**. `6319b68..b6d6863`은 문서 5개뿐이고 코드 변경 0이다. SF-1~3·N-1~N-5가 의도대로 반영됐고 수치(0.10·0.10·0.07, 0.63, dev 27·test 165 ACCEPTED)가 맞다. REV-039 본문은 초안과 같다. 상태 nit 3(CURRENT_STATE 남은 일 중복·GT-REAL 0.11, MEAS-004·TASKS 행 상태, README 상태 줄)은 병합 때 Main이 고쳤다. 보고 `D:\dev-tmp\review-final\recheck\REVIEW-report.md`
 
 ## SIM-001 분류 규칙 v1.1 시뮬레이션 (DEC-047·DEC-048, 코드 미반영, 독립 평가 아님)
 - **성격**: T-209 결과를 본 뒤 만든 규칙을 저장된 출력에 적용한 **사후 시뮬레이션**이다. 코드·프롬프트·릴리즈는 바꾸지 않았고 새 LLM 호출은 0이다. 낙관 편향이 있어 성능 주장에 쓰지 않는다. 주 결과는 MEAS-004(v1.0)다
