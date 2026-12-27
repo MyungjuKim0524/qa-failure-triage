@@ -259,7 +259,7 @@ def test_reload_without_analysis_source_keeps_analysis_unless_discarded(engine, 
         category = conn.execute(
             text("SELECT category FROM failure_cluster WHERE cluster_key = :k"), {"k": key}
         ).scalar_one()
-    assert category is None
+    assert category == "TO_INVESTIGATE"  # REV-035 SF-3
 
 
 def test_cluster_category_from_accepted_analysis_in_db(engine, two_runs):
@@ -301,3 +301,136 @@ def test_db_rebuild_cli_twice(scratch, engine, tmp_path, monkeypatch, capsys):
     assert main(["db", "rebuild", "--backup", str(backup)]) == 1
     assert "analysis rows would be lost" in capsys.readouterr().err
     assert counts(engine)["analysis"] == 1
+
+
+# ------------------------------------------------------------------ REV-035 SF-1 (CLI)
+RUN_C = rf.RUN_ID + 2
+
+
+def _analysis_of(engine: Engine, gh_run_id: int) -> list[tuple]:
+    with engine.connect() as conn:
+        return [
+            tuple(r)
+            for r in conn.execute(
+                text(
+                    "SELECT a.* FROM analysis a"
+                    " JOIN failure_cluster f ON f.id = a.failure_cluster_id"
+                    " JOIN ci_run r ON r.id = f.ci_run_id WHERE r.gh_run_id = :g ORDER BY a.id"
+                ),
+                {"g": gh_run_id},
+            )
+        ]
+
+
+@pytest.mark.parametrize("case", ["c-log-only", "empty-log", "other-run-only"])
+def test_guard_is_per_run_through_the_cli(scratch, engine, tmp_path, monkeypatch, capsys, case):
+    """SF-1: a run whose stored analysis_id is missing from the given logs is refused (exit 1)
+    and keeps its analysis; a run whose records are given is loaded; --discard-analysis
+    passes."""
+    url, _ = scratch
+    spec_c = rf.failing_spec()
+    spec_c.run_id = RUN_C
+    store = sr.store_with(tmp_path, rf.failing_spec(), spec_c)
+    monkeypatch.setenv(DATABASE_URL_ENV, url.render_as_string(hide_password=False))
+    monkeypatch.chdir(sr.ROOT)
+    for name in ("QA_GITHUB_TOKEN", "QA_BEMYAGENT_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    rec_a = sr.record(sr.llm_target_key(store), analysis_id="a" * 32)
+    rec_c = sr.record(sr.llm_target_key(store, RUN_C), run_id=str(RUN_C), analysis_id="c" * 32)
+    log_a, log_c, log = tmp_path / "a.jsonl", tmp_path / "c.jsonl", tmp_path / "x.jsonl"
+    log_a.write_text(rec_a.to_json() + "\n", encoding="utf-8")
+    log_c.write_text(rec_c.to_json() + "\n", encoding="utf-8")
+    root = ["db", "rebuild", "--store", str(store.root)]
+    assert main([*root, "--analysis-log", str(log_a), "--analysis-log", str(log_c)]) == 0
+    kept_a, kept_c = _analysis_of(engine, rf.RUN_ID), _analysis_of(engine, RUN_C)
+    assert len(kept_a) == len(kept_c) == 1
+    capsys.readouterr()
+
+    content = {
+        "c-log-only": rec_c.to_json() + "\n",
+        "empty-log": "",
+        "other-run-only": replace(rec_c, run_id="123", analysis_id="d" * 32).to_json() + "\n",
+    }[case]
+    log.write_text(content, encoding="utf-8")
+    assert main([*root, "--analysis-log", str(log)]) == 1
+    out = capsys.readouterr()
+    assert f"run {rf.RUN_ID}: not loaded" in out.err and "would be lost" in out.err
+    assert _analysis_of(engine, rf.RUN_ID) == kept_a
+    if case == "c-log-only":
+        assert f"run {RUN_C}: ci_run.id=" in out.out and len(_analysis_of(engine, RUN_C)) == 1
+    else:
+        assert f"run {RUN_C}: not loaded" in out.err and _analysis_of(engine, RUN_C) == kept_c
+
+    assert main([*root, "--analysis-log", str(log), "--discard-analysis"]) == 0
+    assert _analysis_of(engine, rf.RUN_ID) == []
+
+
+# ------------------------------------------------------------------ REV-035 SF-4
+def _rows_of_run(engine: Engine, gh_run_id: int) -> dict[str, list[tuple]]:
+    """Every row (ids included) that belongs to one run."""
+    with engine.connect() as conn:
+        run_id = conn.execute(
+            text("SELECT id FROM ci_run WHERE gh_run_id = :g"), {"g": gh_run_id}
+        ).scalar_one()
+        out = {}
+        for t in TABLES:
+            if t in ("repository", "test_case", "ci_run", "analysis"):
+                continue
+            out[t] = [
+                tuple(r)
+                for r in conn.execute(
+                    text(f'SELECT * FROM "{t}" WHERE ci_run_id = :r ORDER BY 1, 2'), {"r": run_id}
+                )
+            ]
+        out["ci_run"] = [
+            tuple(r)
+            for r in conn.execute(text("SELECT * FROM ci_run WHERE id = :r"), {"r": run_id})
+        ]
+    return out
+
+
+def test_reloading_one_run_leaves_a_run_with_other_artifact_names_unchanged(engine, two_runs):
+    """SF-4: run B's artifact names differ from A's; reloading only A changes no row of B
+    (stale-artifact deletion is limited to the reloaded run)."""
+    load_rows(engine, sr.rows_for(two_runs))
+    b = sr.rows_for(two_runs, RUN_B)
+    renamed = replace(
+        b,
+        artifacts=tuple(replace(a, name="other-" + a.name) for a in b.artifacts),
+        test_results=tuple(
+            replace(r, artifact_name="other-" + r.artifact_name) for r in b.test_results
+        ),
+    )
+    load_rows(engine, renamed)
+    before = _rows_of_run(engine, RUN_B)
+    assert before["raw_artifact"] and before["test_result"]
+    load_rows(engine, sr.rows_for(two_runs))
+    assert _rows_of_run(engine, RUN_B) == before
+
+
+# ------------------------------------------------------------------ REV-035 N-2, N-3
+def test_reload_updates_ci_run_metadata(engine, two_runs):
+    rows = sr.rows_for(two_runs, RUN_B)
+    first = load_rows(engine, rows)
+    changed = replace(
+        rows.run, conclusion="failure", head_sha="d" * 40, head_branch="other", event="pull_request"
+    )
+    again = load_rows(engine, replace(rows, run=changed))
+    with engine.connect() as conn:
+        meta = conn.execute(
+            text("SELECT conclusion, head_sha, head_branch, event FROM ci_run")
+        ).one()
+    assert again.ci_run_id == first.ci_run_id
+    assert tuple(meta) == ("failure", "d" * 40, "other", "pull_request")
+
+
+def test_test_case_under_another_tool_is_refused(engine, two_runs):
+    load_rows(engine, sr.rows_for(two_runs, RUN_B))
+    before = dump(engine)
+    rows = sr.rows_for(two_runs)
+    first = rows.test_cases[0]
+    other = "playwright" if first.tool != "playwright" else "vitest"
+    bad = replace(rows, test_cases=(replace(first, tool=other), *rows.test_cases[1:]))
+    with pytest.raises(LoadError, match="another tool"):
+        load_rows(engine, bad)
+    assert dump(engine) == before

@@ -116,14 +116,17 @@ def _category(rows, key):
 
 def test_rule_clusters_keep_the_rule_category(failing_store):
     rows = sr.rows_for(failing_store)
-    decided = [c for c in rows.clusters if c.category is not None]
+    decided = [c for c in rows.clusters if c.decided_by == "RULE"]
     assert [(c.category, c.decided_by) for c in decided] == [("ENVIRONMENT", "RULE")]
 
 
-def test_category_without_analysis_is_null(failing_store):
-    key = sr.llm_target_key(failing_store)
-    assert _category(sr.rows_for(failing_store), key) == (None, "NONE")
-    assert _category(sr.rows_for(failing_store, analyses=[]), key) == (None, "NONE")
+def test_category_without_analysis_is_to_investigate(failing_store):
+    """REV-035 SF-3: no accepted analysis (none at all included) -> TO_INVESTIGATE, NONE."""
+    rows = sr.rows_for(failing_store)
+    key = next(c.cluster_key for c in rows.clusters if c.decided_by == "NONE")
+    assert _category(rows, key) == ("TO_INVESTIGATE", "NONE")
+    assert _category(sr.rows_for(failing_store, analyses=[]), key) == ("TO_INVESTIGATE", "NONE")
+    assert all(c.category is not None for c in rows.clusters)
 
 
 def test_category_accepted_is_the_only_candidate(failing_store):
@@ -164,7 +167,7 @@ def test_category_follows_the_last_attempt(failing_store):
 
 def test_analysis_for_a_rule_cluster_is_not_linked(failing_store):
     rows = sr.rows_for(failing_store)
-    (rule_key,) = [c.cluster_key for c in rows.clusters if c.category is not None]
+    (rule_key,) = [c.cluster_key for c in rows.clusters if c.decided_by == "RULE"]
     rec = sr.record(rule_key, output=sr.accepted_output("PRODUCT_DEFECT"))
     linked = sr.rows_for(failing_store, analyses=[rec])
     assert _category(linked, rule_key) == ("ENVIRONMENT", "RULE")
@@ -213,7 +216,10 @@ def test_read_analysis_log_round_trip_and_errors(tmp_path):
     for line, match in [
         (f"not json {sentinel}", "line 2: not JSON"),
         (json.dumps({"analysis_id": sentinel}), "line 2: not an analysis record"),
-        (json.dumps({**json.loads(rec.to_json()), "outcome": sentinel}), "line 2: unknown"),
+        (
+            json.dumps({**json.loads(rec.to_json()), "outcome": sentinel}),
+            "line 2: invalid field outcome",
+        ),
     ]:
         path.write_text(rec.to_json() + "\n" + line + "\n", encoding="utf-8")
         with pytest.raises(LoadError, match=match) as info:
@@ -380,3 +386,89 @@ def test_db_rebuild_usage_errors_exit_2(tmp_path, monkeypatch, capsys):
     assert main(["db", "rebuild", "--store", str(tmp_path)]) == 2
     out = capsys.readouterr()
     assert sentinel not in out.out + out.err and "QA_DATABASE_URL" in out.err
+
+
+# --------------------------------------------------------------------- REV-035 SF-2
+SF2_SENTINEL = "SynthR302FieldSentinel"
+BAD_FIELDS = {
+    # the five forms of review probe F4
+    "created_at int": ("created_at", 123),
+    "cluster_ref list": ("cluster_ref", ["x"]),
+    "output list": ("output", [1, 2]),
+    "attempt str": ("attempt", f"1; DROP TABLE x {SF2_SENTINEL}"),
+    "run_id int": ("run_id", 9000001),
+    # more of each type rule
+    "attempt bool": ("attempt", True),
+    "masked_count float": ("masked_count", 1.5),
+    "analysis_id not hex": ("analysis_id", f"{SF2_SENTINEL}\x1b[31m"),
+    "analysis_id short": ("analysis_id", "abc"),
+    "created_at no zone": ("created_at", "2026-01-02T00:00:00"),
+    "provider null": ("provider", None),
+    "pack_size str": ("pack_size", "100"),
+    "http_status bool": ("http_status", False),
+    "output_masked int": ("output_masked", 1),
+    "output_mask_counts null": ("output_mask_counts", None),
+    "output_mask_counts bool value": ("output_mask_counts", {"EMAIL": True}),
+    "output_mask_counts str value": ("output_mask_counts", {"EMAIL": SF2_SENTINEL}),
+    "reason int": ("reason", 7),
+    "input_hash list": ("input_hash", [SF2_SENTINEL]),
+}
+
+
+@pytest.mark.parametrize("label", sorted(BAD_FIELDS))
+def test_read_analysis_log_checks_every_field_type(tmp_path, label):
+    name, value = BAD_FIELDS[label]
+    data = json.loads(sr.record("k" * 64).to_json())
+    data[name] = value
+    path = tmp_path / "analysis.jsonl"
+    path.write_text(sr.record("k" * 64).to_json() + "\n" + json.dumps(data) + "\n", "utf-8")
+    with pytest.raises(LoadError) as info:
+        read_analysis_log(path)
+    assert str(info.value) == f"analysis log line 2: invalid field {name}"
+    assert SF2_SENTINEL not in str(info.value)
+
+
+def test_read_analysis_log_accepts_nullable_fields(tmp_path):
+    rec = sr.record(
+        None, outcome=AnalysisOutcome.PROVIDER_ERROR, run_id=None, analysis_id="ab" * 32
+    )
+    data = {**json.loads(rec.to_json()), "pack_size": None, "http_status": None}
+    data.update(latency_ms=None, input_hash=None, output_mask_counts={"EMAIL": 2})
+    path = tmp_path / "analysis.jsonl"
+    path.write_text(json.dumps(data) + "\n", encoding="utf-8")
+    (got,) = read_analysis_log(path)
+    assert got.outcome is AnalysisOutcome.PROVIDER_ERROR and got.output_mask_counts == {"EMAIL": 2}
+
+
+@pytest.mark.parametrize("label", ["created_at int", "cluster_ref list", "run_id int"])
+def test_bad_analysis_log_is_exit_2_before_any_db_connection(tmp_path, monkeypatch, capsys, label):
+    """SF-2: a bad field is a usage error (exit 2) with the line and field name only, and no
+    engine is created (N-7: no unchecked value reaches stderr)."""
+    import qa_agent.store.cli as scli
+
+    calls = []
+    monkeypatch.setattr(scli, "make_engine", lambda *a, **k: calls.append(1))
+    monkeypatch.setenv("QA_DATABASE_URL", "postgresql+psycopg://qa@127.0.0.1:1/none")
+    monkeypatch.chdir(sr.ROOT)
+    (tmp_path / "MANIFEST.sha256").write_text("", encoding="utf-8")
+    name, value = BAD_FIELDS[label]
+    data = json.loads(sr.record("k" * 64).to_json())
+    data[name] = value
+    log = tmp_path / "a.jsonl"
+    log.write_text(json.dumps(data) + "\n", encoding="utf-8")
+    rc = main(["db", "rebuild", "--store", str(tmp_path), "--analysis-log", str(log)])
+    err = capsys.readouterr().err
+    assert rc == 2 and calls == []
+    assert f"line 1: invalid field {name}" in err and SF2_SENTINEL not in err
+
+
+# --------------------------------------------------------------------- REV-035 N-1
+def test_secret_across_the_cut_is_masked_before_cutting(tmp_path):
+    """Mask first, then cut: a secret that runs over the 500-character cut leaves no prefix
+    (cutting first would leave the head of the secret unmasked)."""
+    secret = "Synthetic-Boundary-Secret-302"
+    text = "x" * (MAX_EXCERPT_CHARS - 10) + secret + " tail"
+    san = sr.sanitizer({"QA_GITHUB_TOKEN": secret})
+    excerpt = sanitized_excerpt(san, text)
+    assert excerpt is not None and len(excerpt) <= MAX_EXCERPT_CHARS
+    assert secret[:8] not in excerpt and "Synthe" not in excerpt

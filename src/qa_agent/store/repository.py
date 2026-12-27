@@ -29,9 +29,10 @@ Rules kept here (T-301 handoffs 1 to 3)
   never an input to them; a test loads hostile analysis outputs and compares both tables.
 - ``failure_cluster.category``: a rule category stays as the rule decided it (``RULE``). For a
   cluster no rule decided, the accepted analysis is the only candidate: when the cluster's
-  last analysis attempt is ``ACCEPTED`` its validated category is stored (``LLM``); when it
-  has analysis attempts but the last one is not accepted it is ``TO_INVESTIGATE`` (``NONE``);
-  without any analysis it stays NULL (``NONE``), "no rule decided" (ARCHITECTURE).
+  last analysis attempt is ``ACCEPTED`` its validated category is stored (``LLM``); in every
+  other case (last attempt not accepted, or no analysis at all) it is ``TO_INVESTIGATE``
+  (``NONE``), as the report shows it (REV-035 SF-3). Whether it was analysed is told by the
+  analysis rows. NULL is never written by the loader.
 - ``test_result.message_excerpt_sanitized`` holds only Sanitizer output: the failure text is
   masked first, then cut to :data:`MAX_EXCERPT_CHARS`, and dropped (NULL) if the Sanitizer's
   residual check still finds anything. Raw messages are never stored.
@@ -40,8 +41,11 @@ Rules kept here (T-301 handoffs 1 to 3)
 - RN-3 (REV-030): NOT NULL JSONB ``run_verdict.reasons`` and ``analysis.output_mask_counts``
   would store a Python ``None`` as JSON ``null``; ``None`` is refused for both.
 - Analysis cannot be rebuilt from the raw evidence: reloading a run deletes its analysis
-  rows by cascade. When no analysis source is given (``RunRows.analyses is None``) and the run
-  already has analysis rows, the load is refused unless ``discard_analysis`` is set.
+  rows by cascade. The load of a run is refused when any ``analysis_id`` stored for that run
+  is missing from the new load (no analysis source, an empty log, a log of other runs only),
+  unless ``discard_analysis`` is set (REV-035 SF-1).
+- ``analysis.jsonl`` fields are type-checked line by line (:func:`read_analysis_log`); a bad
+  field fails the file with its line number and field name, never its value (REV-035 SF-2).
 
 Messages of :class:`LoadError` name tables, columns, keys and counts, never evidence text.
 """
@@ -49,7 +53,8 @@ Messages of :class:`LoadError` name tables, columns, keys and counts, never evid
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Mapping, Sequence
+import re
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -233,11 +238,51 @@ class LoadResult:
 
 # ------------------------------------------------------------------------- analysis records
 _RECORD_FIELDS = frozenset(AnalysisRecord.__dataclass_fields__)
+_ANALYSIS_ID = re.compile(r"[0-9a-f]{32,64}")
+
+
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_time(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        return datetime.fromisoformat(value).tzinfo is not None
+    except ValueError:
+        return False
+
+
+# Field -> type check of an ``analysis.jsonl`` record (REV-035 SF-2). ``bool`` is not an int.
+_FIELD_CHECKS: dict[str, Callable[[object], bool]] = {
+    "analysis_id": lambda v: isinstance(v, str) and _ANALYSIS_ID.fullmatch(v) is not None,
+    "provider": lambda v: isinstance(v, str),
+    "release_version": lambda v: isinstance(v, str),
+    "prompt_version": lambda v: isinstance(v, str),
+    "created_at": _is_time,
+    "attempt": _is_int,
+    "masked_count": _is_int,
+    "run_id": lambda v: v is None or isinstance(v, str),
+    "cluster_ref": lambda v: v is None or isinstance(v, str),
+    "reason": lambda v: v is None or isinstance(v, str),
+    "input_hash": lambda v: v is None or isinstance(v, str),
+    "pack_size": lambda v: v is None or _is_int(v),
+    "http_status": lambda v: v is None or _is_int(v),
+    "latency_ms": lambda v: v is None or _is_int(v),
+    "output_masked": lambda v: isinstance(v, bool),
+    "output": lambda v: v is None or isinstance(v, dict),
+    "output_mask_counts": lambda v: (
+        isinstance(v, dict) and all(isinstance(k, str) and _is_int(n) for k, n in v.items())
+    ),
+    "outcome": lambda v: isinstance(v, str) and v in {o.value for o in AnalysisOutcome},
+}
 
 
 def read_analysis_log(path: Path) -> list[AnalysisRecord]:
     """Records of an ``analysis.jsonl`` file. A malformed line fails the whole file; the
-    message gives the line number only (the line may hold evidence-derived text)."""
+    message gives the line number and the field name only, never a value (the line may hold
+    evidence-derived text)."""
     records: list[AnalysisRecord] = []
     with path.open(encoding="utf-8") as fh:
         for lineno, line in enumerate(fh, start=1):
@@ -249,10 +294,10 @@ def read_analysis_log(path: Path) -> list[AnalysisRecord]:
                 raise LoadError(f"analysis log line {lineno}: not JSON") from None
             if not isinstance(data, dict) or set(data) != _RECORD_FIELDS:
                 raise LoadError(f"analysis log line {lineno}: not an analysis record")
-            try:
-                data["outcome"] = AnalysisOutcome(data["outcome"])
-            except ValueError:
-                raise LoadError(f"analysis log line {lineno}: unknown outcome") from None
+            for name in sorted(_RECORD_FIELDS):
+                if not _FIELD_CHECKS[name](data[name]):
+                    raise LoadError(f"analysis log line {lineno}: invalid field {name}")
+            data["outcome"] = AnalysisOutcome(data["outcome"])
             records.append(AnalysisRecord(**data))
     return records
 
@@ -478,9 +523,7 @@ def _cluster_rows(
             rows.append(ClusterRow(c.cluster_key, c.category.value, c.decided_by.value))
             continue
         final = last.get(c.cluster_key)
-        if final is None:
-            rows.append(ClusterRow(c.cluster_key, None, DecidedBy.NONE.value))
-        elif final.outcome == AnalysisOutcome.ACCEPTED.value:
+        if final is not None and final.outcome == AnalysisOutcome.ACCEPTED.value:
             category = TriageOutput.model_validate(final.output).category.value
             rows.append(ClusterRow(c.cluster_key, category, LLM))
         else:
@@ -595,6 +638,16 @@ def analysis_row_count(conn: Connection, ci_run_id: int) -> int:
     return int(conn.execute(stmt).scalar_one())
 
 
+def stored_analysis_ids(conn: Connection, ci_run_id: int) -> set[str]:
+    a, fc = Analysis.__table__, FailureClusterRow.__table__
+    stmt = (
+        select(a.c.analysis_id)
+        .select_from(a.join(fc, a.c.failure_cluster_id == fc.c.id))
+        .where(fc.c.ci_run_id == ci_run_id)
+    )
+    return set(conn.execute(stmt).scalars())
+
+
 def _upsert_repository(conn: Connection, rows: RunRows) -> int:
     t = Repository.__table__
     stmt = pg_insert(t).values(owner=rows.owner, name=rows.name)
@@ -628,6 +681,8 @@ def _upsert_artifacts(conn: Connection, ci_run_id: int, rows: RunRows) -> dict[s
             set_={c: stmt.excluded[c] for c in ("path", "sha256", "size", "status")},
         )
         for row_id, name, run_id in conn.execute(stmt.returning(t.c.id, t.c.name, t.c.ci_run_id)):
+            # Unreachable defence (REV-035 N-4): ci_run_id is part of the conflict key, so a
+            # returned row is always this run's. Kept so N-3 holds even if the key changes.
             if run_id != ci_run_id:  # N-3
                 raise LoadError("raw_artifact upsert returned a row of another run")
             ids[name] = int(row_id)
@@ -669,11 +724,14 @@ def _check_same_run(conn: Connection, ci_run_id: int) -> None:
 def _write(conn: Connection, rows: RunRows, *, discard_analysis: bool) -> LoadResult:
     repository_id = _upsert_repository(conn, rows)
     ci_run_id = _upsert_run(conn, repository_id, rows.run)
-    if rows.analyses is None and not discard_analysis and analysis_row_count(conn, ci_run_id):
-        raise LoadError(
-            f"run {rows.run.gh_run_id}: stored analysis rows would be lost; "
-            "give the analysis log or discard them explicitly"
-        )
+    if not discard_analysis:  # REV-035 SF-1: per run, by analysis_id
+        kept = {a.analysis_id for a in rows.analyses or ()}
+        lost = stored_analysis_ids(conn, ci_run_id) - kept
+        if lost:
+            raise LoadError(
+                f"run {rows.run.gh_run_id}: {len(lost)} stored analysis rows would be lost; "
+                "give the analysis log of this run or discard them explicitly"
+            )
     for table in (TestResult, CiJob, CheckResultRow, FailureClusterRow):  # cascade: analysis
         t = table.__table__
         conn.execute(delete(t).where(t.c.ci_run_id == ci_run_id))

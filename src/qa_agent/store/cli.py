@@ -10,8 +10,12 @@
   the runs are imported into a temporary store first; the backup is only read.
 - Default runs: every run of the store (``--store``) or of the backup (``--backup``).
 - ``--analysis-log``: ``analysis.jsonl`` files; their records of each run are loaded with it.
-  Without it, a run whose stored analysis rows a reload would delete is refused unless
-  ``--discard-analysis`` is given (analysis cannot be rebuilt from the evidence).
+  Every field is type-checked before any database connection; a bad line is a usage error
+  (exit 2, line number and field name only). A run is refused when an ``analysis_id`` stored
+  for it is missing from the given logs (no log, an empty log, only other runs' records),
+  unless ``--discard-analysis`` is given (analysis cannot be rebuilt from the evidence).
+- Output per run: ``ci_run.id`` and, per table, the rows this load wrote or upserted
+  (``test_case=N`` counts the test cases the run touched, not new rows).
 - The database is ``QA_DATABASE_URL`` (``store.db.database_url``); the URL is only shown
   redacted. Each run is one transaction; a failed run leaves nothing of that load.
 
@@ -54,7 +58,10 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     db = subparsers.add_parser("db", help="database commands (Phase 3)")
     sub = db.add_subparsers(dest="db_command", metavar="<db command>", required=True)
     p = sub.add_parser(
-        "rebuild", help="judge and classify runs again from the raw evidence and load them"
+        "rebuild",
+        help="judge and classify runs again from the raw evidence and load them",
+        epilog="Output: per run, the rows written or upserted per table; test_case=N counts "
+        "the test cases the run touched, not new rows (REV-035 N-9).",
     )
     src = p.add_mutually_exclusive_group(required=True)
     src.add_argument("--store", type=Path, help="RawStore root")
@@ -179,7 +186,7 @@ def _load_all(
             failed += 1
             _err(f"run {run_id}: not loaded: {exc}")
             continue
-        except (SQLAlchemyError, RawStoreError, OSError, ValueError) as exc:
+        except (SQLAlchemyError, RawStoreError, OSError, ValueError, TypeError, KeyError) as exc:
             failed += 1
             _err(f"run {run_id}: not loaded ({type(exc).__name__})")
             continue

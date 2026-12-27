@@ -71,7 +71,7 @@ def rows_for(
 def llm_target_key(store: RawStore, run_id: int = rf.RUN_ID) -> str:
     """Cluster key of the run's (only) cluster no rule decided."""
     rows = rows_for(store, run_id)
-    keys = [c.cluster_key for c in rows.clusters if c.category is None]
+    keys = [c.cluster_key for c in rows.clusters if c.decided_by == "NONE"]
     assert len(keys) == 1, keys
     return keys[0]
 
