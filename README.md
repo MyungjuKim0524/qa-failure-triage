@@ -75,6 +75,7 @@ SUT 1개(오너 소유 웹 서비스)의 CI에서 **결함 주입 18건 + 실제
 - 프롬프트 튜닝 0회(튜닝 전 성능). 평가 계획은 라벨 동결 뒤, 첫 실제 LLM 실행 전에 동결했다.
 - **미구현(범위 축소)**: run 간 비교(신규 실패·사라진 테스트·새 skip, AC-016~018), 읽기 전용 API(AC-029), 웹 화면(AC-030), run 단위 삭제 명령(AC-038). 화면 대신 Markdown 리포트를 낸다.
 - 토큰 사용량과 리포트 주장 정확도는 측정하지 않았다.
+- 평가 입력인 원본 CI 로그는 공개하지 않았고 GitHub artifact도 만료되어, 외부에서 수치를 처음부터 다시 계산할 수는 없다. 코드·라벨·split·주입 카탈로그·출력 해시는 공개했다.
 
 전체 표(클래스별·케이스별·설계자별), 오류 분석, 계획과 달라진 점: **[결과 문서](docs/records/RESULTS.md)**. 측정 원본: [VERIFICATION](docs/records/VERIFICATION.md) MEAS-003·004·005, SIM-001.
 
@@ -86,16 +87,18 @@ python -m venv .venv
 .venv\Scripts\python.exe -m pip install -e ".[dev]"
 .venv\Scripts\ruff.exe check .
 .venv\Scripts\python.exe -m pytest -q          # PostgreSQL 통합 테스트는 QA_DATABASE_URL이 없으면 skip
-.venv\Scripts\qa-agent.exe verify-archive evidence-archive   # 보관 증적 sha256 확인
 ```
 
-**오프라인 분석(LLM 없음, 네트워크 없음)**: 저장소에 보관된 실제 CI run을 판정하고 리포트를 만든다.
+**run 수집과 분석(LLM 없음)**: GitHub Actions run 하나를 로컬에 보존하고 판정·리포트를 만든다. 수집에는 읽기 전용 GitHub 토큰(fine-grained: Actions read, Contents read, Metadata)이 필요하다. 분석 단계는 네트워크를 쓰지 않는다.
 ```powershell
-.venv\Scripts\qa-agent.exe import-archive --src evidence-archive --root $env:TEMP\qa-raw --run-id 50027729111
-.venv\Scripts\qa-agent.exe analyze --run-dir $env:TEMP\qa-raw\runs\50027729111 --out $env:TEMP\qa-out
-# run 50027729111: verdict UNSTABLE ... → CI는 success였지만 attempt 1 실패, attempt 2 통과한 flaky
+$env:QA_GITHUB_TOKEN = "<읽기 전용 토큰>"
+.venv\Scripts\qa-agent.exe collect --repo <OWNER/NAME> --run-id <run id> --root $env:TEMP\qa-raw
+.venv\Scripts\qa-agent.exe analyze --run-dir $env:TEMP\qa-raw\runs\<run id> --out $env:TEMP\qa-out
 ```
-`report.md`의 섹션은 판정 → 미실행·불안정 → 결정적 사실 → LLM 원인 후보 → 판단 보류·미검증 순서다. 출력 폴더는 매번 새로 지정한다(덮어쓰지 않음).
+예: 보관본의 run 50027729111은 CI가 success였지만 `verdict UNSTABLE`로 나온다(attempt 1에서 실패한 테스트가 attempt 2에서 통과). `report.md`의 섹션은 판정 → 미실행·불안정 → 결정적 사실 → LLM 원인 후보 → 판단 보류·미검증 순서다. 출력 폴더는 매번 새로 지정한다(덮어쓰지 않음).
+
+- GitHub artifact는 보존 기간이 지나면 사라진다. 이 run의 JUnit artifact도 이미 GitHub에서 만료되어, 지금은 보관본으로만 다시 분석할 수 있다.
+- 보관본(`evidence-archive/`, 원본 CI 로그)과 평가 원시 출력(`data/`)은 공개 저장소에 올리지 않는다. 평가 결과의 해시는 [결과 문서](docs/records/RESULTS.md)에 있다.
 
 ## 재생 데모 (REPLAY, 실시간 호출 아님)
 API 키와 네트워크 없이 LLM 단계를 재현한다. `examples/replay/`에는 **합성 pack**에 대해 2026-12-22에 실제로 받은 응답이 녹화되어 있다(릴리즈 v0.2, `claude-opus-5-5`, `triage-v1`).
