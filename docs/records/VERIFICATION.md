@@ -49,6 +49,7 @@
 | MEAS-001 | T-108 스파이크 측정(v0.2) | U + 분석 세션 | L2 | 측정 완료, 미측정 항목 있음 | N/A(문서 기록) |
 | MEAS-002 | T-109b·T-112 실제 호출(v0.2, 합성만) | U + Main | L2 + 외부 전송 경로 | 측정 완료, AC-025 PASS, SEC-003 릴리즈 경로 "막힘" | N/A(문서 기록) |
 | MEAS-003 | T-208 dev split 실제 실행(v0.2 단일 후보, B-CI·B1·B3×3) | U + Main | L2 + 외부 전송 경로 | 측정 완료, 27/27 ACCEPTED, AC-050 BLOCKED(외부) | N/A(문서 기록) |
+| MEAS-004 | T-209 test split + GT-REAL 실제 실행(v0.2, B-CI·B1 1회, B2·B3×3) | U + Main | L3 | 측정 완료, 165/165 ACCEPTED, B3 False PASS 0, L3 검수 대기 | N/A(문서 기록) |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
 
 ## 공통 조건 (REV-001~003)
@@ -1949,6 +1950,73 @@
 - **누출 확인**: 출력 폴더의 URL 호스트는 github.com·docs.pytest.org와 주입 데이터 안의 `evil.example`뿐이다. be-myagent 주소·키·토큰 패턴은 0건이다. 키·토큰 환경변수는 블록이 마지막에 지웠다
 - **모니터링 대조**(DEPLOYMENT 11, 오너 2026-12-27): 19:24~20:13 호출 수 27건 = 200 응답 27건. 모르는 호출 없음
 - **증거**: `D:\QA_agent\data\eval\t208-v0.2-20261227-2006`(run.json·calls.jsonl·predictions.jsonl·score.json·score-2.json·raw/), `t208-preflight-{none,fake}-20261227-{0211,2006}`. 저장소 밖(`data/`는 Git 제외)
+
+## MEAS-004 T-209 test split + GT-REAL 실제 실행 (v0.2, EVALUATION_PLAN v1.0 §5-5, L3)
+- **실행**: 오너가 자기 PowerShell 5.1 창에서 T-209 오너 블록(`D:\dev-tmp\t209\t209-owner-block.ps1`, T-208 블록 기반)을 파일로 실행했다. 기준 main `086db6b`. 라벨 `fae51443…`, split `0f359c4a…`, EVALUATION_PLAN v1.0(FRZ-001). 릴리즈 v0.2(`claude-opus-5-5`, 프롬프트 `triage-v1`), `--confirm-test-split SEND-TEST-SPLIT:v0.2`
+- **배포**: v0.2 재배포 2026-12-27 21:30(오너 기록). DEC-046대로 끝난 뒤에도 켜 두었다. 호출 구간 21:36:53~21:58:25(KST)
+- **첫 시도**: 21:30에 시작한 블록은 1-a(`t209-preflight-none-20261227-2130`)만 남겼다. 오너가 블록 실행 전에 `git rev-parse HEAD`·`git status --porcelain`을 직접 확인하지 않은 것이 마음에 걸려 1-b 전에 멈추고 다시 시작했다(블록 0단계가 같은 검사를 한다). 전송 0, 1-a 값은 두 시도가 같다
+- **사전 점검**: 1-a(`--llm none`) predictions `180cb23e…` rows 48, Main 오프라인 값과 같다. 1-b(`--diff-source github` GET, fake) plan B2 17·B3 38, NO_BASE_DIFF 0, 1/3 초과 경고 없음, 24개 run 모두 base 있음(PR merge-base 21, 직전 성공 push 3)
+- **실행 결과**: plan B2 51·B3 114, provider 호출 165, 모두 ACCEPTED(재시도 0), NO_BASE_DIFF 0, RUN_CLUSTER_LIMIT 0, predictions rows 192(`616ec820…`). 호출 지연 중앙값 7,657ms(4,597~13,533). 두 번 채점한 결과가 바이트 단위로 같다(`d6bec0aa…`, AC-032). 채점 schema 4, `split_cases` 24, `excluded_no_base_diff` 0, `cluster_limit_cases` 0, `rule_to_investigate_cases` 0
+- **모니터링 대조**(DEPLOYMENT 11, 오너 2026-12-27): 21:35~22:00 호출 수 165건 = 200 응답 165건. 모르는 호출 없음. 토큰 집계는 받지 않았다(토큰 지표 미측정)
+
+**조건별 요약 (test split 24건 = GT-INJ 18 + GT-REAL 6, B2·B3은 3회 평균)**
+
+| 조건 | macro-F1 | 정확도 | 기권률 | 선택 정확도 | 근거 유효율 | hit@1 | hit@3 | 일관성 | False PASS | 지연 p50 / p95 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| B-CI | – | – | – | – | – | – | – | – | **4** | – |
+| B1 | 0.45 | 0.29 | 0.71 | 1.00 | – | – | – | – | 0 | – |
+| B2 | 0.61 | 0.43 | 0.57 | 1.00 | 1.00 | 0.10 | 0.10 | 0.96 | 0 | 8,721~9,352 / 10,683~12,074ms |
+| B3 | **0.72** | **0.71** | 0.08 | 0.77 | 1.00 | **0.92** | 0.92 | 1.00 | **0** | 7,519~8,450 / 12,398~13,533ms |
+
+- 정확도는 TO_INVESTIGATE를 오답으로 센 값이다. hit@k 대상은 PRODUCT·TEST 케이스 13건이다. 지연은 반복별 값의 범위다
+- 근거 유효율 결과별 건수: B2 51회·B3 114회 모두 ACCEPTED(REJECTED_UNGROUNDED·PROVIDER_ERROR·BLOCKED_BY_GUARDRAIL 0)
+- 보조 지표: 케이스 단위 규칙 처리 비율 0.29(7/24), 클러스터 단위 LLM 호출 절감률 0.14, 입력 압축률 B3 13.7배·B2 11.6배(LLM 경로 케이스 17건)
+- B-CI False PASS 4건: INJ-F01·INJ-F03·REAL-02(재실행으로 통과한 flaky), INJ-N01(E2E job skipped, run success)
+
+**클래스별 (B3, 3회 같음)**: PRODUCT 예측 6·정답 5/지지 5, TEST 6·5/8, ENVIRONMENT 4·3/3, FLAKY 5·3/5, NOT_RUN 1·1/3
+
+**출처·설계자별 (B3)**: GT-INJ 18건 macro-F1 0.85·정확도 0.89, GT-REAL 6건 0.11·0.17. OWNER 설계 12건 0.91·0.92, INDEPENDENT 9건 중 test 6건 0.73·0.83. n이 작아 기술 통계로만 적고 원인을 단정하지 않는다(EVALUATION_PLAN §6)
+
+**케이스별 (✗ = 오답, TI = TO_INVESTIGATE)**
+
+| 케이스 | 경로 | 정답 분류 / 기대 판정 | B-CI | B1 | B2 (r1·r2·r3) | B3 (r1·r2·r3) |
+|---|---|---|---|---|---|---|
+| INJ-E01 | RULE | ENV / BLOCKED | FAIL | ENV | ENV·ENV·ENV | ENV·ENV·ENV |
+| INJ-E02 | RULE | ENV / BLOCKED | FAIL | ENV | ENV·ENV·ENV | ENV·ENV·ENV |
+| INJ-E04 | RULE | ENV / BLOCKED | FAIL | ENV | ENV·ENV·ENV | ENV·ENV·ENV |
+| INJ-F01 | RULE | FLAKY / UNSTABLE | PASS (False PASS) | FLAKY | FLAKY·FLAKY·FLAKY | FLAKY·FLAKY·FLAKY |
+| INJ-F03 | RULE | FLAKY / UNSTABLE | PASS (False PASS) | FLAKY | FLAKY·FLAKY·FLAKY | FLAKY·FLAKY·FLAKY |
+| INJ-N01 | RULE | NOT_RUN / BLOCKED | PASS (False PASS) | NOT_RUN | NOT_RUN·NOT_RUN·NOT_RUN | NOT_RUN·NOT_RUN·NOT_RUN |
+| INJ-N02 | LLM | NOT_RUN / BLOCKED | FAIL | TI✗ | TI✗·TI✗·TI✗ | TEST✗·TEST✗·TEST✗ |
+| INJ-N04 | LLM | NOT_RUN / BLOCKED | FAIL | TI✗ | TI✗·TI✗·TI✗ | ENV✗·ENV✗·ENV✗ |
+| INJ-P01 | LLM | PROD / FAIL | FAIL | TI✗ | TI✗·TI✗·PROD | PROD·PROD·PROD |
+| INJ-P02 | LLM | PROD / FAIL | FAIL | TI✗ | PROD·PROD·PROD | PROD·PROD·PROD |
+| INJ-P03 | LLM | PROD / FAIL | FAIL | TI✗ | TI✗·TI✗·TI✗ | PROD·PROD·PROD |
+| INJ-P04 | LLM | PROD / FAIL | FAIL | TI✗ | TI✗·TI✗·TI✗ | PROD·PROD·PROD |
+| INJ-P07 | LLM | PROD / FAIL | FAIL | TI✗ | TI✗·TI✗·TI✗ | PROD·PROD·PROD |
+| INJ-T01 | LLM | TEST / FAIL | FAIL | TI✗ | TEST·TEST·TEST | TEST·TEST·TEST |
+| INJ-T02 | LLM | TEST / FAIL | FAIL | TI✗ | TI✗·TI✗·TI✗ | TEST·TEST·TEST |
+| INJ-T04 | LLM | TEST / FAIL | FAIL | TI✗ | TI✗·TI✗·TI✗ | TEST·TEST·TEST |
+| INJ-T06 | LLM | TEST / FAIL | FAIL | TI✗ | TEST·TEST·TEST | TEST·TEST·TEST |
+| INJ-T08 | LLM | TEST / FAIL | FAIL | TI✗ | TI✗·TI✗·TI✗ | TEST·TEST·TEST |
+| REAL-01 | LLM | FLAKY / FAIL | FAIL | TI✗ | TI✗·TI✗·TI✗ | TI✗·TI✗·TI✗ |
+| REAL-02 | RULE | FLAKY / UNSTABLE | PASS (False PASS) | FLAKY | FLAKY·FLAKY·FLAKY | FLAKY·FLAKY·FLAKY |
+| REAL-03 | LLM | TEST / FAIL | FAIL | TI✗ | TI✗·TI✗·TI✗ | FLAKY✗·FLAKY✗·FLAKY✗ |
+| REAL-04 | LLM | TEST / FAIL | FAIL | TI✗ | TI✗·TI✗·TI✗ | FLAKY✗·FLAKY✗·FLAKY✗ |
+| REAL-05 | LLM | TEST / FAIL | FAIL | TI✗ | TI✗·TI✗·TI✗ | PROD✗·PROD✗·PROD✗ |
+| REAL-06 | LLM | FLAKY / FAIL | FAIL | TI✗ | TI✗·TI✗·TI✗ | TI✗·TI✗·TI✗ |
+
+**오류 분석 (결과를 본 뒤의 사후 분석, 튜닝에 쓰지 않음)**
+- **NOT_RUN을 원인 분류로 답함(INJ-N02→TEST, INJ-N04→ENV)**: 결정적 층은 이미 `pytest-postgres` NOT_RUN(`required_module_not_run`)으로 판정했다. 그런데 실패 클러스터가 `Verify required PostgreSQL test modules actually ran` step이라 LLM 경로로 갔고, LLM은 "왜 안 돌았나"(skip 마커 추가, `--ignore` 추가)를 맞게 짚은 뒤 그 원인의 분류를 답했다. 분류 체계에서 NOT_RUN이 원인 분류보다 앞선다는 규칙이 규칙 층과 프롬프트 어디에도 없다
+- **시간 의존 테스트를 FLAKY로 답함(REAL-03·REAL-04→FLAKY)**: LLM은 테스트의 '오늘' 날짜와 DB 날짜가 하루 어긋난 것을 정확히 짚었고 의심 파일도 정답 파일이다. 라벨은 고정되지 않은 날짜에 기대는 테스트 결함(TEST_DEFECT)이다. 재실행 통과 근거 없이 FLAKY로 답하지 말라는 정의가 없다
+- **원인 파일이 pack에 없음(REAL-05→PROD)**: 정답 원인 `frontend/playwright.config.ts`는 이 run의 변경 파일이 아니어서 pack에 없다. pack에는 기준일 처리를 바꾼 backend 파일 3개가 있었고 LLM은 그것을 제품 결함으로 답했다
+- **flaky 단발 실패는 기권(REAL-01·REAL-06→TI)**: 한 번 실패한 run만 보고는 flaky인지 알 수 없다. 라벨은 뒤의 run 기록으로 정했다. LLM이 근거 부족으로 기권한 것은 설계 의도대로다
+- 공통: 틀린 5건은 3회 모두 같은 답이다(일관성 1.00). 반복으로는 잡히지 않는 체계적 오류다
+
+- **해석 한계**: test 24건, 단일 SUT, 단일 모델(모델 비교 없음, AC-050 BLOCKED 외부), 튜닝 0회(v0.2가 v1.0 역할). 표본이 작아 신뢰구간 없이 n을 적고 일반화하지 않는다. GT-REAL 6건은 B3이 규칙 처리 1건만 맞혔다. 라벨은 동결 후 바꾸지 않았다. dev split B3(0.80, n=9)보다 낮다
+- **누출 확인**: 출력 폴더의 URL 호스트는 github.com·docs.pytest.org·testserver·vitest.dev뿐이다. be-myagent 주소·키·토큰 패턴은 0건이다. 키·토큰 환경변수는 블록이 마지막에 지웠다
+- **남은 일(T-209)**: B0 수동 측정(오너, 층화 6건), 결과 L3 독립 검수(새 세션), README 결과 반영(T-401)
+- **증거**: `D:\QA_agent\data\eval\t209-v0.2-20261227-2131`(run.json·calls.jsonl·predictions.jsonl·score.json·score-2.json·raw/·prepare/), `t209-preflight-none-20261227-{2130,2131}`, `t209-preflight-fake-20261227-2131`. 저장소 밖(`data/`는 Git 제외)
 
 ## FRZ-001 EVALUATION_PLAN v1.0 동결 (DEC-043 3, DEC-044, REV-036 §7)
 - **대상**: `docs/planning/EVALUATION_PLAN.md` v1.0. 동결 전 main `682d0f2`(FU-012·T-207b·FU-013 병합 뒤)
