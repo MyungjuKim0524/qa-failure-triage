@@ -116,6 +116,7 @@ D:\QA_agent_wt\stream-a\.venv\Scripts\python.exe -c "import qa_agent; print(qa_a
 - B
   - `.gitignore`로 `data/`, `evidence-archive/`, `.env*`(예시 제외), `.venv/`를 제외한다.
   - 커밋 전 비밀값을 스캔한다(T-404에서 도구 승인).
+  - 의존성 검사(2026-12-28, DEC-049): `pip-audit 2.10.1`을 저장소 밖 venv에만 설치해 쓴다(프로젝트 의존성 아님). 재현 명령은 VERIFICATION SCAN-001
 - 키 관리
   - be-myagent API 키는 호출 대상을 `qa-failure-triage` 하나로 제한하고 만료 기간을 설정한다.
   - GitHub 토큰은 fine-grained 읽기 전용이다.
