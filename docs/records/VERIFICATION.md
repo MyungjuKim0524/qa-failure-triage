@@ -52,6 +52,7 @@
 | MEAS-004 | T-209 test split + GT-REAL 실제 실행(v0.2, B-CI·B1 1회, B2·B3×3) | U + Main | L3 | 측정 완료, 165/165 ACCEPTED, B3 False PASS 0, L3 검수 대기 | N/A(문서 기록) |
 | SIM-001 | 분류 규칙 v1.1 사후 시뮬레이션(DEC-047·048, 코드 미반영) | Main | L2 | 계산 완료, 독립 평가 아님 | N/A(문서 기록) |
 | MEAS-005 | T-209 B0 수동 분석(오너, 층화 6건, 참고치) | U + Main | L3 | 측정 완료, B0 4/6 = B3 4/6, 규칙 경로 리포트 납득 0/3 | N/A(문서 기록) |
+| SCAN-001 | T-404 보안 자동 검사(비밀·이력·추적 파일·의존성) | Main | L3 | 차단 0, AC-043 오너 확인 대기 | 최종 독립 검수에 묶음(DEC-048) |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
 
 ## 공통 조건 (REV-001~003)
@@ -1977,7 +1978,7 @@
 
 **클래스별 (B3, 3회 같음)**: PRODUCT 예측 6·정답 5/지지 5, TEST 6·5/8, ENVIRONMENT 4·3/3, FLAKY 5·3/5, NOT_RUN 1·1/3
 
-**출처·설계자별 (B3)**: GT-INJ 18건 macro-F1 0.85·정확도 0.89, GT-REAL 6건 0.11·0.17. OWNER 설계 12건 0.91·0.92, INDEPENDENT 9건 중 test 6건 0.73·0.83. n이 작아 기술 통계로만 적고 원인을 단정하지 않는다(EVALUATION_PLAN §6)
+**출처·설계자별 (B3)**: GT-INJ 18건 macro-F1 0.85·정확도 0.89, GT-REAL 6건 0.11·0.17. OWNER 설계 12건 0.90·0.92(정정 2026-12-28: 처음 적은 0.91은 반올림 오기, 채점 값 0.905), INDEPENDENT 9건 중 test 6건 0.73·0.83. n이 작아 기술 통계로만 적고 원인을 단정하지 않는다(EVALUATION_PLAN §6)
 
 **케이스별 (✗ = 오답, TI = TO_INVESTIGATE)**
 
@@ -2045,6 +2046,20 @@
 - **시간**: B0 합계 약 10분(케이스 0~3분). B3 = 실행 약 29초(LLM 3건 합, 규칙 3건 0) + 리포트 읽기 약 8분. 분 단위 기록과 n=6이라 차이(약 1.5분)는 오차 범위 안으로 보고 **시간 단축을 주장하지 않는다**
 - **리포트 납득**: LLM 경로 리포트 3/3 Y, 규칙 경로 리포트 0/3 N(오너 메모 "근거 부실"). 규칙 경로 리포트는 분류와 규칙 이름(`flaky_attempt_history` 등)만 보이고, 그 규칙이 무엇을 보고 그렇게 판단했는지(어떤 step·로그 줄·attempt 비교)를 문장과 근거 링크로 보여 주지 않는다. 판정은 맞지만 사람이 납득하기 어렵다는 사용성 결과다. 후속은 BL-038(MVP 이후)
 - **증거**: 측정지 `D:\dev-tmp\t209\b0\B0-sheet.md`, 대응표 `b0-key.json`, B3 리포트 `D:\QA_agent\data\eval\t209-v0.2-20261227-2131\{raw/B3/r1,prepare}\<run>\report.md`. 저장소 밖
+
+## SCAN-001 T-404 보안 자동 검사 (QUICK_START §3, SECURITY S2·S8·S9, AC-043·AC-044, L3)
+- **성격**: Main이 실행한 자동 검사 결과다. L3 독립 검수는 최종 검수 세션에 묶는다(DEC-048 3). 도구가 찾지 못한 것이 안전 보장은 아니다(S8)
+- **기준**: 브랜치 `s-m/t-402-readme`(main `09adc21` + README·RESULTS 커밋), 2026-12-28
+- **① 비밀·개인정보 패턴, Git 이력 전체**: 저장소 밖 스크립트(`D:\dev-tmp\t404\scan.py`)가 `git log --all -p`(392커밋)의 추가 줄을 11종 패턴(GitHub 토큰, AWS 키, `sk-` 키, JWT, 개인 키 머리말, Slack, Google API 키, 개인 메일 주소, 오너 식별자, Windows 사용자 경로, be-myagent 키 대입)으로 검사했다. 출력은 종류·파일·건수만 남기고 값은 찍지 않았다
+  - 실제 비밀·개인정보: **0건**. GitHub 토큰·AWS·`sk-`·Slack·Google 키 0, 개인 메일 주소 0, 오너 식별자 0
+  - 걸린 것은 모두 합성·예시 값이다: `.env.example`의 `ghp_FAKE…`·`FAKE_EXA…`, 가드레일 합성 코퍼스·테스트(`tests/fixtures/guardrails/*`, `tests/unit/guardrails/*`)의 JWT·사용자 경로, TASKS·VERIFICATION 본문이 인용한 합성 경로(`C:\Users\Fixture`, `Kim J$` 같은 경계 사례)와 합성 개인 키 머리말 문구
+- **② 추적 파일**: `.env`·`data/`·`evidence-archive/`·키 파일·`.claude/`는 추적되지 않는다(`git ls-files` 0건, `.gitignore` 확인)
+- **③ GitHub 설정(GET)**: secret scanning 켜짐, push protection 켜짐, 알림 0건. Dependabot 알림은 꺼져 있다. CI 워크플로 권한은 `contents: read`
+- **④ 의존성(AC-044)**: `pip-audit 2.10.1`을 저장소 밖 venv(`D:\dev-tmp\t404\audit-venv`)에만 설치했다(오너 승인 2026-12-28, DEC-049, 프로젝트 의존성 변경 없음). 프로젝트 venv의 `pip freeze --exclude-editable` 33개(직접 의존성 11개 `==` 고정 + 전이)를 `--no-deps --disable-pip`로 검사했다. PyPI 소스·OSV 소스 모두 **알려진 취약점 0건**. 외부로 간 것은 패키지 이름·버전뿐이다
+- **판정**: 차단 0건
+- **남은 위험(차단 아님)**: 전이 의존성 버전·해시 미고정(락 파일 없음, FOUNDATION B), GitHub Actions가 태그(`@v4`·`@v5`)로 고정돼 SHA 고정이 아님(DEC-017 T-404a 미실시), Dependabot 알림 꺼짐, 정규식 스캔은 패턴 밖 비밀을 놓칠 수 있다
+- **미검증**: **AC-043**(GitHub 토큰이 fine-grained 읽기 전용인지)은 토큰 설정 화면을 봐야 하는 수동 항목이라 오너 확인이 필요하다. be-myagent 키 폐기는 DEC-046 종료 때 한다
+- **재현**: `python -m venv <폴더>` → `<폴더>\Scripts\python.exe -m pip install pip-audit` → `.venv\Scripts\python.exe -m pip freeze --exclude-editable > freeze.txt` → `<폴더>\Scripts\pip-audit.exe -r freeze.txt --no-deps --disable-pip` (`-s osv` 추가로 OSV 소스)
 
 ## SIM-001 분류 규칙 v1.1 시뮬레이션 (DEC-047·DEC-048, 코드 미반영, 독립 평가 아님)
 - **성격**: T-209 결과를 본 뒤 만든 규칙을 저장된 출력에 적용한 **사후 시뮬레이션**이다. 코드·프롬프트·릴리즈는 바꾸지 않았고 새 LLM 호출은 0이다. 낙관 편향이 있어 성능 주장에 쓰지 않는다. 주 결과는 MEAS-004(v1.0)다
