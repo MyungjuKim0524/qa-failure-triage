@@ -1,6 +1,6 @@
 # 평가 결과 — QA Agent 분석 성능 (v1.0)
 
-상태: **초안, 최종 독립 검수 REV-039 REVISE(문구) 1회차 반영**(T-403, DEC-048 3) | 작성: 2026-12-28 | 연결: EVALUATION_PLAN v1.0(FRZ-001), PRD AC-031~033·AC-049·AC-050, VERIFICATION MEAS-003·MEAS-004·MEAS-005·SIM-001
+상태: **확정, 최종 독립 검수 REV-039 PASS**(REVISE 문구 1회차 뒤, T-403, DEC-048 3) | 작성: 2026-12-28 | 연결: EVALUATION_PLAN v1.0(FRZ-001), PRD AC-031~033·AC-049·AC-050, VERIFICATION MEAS-003·MEAS-004·MEAS-005·SIM-001
 
 > 이 문서는 VERIFICATION의 측정 기록을 외부 독자용으로 모은 것이다. 수치의 원본은 VERIFICATION이고 두 문서가 다르면 VERIFICATION이 맞다. 주 결과는 **v1.0 규칙 그대로의 test split 실행(MEAS-004)**이다. v1.1 규칙 시뮬레이션(SIM-001)과 B0 수동 분석(MEAS-005)은 성격이 다르므로 따로 표시한다.
 

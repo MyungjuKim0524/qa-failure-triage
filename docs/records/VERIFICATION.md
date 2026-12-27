@@ -49,11 +49,11 @@
 | MEAS-001 | T-108 스파이크 측정(v0.2) | U + 분석 세션 | L2 | 측정 완료, 미측정 항목 있음 | N/A(문서 기록) |
 | MEAS-002 | T-109b·T-112 실제 호출(v0.2, 합성만) | U + Main | L2 + 외부 전송 경로 | 측정 완료, AC-025 PASS, SEC-003 릴리즈 경로 "막힘" | N/A(문서 기록) |
 | MEAS-003 | T-208 dev split 실제 실행(v0.2 단일 후보, B-CI·B1·B3×3) | U + Main | L2 + 외부 전송 경로 | 측정 완료, 27/27 ACCEPTED, AC-050 BLOCKED(외부) | N/A(문서 기록) |
-| MEAS-004 | T-209 test split + GT-REAL 실제 실행(v0.2, B-CI·B1 1회, B2·B3×3) | U + Main | L3 | 측정 완료, 165/165 ACCEPTED, B3 False PASS 0, L3 검수 대기 | N/A(문서 기록) |
+| MEAS-004 | T-209 test split + GT-REAL 실제 실행(v0.2, B-CI·B1 1회, B2·B3×3) | U + Main | L3 | 측정 완료, 165/165 ACCEPTED, B3 False PASS 0, L3 독립 검수 REV-039 PASS(1회차 문구 수정 뒤) | N/A(문서 기록) |
 | SIM-001 | 분류 규칙 v1.1 사후 시뮬레이션(DEC-047·048, 코드 미반영) | Main | L2 | 계산 완료, 독립 평가 아님 | N/A(문서 기록) |
 | MEAS-005 | T-209 B0 수동 분석(오너, 층화 6건, 참고치) | U + Main | L3 | 측정 완료, B0 4/6 = B3 4/6, 규칙 경로 리포트 납득 0/3 | N/A(문서 기록) |
 | SCAN-001 | T-404 보안 자동 검사(비밀·이력·추적 파일·의존성) | Main | L3 | 차단 0, AC-043 오너 확인 PASS | 최종 독립 검수에 묶음(DEC-048) |
-| REV-039 | 최종 독립 검수(DEC-048 3): T-209 결과(L3)·T-403 RESULTS·T-404 SCAN-001·T-402 README | M+R | L3 | REVISE(blocker 0, should-fix 3 문구만, nit 6), 수치 전부 재현, 측정 재실행 불필요 | PR #104·#105, `6319b68` |
+| REV-039 | 최종 독립 검수(DEC-048 3): T-209 결과(L3)·T-403 RESULTS·T-404 SCAN-001·T-402 README | M+R | L3 | REVISE(blocker 0, should-fix 3 문구만, nit 6), 수치 전부 재현 → 1회차 문구 수정 `b6d6863` → 좁힌 재검수 **PASS**(blocker 0, should-fix 0, 상태 nit 3) | PR #104·#105, `6319b68`, `b6d6863` |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
 
 ## 공통 조건 (REV-001~003)
@@ -2107,6 +2107,7 @@
   - B0 측정 규칙 준수: 자기 기록만 있다
 - **증거**: `D:\dev-tmp\review-final\REVIEW-report.md`와 탐침 파일들(저장소 밖)
 - **Main 처리(2026-12-28)**: SF-1~3과 N-1~N-5를 같은 브랜치 문구로 고쳤다(README·RESULTS·VERIFICATION MEAS-004·SCAN-001). N-6은 검수 지시 기대값 정정이라 HANDOFF에만 반영했다. AC-043은 오너가 2026-12-28 확인했다(SCAN-001). 좁힌 재검수는 문구 diff만 본다
+- **좁힌 재검수(2026-12-28, 같은 검수자)**: **PASS**. `6319b68..b6d6863`은 문서 5개뿐이고 코드 변경 0이다. SF-1~3·N-1~N-5가 의도대로 반영됐고 수치(0.10·0.10·0.07, 0.63, dev 27·test 165 ACCEPTED)가 맞다. REV-039 본문은 초안과 같다. 상태 nit 3(CURRENT_STATE 남은 일 중복·GT-REAL 0.11, MEAS-004·TASKS 행 상태, README 상태 줄)은 병합 때 Main이 고쳤다. 보고 `D:\dev-tmp\review-final\recheck\REVIEW-report.md`
 
 ## SIM-001 분류 규칙 v1.1 시뮬레이션 (DEC-047·DEC-048, 코드 미반영, 독립 평가 아님)
 - **성격**: T-209 결과를 본 뒤 만든 규칙을 저장된 출력에 적용한 **사후 시뮬레이션**이다. 코드·프롬프트·릴리즈는 바꾸지 않았고 새 LLM 호출은 0이다. 낙관 편향이 있어 성능 주장에 쓰지 않는다. 주 결과는 MEAS-004(v1.0)다
