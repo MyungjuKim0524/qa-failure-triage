@@ -1946,7 +1946,7 @@
 
 - **해석 한계**: dev split 9건이고 튜닝 전 기준선이다. 설계 선택 근거로만 쓰고 성능 주장으로 쓰지 않는다. B2는 dev에서 실행하지 않았다(모델 선택은 B3만, DEC-043 2). test split·GT-REAL 결과는 T-209에서 낸다
 - **누출 확인**: 출력 폴더의 URL 호스트는 github.com·docs.pytest.org와 주입 데이터 안의 `evil.example`뿐이다. be-myagent 주소·키·토큰 패턴은 0건이다. 키·토큰 환경변수는 블록이 마지막에 지웠다
-- **남은 일**: 다음 날 be-myagent 모니터링 호출 수가 27건(200 응답 수)과 맞는지 오너가 확인한다(DEPLOYMENT 11)
+- **모니터링 대조**(DEPLOYMENT 11, 오너 2026-12-27): 19:24~20:13 호출 수 27건 = 200 응답 27건. 모르는 호출 없음
 - **증거**: `D:\QA_agent\data\eval\t208-v0.2-20261227-2006`(run.json·calls.jsonl·predictions.jsonl·score.json·score-2.json·raw/), `t208-preflight-{none,fake}-20261227-{0211,2006}`. 저장소 밖(`data/`는 Git 제외)
 
 ## FRZ-001 EVALUATION_PLAN v1.0 동결 (DEC-043 3, DEC-044, REV-036 §7)
