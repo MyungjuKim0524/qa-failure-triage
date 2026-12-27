@@ -2050,8 +2050,8 @@
 ## SCAN-001 T-404 보안 자동 검사 (QUICK_START §3, SECURITY S2·S8·S9, AC-043·AC-044, L3)
 - **성격**: Main이 실행한 자동 검사 결과다. L3 독립 검수는 최종 검수 세션에 묶는다(DEC-048 3). 도구가 찾지 못한 것이 안전 보장은 아니다(S8)
 - **기준**: 브랜치 `s-m/t-402-readme`(main `09adc21` + README·RESULTS 커밋), 2026-12-28
-- **① 비밀·개인정보 패턴, Git 이력 전체**: 저장소 밖 스크립트(`D:\dev-tmp\t404\scan.py`)가 `git log --all -p`(392커밋)의 추가 줄을 11종 패턴(GitHub 토큰, AWS 키, `sk-` 키, JWT, 개인 키 머리말, Slack, Google API 키, gmail 주소, 오너 식별자, Windows 사용자 경로, be-myagent 키 대입)으로 검사했다. 출력은 종류·파일·건수만 남기고 값은 찍지 않았다
-  - 실제 비밀·개인정보: **0건**. GitHub 토큰·AWS·`sk-`·Slack·Google 키 0, gmail 주소 0, 오너 식별자 0
+- **① 비밀·개인정보 패턴, Git 이력 전체**: 저장소 밖 스크립트(`D:\dev-tmp\t404\scan.py`)가 `git log --all -p`(392커밋)의 추가 줄을 11종 패턴(GitHub 토큰, AWS 키, `sk-` 키, JWT, 개인 키 머리말, Slack, Google API 키, 개인 메일 주소, 오너 식별자, Windows 사용자 경로, be-myagent 키 대입)으로 검사했다. 출력은 종류·파일·건수만 남기고 값은 찍지 않았다
+  - 실제 비밀·개인정보: **0건**. GitHub 토큰·AWS·`sk-`·Slack·Google 키 0, 개인 메일 주소 0, 오너 식별자 0
   - 걸린 것은 모두 합성·예시 값이다: `.env.example`의 `ghp_FAKE…`·`FAKE_EXA…`, 가드레일 합성 코퍼스·테스트(`tests/fixtures/guardrails/*`, `tests/unit/guardrails/*`)의 JWT·사용자 경로, TASKS·VERIFICATION 본문이 인용한 합성 경로(`C:\Users\Fixture`, `Kim J$` 같은 경계 사례)와 합성 개인 키 머리말 문구
 - **② 추적 파일**: `.env`·`data/`·`evidence-archive/`·키 파일·`.claude/`는 추적되지 않는다(`git ls-files` 0건, `.gitignore` 확인)
 - **③ GitHub 설정(GET)**: secret scanning 켜짐, push protection 켜짐, 알림 0건. Dependabot 알림은 꺼져 있다. CI 워크플로 권한은 `contents: read`
