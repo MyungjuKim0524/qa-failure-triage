@@ -54,6 +54,7 @@
 | MEAS-005 | T-209 B0 수동 분석(오너, 층화 6건, 참고치) | U + Main | L3 | 측정 완료, B0 4/6 = B3 4/6, 규칙 경로 리포트 납득 0/3 | N/A(문서 기록) |
 | SCAN-001 | T-404 보안 자동 검사(비밀·이력·추적 파일·의존성) | Main | L3 | 차단 0, AC-043 오너 확인 PASS | 최종 독립 검수에 묶음(DEC-048) |
 | REV-039 | 최종 독립 검수(DEC-048 3): T-209 결과(L3)·T-403 RESULTS·T-404 SCAN-001·T-402 README | M+R | L3 | REVISE(blocker 0, should-fix 3 문구만, nit 6), 수치 전부 재현 → 1회차 문구 수정 `b6d6863` → 좁힌 재검수 **PASS**(blocker 0, should-fix 0, 상태 nit 3) | PR #104·#105, `6319b68`, `b6d6863` |
+| MEAS-006 | T-402 실시간 데모 녹화(합성 run 1건, v0.2) | U + Main | L2 | 200 ACCEPTED, 판정 불변, 누출 패턴 0, `examples/demo/` 공개 | N/A(문서 기록) |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
 
 ## 공통 조건 (REV-001~003)
@@ -2108,6 +2109,12 @@
 - **증거**: `D:\dev-tmp\review-final\REVIEW-report.md`와 탐침 파일들(저장소 밖)
 - **Main 처리(2026-12-28)**: SF-1~3과 N-1~N-5를 같은 브랜치 문구로 고쳤다(README·RESULTS·VERIFICATION MEAS-004·SCAN-001). N-6은 검수 지시 기대값 정정이라 HANDOFF에만 반영했다. AC-043은 오너가 2026-12-28 확인했다(SCAN-001). 좁힌 재검수는 문구 diff만 본다
 - **좁힌 재검수(2026-12-28, 같은 검수자)**: **PASS**. `6319b68..b6d6863`은 문서 5개뿐이고 코드 변경 0이다. SF-1~3·N-1~N-5가 의도대로 반영됐고 수치(0.10·0.10·0.07, 0.63, dev 27·test 165 ACCEPTED)가 맞다. REV-039 본문은 초안과 같다. 상태 nit 3(CURRENT_STATE 남은 일 중복·GT-REAL 0.11, MEAS-004·TASKS 행 상태, README 상태 줄)은 병합 때 Main이 고쳤다. 보고 `D:\dev-tmp\review-final\recheck\REVIEW-report.md`
+
+## MEAS-006 T-402 실시간 데모 녹화 (합성 run 1건, v0.2, DEC-046)
+- **실행**: 오너가 2026-12-28 05:43 KST에 데모 블록(`D:\dev-tmp\demo\demo-owner-block.ps1`, DEPLOYMENT 10-3 기반, PS 5.1 파서 오류 0, `--llm fake` 리허설 통과)을 장면별로 붙여 넣으며 화면을 녹화했다. 실제 전송은 합성 run 9000001(ROLE SYNTHETIC) 1건이다. GT-REAL·보관본 run은 쓰지 않았다
+- **결과**: provider 호출 1, HTTP 200, `ACCEPTED`, 지연 7,155ms, 판정 `FAIL` 유지. 전송 감사 `ALLOWED`·잔여 탐지 0·pack 927자. LLM 답은 `TO_INVESTIGATE`·`LOW`(base·변경 파일이 없어 제품·테스트 결함을 가를 근거 없음, MEAS-002와 같은 방향). `--llm none` 리포트와 1~3절이 같다(Main 재확인)
+- **공개**: 출력에서 URL 호스트·릴리즈 주소 형식·API 키 헤더·토큰 패턴·사용자 경로·메일 주소 0건(Main 패턴 검사)을 확인하고 `examples/demo/`(offline·live 리포트, summary, live logs 3개)에 실었다
+- **남은 일**: 오너 장면 5(`share`)·6(`key-left`) 화면 줄, 배포 중지 시각·키 폐기, 다음 날 모니터링 대조(이 호출 1건 = 200 응답 1건)
 
 ## SIM-001 분류 규칙 v1.1 시뮬레이션 (DEC-047·DEC-048, 코드 미반영, 독립 평가 아님)
 - **성격**: T-209 결과를 본 뒤 만든 규칙을 저장된 출력에 적용한 **사후 시뮬레이션**이다. 코드·프롬프트·릴리즈는 바꾸지 않았고 새 LLM 호출은 0이다. 낙관 편향이 있어 성능 주장에 쓰지 않는다. 주 결과는 MEAS-004(v1.0)다

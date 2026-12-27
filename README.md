@@ -112,6 +112,8 @@ API 키와 네트워크 없이 LLM 단계를 재현한다. `examples/replay/`에
 - 녹화에 없는 pack은 네트워크 없이 `REPLAY_NOT_RECORDED`로 끝난다.
 - **재생 결과는 녹화된 답이지 현재 LLM 성능의 증거가 아니다.** 성능은 위 결과표(실시간 측정)만 본다. 녹화본 상세: [`examples/replay/README.md`](examples/replay/README.md)
 
+**실시간 호출 예시**: [`examples/demo/`](examples/demo/README.md)에 합성 실패 run 하나를 LLM 없이 분석한 리포트와 실시간 호출(2026-12-28, v0.2)로 분석한 리포트를 함께 두었다. 두 리포트의 판정·사실 절은 글자까지 같고, 근거가 부족한 run에서 모델은 원인을 짚으면서도 `TO_INVESTIGATE`로 기권했다.
+
 **실시간 호출**은 be-myagent 릴리즈 배포와 API 키(환경변수)가 필요하다. 절차와 안전 조건은 [DEPLOYMENT](docs/engineering/DEPLOYMENT.md)에 있다. 실제 실패 데이터(GT-REAL)는 기본으로 실시간 분석이 막혀 있다. 평가 실행에서만 test split 확인 문구(`--confirm-test-split`)로 명시 허용했고, 그때도 입력 가드레일을 통과한 pack만 보냈다.
 
 ## 비교: gstack
