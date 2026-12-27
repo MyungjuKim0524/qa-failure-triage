@@ -50,6 +50,7 @@
 | MEAS-002 | T-109b·T-112 실제 호출(v0.2, 합성만) | U + Main | L2 + 외부 전송 경로 | 측정 완료, AC-025 PASS, SEC-003 릴리즈 경로 "막힘" | N/A(문서 기록) |
 | MEAS-003 | T-208 dev split 실제 실행(v0.2 단일 후보, B-CI·B1·B3×3) | U + Main | L2 + 외부 전송 경로 | 측정 완료, 27/27 ACCEPTED, AC-050 BLOCKED(외부) | N/A(문서 기록) |
 | MEAS-004 | T-209 test split + GT-REAL 실제 실행(v0.2, B-CI·B1 1회, B2·B3×3) | U + Main | L3 | 측정 완료, 165/165 ACCEPTED, B3 False PASS 0, L3 검수 대기 | N/A(문서 기록) |
+| SIM-001 | 분류 규칙 v1.1 사후 시뮬레이션(DEC-047·048, 코드 미반영) | Main | L2 | 계산 완료, 독립 평가 아님 | N/A(문서 기록) |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
 
 ## 공통 조건 (REV-001~003)
@@ -2017,6 +2018,24 @@
 - **누출 확인**: 출력 폴더의 URL 호스트는 github.com·docs.pytest.org·testserver·vitest.dev뿐이다. be-myagent 주소·키·토큰 패턴은 0건이다. 키·토큰 환경변수는 블록이 마지막에 지웠다
 - **남은 일(T-209)**: B0 수동 측정(오너, 층화 6건), 결과 L3 독립 검수(새 세션), README 결과 반영(T-401)
 - **증거**: `D:\QA_agent\data\eval\t209-v0.2-20261227-2131`(run.json·calls.jsonl·predictions.jsonl·score.json·score-2.json·raw/·prepare/), `t209-preflight-none-20261227-{2130,2131}`, `t209-preflight-fake-20261227-2131`. 저장소 밖(`data/`는 Git 제외)
+
+## SIM-001 분류 규칙 v1.1 시뮬레이션 (DEC-047·DEC-048, 코드 미반영, 독립 평가 아님)
+- **성격**: T-209 결과를 본 뒤 만든 규칙을 저장된 출력에 적용한 **사후 시뮬레이션**이다. 코드·프롬프트·릴리즈는 바꾸지 않았고 새 LLM 호출은 0이다. 낙관 편향이 있어 성능 주장에 쓰지 않는다. 주 결과는 MEAS-004(v1.0)다
+- **방법**: 저장소 밖 스크립트(`D:\dev-tmp\t209\sim-v11\sim.py`)가 `predictions.jsonl`을 고쳐 쓰고, 채점은 `qa-agent eval score`(동결 라벨·split 해시)로 했다. 라벨은 규칙 입력에 쓰지 않았고 pack의 결정적 사실만 썼다
+  - ① pack `check_status`가 NOT_RUN인 케이스는 NOT_RUN(B1·B2·B3, 규칙 층이라 모든 조건)
+  - ② B2·B3에서 LLM이 FLAKY를 답했고 pack `attempts`에 PASSED가 없으면 TO_INVESTIGATE
+- **바뀐 행**: test는 ① INJ-N02·INJ-N04(B1 1회, B2·B3 각 3회), ② REAL-03·REAL-04(B3 3회). dev(T-208)는 바뀐 행 0(predictions `89a7f665…` 그대로, 회귀 없음)
+- **결과(test 24건, 3회 평균)**
+
+| 조건 | macro-F1 v1.0 → 시뮬레이션 | 정확도 | 기권률 | 선택 정확도 | False PASS |
+|---|---|---|---|---|---|
+| B1 | 0.45 → 0.55 | 0.29 → 0.38 | 0.71 → 0.63 | 1.00 → 1.00 | 0 |
+| B2 | 0.61 → 0.71 | 0.43 → 0.51 | 0.57 → 0.49 | 1.00 → 1.00 | 0 |
+| B3 | 0.72 → 0.89 | 0.71 → 0.79 | 0.08 → 0.17 | 0.77 → 0.95 | 0 |
+
+- **해석**: ①은 규칙 층이라 B1·B2도 같이 오른다(조건 간 차이는 비슷하게 남는다). ②는 오답 2건을 기권으로 바꿀 뿐이라 B3 정확도는 ①만큼만 오르고 선택 정확도가 오른다. GT-INJ B3 macro-F1이 1.00이 되는 것은 이 규칙이 test 오답에 맞춰졌다는 신호로 읽는다. GT-REAL B3 정확도는 0.17 그대로다(REAL-05 pack 밖 원인, REAL-01·06 단발 실패는 이번 규칙 범위 밖)
+- **다시 계산하지 않은 것**: 호출 수·절감률·지연·근거 유효율(①이면 N02·N04의 B2·B3 호출 12회가 줄지만 기록은 v1.0 실행 그대로다)
+- **증거**: `D:\dev-tmp\t209\sim-v11\{test,dev}\`(predictions.jsonl·score.json), test 시뮬레이션 predictions `00b7ed5e…`
 
 ## FRZ-001 EVALUATION_PLAN v1.0 동결 (DEC-043 3, DEC-044, REV-036 §7)
 - **대상**: `docs/planning/EVALUATION_PLAN.md` v1.0. 동결 전 main `682d0f2`(FU-012·T-207b·FU-013 병합 뒤)
