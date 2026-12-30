@@ -854,6 +854,10 @@ def analyze_run(
             raise _raw_store_error(exc, "evidence unreadable") from None
         except OSError as exc:
             raise AnalyzeError(f"evidence unreadable ({type(exc).__name__})") from None
+        # Snapshot of everything the verdict path decided; the LLM stage must not change it.
+        # Taken before pack building so the AC-024 check also covers PackBuilder and the diff
+        # source (REV-041 SF-1).
+        decided = copy.deepcopy((judged, classification))
 
         head = _head_sha(loaded.index)
         change = ChangeRange(base=base, head=head) if head is not None else None
@@ -896,9 +900,7 @@ def analyze_run(
                 cases_by_check=target_cases,
             )
             comparison = compare_runs(base_snap, target_snap)
-
-        # Snapshot of everything the verdict path decided; the LLM stage must not change it.
-        decided = copy.deepcopy((judged, classification, comparison))
+        decided_comparison = copy.deepcopy(comparison)
 
     log_dir = out / LOG_DIR
     pack_records = []
@@ -940,7 +942,8 @@ def analyze_run(
             )
         calls = provider_call_count(analyses)  # AC-015
 
-    if (judged, classification, comparison) != decided:  # AC-024: never reached by design
+    # AC-024: never reached by design
+    if (judged, classification) != decided or comparison != decided_comparison:
         raise AnalyzeError("the verdict path changed during the LLM stage; no report written")
 
     index = loaded.index

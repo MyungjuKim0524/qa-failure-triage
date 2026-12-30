@@ -473,6 +473,39 @@ def test_c8_target_not_run_does_not_expand_disappeared_cases() -> None:
     assert res.gate.gate_verdict is Verdict.BLOCKED
 
 
+def test_c8_target_not_run_status_alone_blocks_case_expansion() -> None:
+    """REV-041 N-3: a NOT_RUN/N/A target check is not case-compared even if cases are supplied."""
+    base_cases = {f"pg::t{i}": TestStatus.PASSED for i in range(3)}
+    base = _snapshot(
+        run_id=10,
+        created_at=BASE_TS,
+        cases_by_check={"pytest-postgres": base_cases, "optional": dict(base_cases)},
+        check_specs=(
+            ("optional", False, CheckStatus.PASS, None),
+            ("pytest-postgres", True, CheckStatus.PASS, None),
+        ),
+        verdict=Verdict.PASS,
+    )
+    target = _snapshot(
+        run_id=11,
+        created_at=TARGET_TS,
+        # inconsistent input: cases present although Judge marked the checks NOT_RUN / N/A
+        cases_by_check={"pytest-postgres": {"pg::t0": TestStatus.PASSED}, "optional": {}},
+        check_specs=(
+            ("optional", False, CheckStatus.NA, "job_skipped"),
+            ("pytest-postgres", True, CheckStatus.NOT_RUN, "required_module_not_run"),
+        ),
+        verdict=Verdict.BLOCKED,
+    )
+    res = compare_runs(base, target)
+    assert [c.status for c in res.checks] == [
+        CheckComparisonStatus.CHECK_NOT_RUN_IN_TARGET,
+        CheckComparisonStatus.CHECK_NOT_RUN_IN_TARGET,
+    ]
+    assert all(c.changes == () for c in res.checks)
+    assert res.counts[CaseChangeKind.DISAPPEARED] == 0
+
+
 # ------------------------------------------------------------------ SAME, CHANGED, gate matrix
 def test_same_and_changed_for_added_and_optional_check() -> None:
     base = _snapshot(
@@ -672,6 +705,54 @@ def test_used_check_cases_reuses_latest_artifact_and_worst_by_key() -> None:
     cases = used_check_cases(policy, evidence)
     assert list(cases) == ["unit"]
     assert cases["unit"] == {"t::dup": TestStatus.ERROR, "t::ok": TestStatus.PASSED}
+
+    # REV-041 N-1: worst status wins regardless of order (ERROR before PASSED, FAILED before
+    # SKIPPED), so a "last one wins" rule cannot pass this test.
+    store[("junit-backend-2", "unit.xml")] = (
+        b'<?xml version="1.0"?><testsuite tests="4" failures="1" errors="1">'
+        b'<testcase classname="t" name="dup"><error>err</error></testcase>'
+        b'<testcase classname="t" name="dup"/>'
+        b'<testcase classname="t" name="dup2"><failure>f</failure></testcase>'
+        b'<testcase classname="t" name="dup2"><skipped/></testcase>'
+        b"</testsuite>"
+    )
+    cases = used_check_cases(policy, evidence)
+    assert cases["unit"] == {"t::dup": TestStatus.ERROR, "t::dup2": TestStatus.FAILED}
+
+
+def test_used_check_cases_omits_expired_artifact_even_if_file_present() -> None:
+    """REV-041 N-2: an artifact listed EXPIRED is omitted (Judge: NOT_RUN evidence_expired)."""
+    from qa_agent.rules.judge import judge
+
+    policy = Policy(
+        version="p-exp",
+        workflow="CI",
+        checks=(
+            CheckPolicy(
+                id="unit",
+                job="Backend",
+                tool=Tool.PYTEST,
+                artifact="junit-backend",
+                file="unit.xml",
+                required=True,
+            ),
+        ),
+    )
+    xml = (
+        b'<?xml version="1.0"?><testsuite tests="1"><testcase classname="t" name="ok"/></testsuite>'
+    )
+    evidence = RunEvidence(
+        run_id=43,
+        source="github",
+        run_conclusion="success",
+        latest_attempt=1,
+        jobs={"Backend": JobFact(name="Backend", attempt=1, conclusion="success")},
+        artifact_status={"junit-backend-1": "EXPIRED"},
+        artifacts_expired=True,
+        read_file=lambda art, fn: xml if (art, fn) == ("junit-backend-1", "unit.xml") else None,
+    )
+    assert judge(policy, evidence).checks[0].status is CheckStatus.NOT_RUN
+    assert used_check_cases(policy, evidence) == {}
 
 
 def test_used_check_cases_matches_judge_artifact_and_omits_not_run_fail_closed() -> None:
