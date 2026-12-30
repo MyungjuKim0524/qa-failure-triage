@@ -8,14 +8,23 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 import run_folders as rf
 
 from qa_agent.cli import main
+from qa_agent.collect.collector import read_index
 from qa_agent.collect.importer import import_backup
-from qa_agent.collect.raw_store import MANIFEST_NAME, RawStore
+from qa_agent.collect.raw_store import (
+    MANIFEST_NAME,
+    RawStore,
+    input_digest,
+    parse_manifest,
+    render_manifest,
+)
 from qa_agent.domain.comparison import (
     CaseChange,
     CaseChangeKind,
@@ -27,6 +36,7 @@ from qa_agent.domain.comparison import (
     RunRef,
 )
 from qa_agent.domain.models import CheckStatus, TestStatus, Verdict
+from qa_agent.evidence.run_loader import evidence_from_index
 from qa_agent.llm.fake import FakeProvider
 from qa_agent.report import COMPARISON_SECTION_TITLE, SECTION_TITLES, render_comparison
 from qa_agent.report.cli import (
@@ -40,6 +50,8 @@ from qa_agent.report.cli import (
     compare_run_dirs,
     fake_answer,
 )
+from qa_agent.rules.judge import judge, used_check_cases
+from qa_agent.rules.policy import load_policy
 
 ROOT = Path(__file__).resolve().parents[3]
 POLICY = ROOT / "config" / "policy.academy.toml"
@@ -285,19 +297,37 @@ def test_c7_and_c8_cli_check_level_comparability(tmp_path: Path) -> None:
     assert c8.comparison.gate.gate_verdict is Verdict.BLOCKED
 
 
-def test_c11_tampered_base_fails_compare_and_analyze_with_exit_1(tmp_path: Path) -> None:
-    """C11 (Q01a N1): tampered JUnit in collected base store -> exit 1, no output files."""
+def _make_dir_link(link: Path, target: Path) -> None:
+    if sys.platform == "win32":
+        proc = subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(link), str(target)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            pytest.skip(f"mklink /J unavailable: {proc.stderr.strip()}")
+    else:
+        os.symlink(target, link, target_is_directory=True)
+
+
+def test_c11_tampered_base_fails_compare_and_analyze_with_exit_1(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """C11 + FU-016 C: tampered base N1 -> exit 1, rel only (no content/path), no output files."""
     base_backup = _make_run(tmp_path / "b_arch", run_id=301, created_at="2026-12-23T01:00:00Z")
     target_dir = _make_run(tmp_path / "t_arch", run_id=302, created_at="2026-12-23T02:00:00Z")
 
-    # Import base into a collected RawStore and tamper 1 byte of vitest.xml
+    # Import base into a collected RawStore and tamper vitest.xml with a sentinel string
     store_root = tmp_path / "base_store"
     import_backup(base_backup.parent.parent, RawStore(store_root), run_ids=[301])
-    vitest_path = store_root / "runs" / "301" / "artifacts" / "junit-frontend-1" / "vitest.xml"
-    vitest_path.write_bytes(vitest_path.read_bytes() + b" ")
+    rel = "runs/301/artifacts/junit-frontend-1/vitest.xml"
+    sentinel = "BASE-SECRET-SENTINEL-9999"
+    vitest_path = store_root / rel
+    vitest_path.write_bytes(vitest_path.read_bytes() + f"<!-- {sentinel} -->".encode())
     tampered_base = store_root / "runs" / "301"
 
-    # compare CLI -> exit 1, no comparison.json / comparison.md
+    # compare CLI -> exit 1, stderr names rel only, no sentinel/path, no outputs
     cmp_out = tmp_path / "cmp_out"
     rc = main(
         [
@@ -312,21 +342,206 @@ def test_c11_tampered_base_fails_compare_and_analyze_with_exit_1(tmp_path: Path)
             str(POLICY),
         ]
     )
+    err = capsys.readouterr().err
     assert rc == 1
+    assert f"evidence integrity failed: {rel}" in err
+    assert sentinel not in err
+    assert "<testcase" not in err
+    assert str(tmp_path) not in err
     assert not (cmp_out / COMPARISON_JSON_FILE).exists()
     assert not (cmp_out / COMPARISON_MD_FILE).exists()
 
-    # analyze --compare-base -> AnalyzeError("evidence integrity failed: ..."), no report.md
+    # analyze --compare-base CLI -> exit 1, rel only, no sentinel/path, no report/summary
     an_out = tmp_path / "an_out"
-    with pytest.raises(AnalyzeError, match="evidence integrity failed:"):
+    rc2 = main(
+        [
+            "analyze",
+            "--run-dir",
+            str(target_dir),
+            "--compare-base",
+            str(tampered_base),
+            "--out",
+            str(an_out),
+            "--policy",
+            str(POLICY),
+            "--sanitizer-config",
+            str(SANITIZER),
+        ]
+    )
+    err2 = capsys.readouterr().err
+    assert rc2 == 1
+    assert f"evidence integrity failed: {rel}" in err2
+    assert sentinel not in err2
+    assert str(tmp_path) not in err2
+    assert not (an_out / REPORT_FILE).exists()
+    assert not (an_out / SUMMARY_FILE).exists()
+    assert not (an_out / COMPARISON_JSON_FILE).exists()
+
+    # Also verify direct API raises AnalyzeError with rel only
+    an_out2 = tmp_path / "an_out2"
+    with pytest.raises(AnalyzeError, match=f"evidence integrity failed: {rel}"):
         analyze_run(
             target_dir,
-            an_out,
+            an_out2,
             policy_path=POLICY,
             sanitizer_config=SANITIZER,
             compare_base=tampered_base,
         )
+    assert not (an_out2 / REPORT_FILE).exists()
+
+
+def test_c11_base_unlisted_file_fails_with_rel_only(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """FU-016 C: base collection.json missing from MANIFEST -> exit 1, rel only, no report."""
+    base_backup = _make_run(tmp_path / "ub_arch", run_id=311, created_at="2026-12-23T01:00:00Z")
+    target_dir = _make_run(tmp_path / "ut_arch", run_id=312, created_at="2026-12-23T02:00:00Z")
+
+    store_root = tmp_path / "base_unlisted"
+    import_backup(base_backup.parent.parent, RawStore(store_root), run_ids=[311])
+    rel = "runs/311/collection.json"
+    entries, _ = parse_manifest((store_root / MANIFEST_NAME).read_text(encoding="utf-8"))
+    entries.pop(rel)
+    (store_root / MANIFEST_NAME).write_bytes(render_manifest(entries).encode("utf-8"))
+    base_run = store_root / "runs" / "311"
+
+    an_out = tmp_path / "an_out"
+    rc = main(
+        [
+            "analyze",
+            "--run-dir",
+            str(target_dir),
+            "--compare-base",
+            str(base_run),
+            "--out",
+            str(an_out),
+            "--policy",
+            str(POLICY),
+            "--sanitizer-config",
+            str(SANITIZER),
+        ]
+    )
+    err = capsys.readouterr().err
+    assert rc == 1
+    assert f"evidence integrity failed: {rel}" in err
+    assert str(tmp_path) not in err
     assert not (an_out / REPORT_FILE).exists()
+    assert not (an_out / SUMMARY_FILE).exists()
+
+    cmp_out = tmp_path / "cmp_out"
+    rc_cmp = main(
+        [
+            "compare",
+            "--base-dir",
+            str(base_run),
+            "--target-dir",
+            str(target_dir),
+            "--out",
+            str(cmp_out),
+            "--policy",
+            str(POLICY),
+        ]
+    )
+    err_cmp = capsys.readouterr().err
+    assert rc_cmp == 1
+    assert f"evidence integrity failed: {rel}" in err_cmp
+    assert str(tmp_path) not in err_cmp
+    assert not (cmp_out / COMPARISON_JSON_FILE).exists()
+
+
+def test_c11_base_n3_directory_link_refused_with_rel_only(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """FU-016 C (N3 on base): junction/symlink inside base store -> exit 1, rel only, no report."""
+    b1 = _make_run(tmp_path / "n3_b1", run_id=321, created_at="2026-12-23T01:00:00Z")
+    b2 = _make_run(tmp_path / "n3_b2", run_id=322, created_at="2026-12-23T01:30:00Z")
+    target_dir = _make_run(tmp_path / "n3_t", run_id=323, created_at="2026-12-23T02:00:00Z")
+
+    store_root = tmp_path / "n3_store"
+    store = RawStore(store_root)
+    import_backup(b1.parent.parent, store, run_ids=[321])
+    import_backup(b2.parent.parent, store, run_ids=[322])
+
+    # Replace runs/321/artifacts/junit-frontend-1 with a link to runs/322/artifacts/junit-frontend-1
+    import shutil
+
+    victim = store_root / "runs" / "321" / "artifacts" / "junit-frontend-1"
+    other = store_root / "runs" / "322" / "artifacts" / "junit-frontend-1"
+    shutil.rmtree(victim)
+    _make_dir_link(victim, other)
+
+    rel = "runs/321/artifacts/junit-frontend-1/vitest.xml"
+    an_out = tmp_path / "an_out"
+    rc = main(
+        [
+            "analyze",
+            "--run-dir",
+            str(target_dir),
+            "--compare-base",
+            str(store_root / "runs" / "321"),
+            "--out",
+            str(an_out),
+            "--policy",
+            str(POLICY),
+            "--sanitizer-config",
+            str(SANITIZER),
+        ]
+    )
+    err = capsys.readouterr().err
+    assert rc == 1
+    assert f"evidence integrity failed: {rel}" in err
+    assert str(tmp_path) not in err
+    assert not (an_out / REPORT_FILE).exists()
+    assert not (an_out / SUMMARY_FILE).exists()
+
+
+def test_fu016_target_read_digests_and_input_digest_unchanged_by_comparator(
+    tmp_path: Path,
+) -> None:
+    """FU-016 C: used_check_cases does not expand read_digests; input_digest stays target-only."""
+    base_dir = _make_run(
+        tmp_path / "d_base", run_id=331, created_at="2026-12-23T01:00:00Z", head="a" * 40
+    )
+    target_files = rf.passing_files()
+    target_files["vitest.xml"].append(rf.Case(rf.VITEST_FILE, "SamplePage > extra_case"))
+    target_dir = _make_run(
+        tmp_path / "d_target",
+        run_id=332,
+        created_at="2026-12-23T02:00:00Z",
+        files=target_files,
+        head="b" * 40,
+    )
+
+    # 1. Direct RawStore check: read_digests() after judge == after judge + used_check_cases
+    store_root = tmp_path / "d_store"
+    store = RawStore(store_root)
+    import_backup(target_dir.parent.parent, store, run_ids=[332])
+    policy = load_policy(POLICY)
+    evidence = evidence_from_index(store, read_index(store, 332))
+    judge(policy, evidence)
+    digests_after_judge = dict(store.read_digests())
+    digest_after_judge = input_digest(digests_after_judge)
+
+    used_check_cases(policy, evidence)
+    assert dict(store.read_digests()) == digests_after_judge
+    assert input_digest(store.read_digests()) == digest_after_judge
+
+    # 2. analyze_run: target summary.json input_digest is identical with/without --compare-base,
+    #    and compare_base_input_digest is stored separately only when --compare-base is given.
+    no_cmp = analyze_run(
+        target_dir, tmp_path / "out_plain", policy_path=POLICY, sanitizer_config=SANITIZER
+    )
+    with_cmp = analyze_run(
+        target_dir,
+        tmp_path / "out_cmp",
+        policy_path=POLICY,
+        sanitizer_config=SANITIZER,
+        compare_base=base_dir,
+    )
+    assert no_cmp.summary["input_digest"] == with_cmp.summary["input_digest"]
+    assert "compare_base_input_digest" not in no_cmp.summary
+    assert with_cmp.summary["compare_base_input_digest"] != with_cmp.summary["input_digest"]
+    assert len(str(with_cmp.summary["compare_base_input_digest"])) == 64
 
 
 def test_c12_deterministic_bytes_on_repeated_compare(tmp_path: Path) -> None:

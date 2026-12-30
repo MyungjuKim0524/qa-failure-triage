@@ -672,3 +672,160 @@ def test_used_check_cases_reuses_latest_artifact_and_worst_by_key() -> None:
     cases = used_check_cases(policy, evidence)
     assert list(cases) == ["unit"]
     assert cases["unit"] == {"t::dup": TestStatus.ERROR, "t::ok": TestStatus.PASSED}
+
+
+def test_used_check_cases_matches_judge_artifact_and_omits_not_run_fail_closed() -> None:
+    """B-4: same artifact selection as judge(), and every NOT_RUN/rejected check is omitted."""
+    from qa_agent.rules.judge import judge
+
+    policy = Policy(
+        version="p-b4",
+        workflow="CI",
+        checks=(
+            CheckPolicy(
+                id="picked-attempt",
+                job="Backend",
+                tool=Tool.PYTEST,
+                artifact="junit-backend",
+                file="unit.xml",
+                required=True,
+            ),
+            CheckPolicy(
+                id="zero-cases",
+                job="Backend",
+                tool=Tool.PYTEST,
+                artifact="junit-zero",
+                file="zero.xml",
+                required=False,
+            ),
+            CheckPolicy(
+                id="all-skipped",
+                job="Backend",
+                tool=Tool.PYTEST,
+                artifact="junit-skip",
+                file="skip.xml",
+                required=False,
+            ),
+            CheckPolicy(
+                id="missing-req-mod",
+                job="Backend",
+                tool=Tool.PYTEST,
+                artifact="junit-mod",
+                file="mod.xml",
+                required=False,
+                required_modules=("tests/test_must_run.py",),
+            ),
+            CheckPolicy(
+                id="bad-xml",
+                job="Backend",
+                tool=Tool.PYTEST,
+                artifact="junit-bad",
+                file="bad.xml",
+                required=False,
+            ),
+            CheckPolicy(
+                id="expired-art",
+                job="Backend",
+                tool=Tool.PYTEST,
+                artifact="junit-exp",
+                file="exp.xml",
+                required=False,
+            ),
+        ),
+    )
+    store = {
+        # job.attempt == 2: -1 is earlier, -2 is selected, -02 is non-canonical, -3 is above job
+        ("junit-backend-1", "unit.xml"): (
+            b'<?xml version="1.0"?><testsuite tests="1">'
+            b'<testcase classname="t" name="from_attempt_1"/></testsuite>'
+        ),
+        ("junit-backend-2", "unit.xml"): (
+            b'<?xml version="1.0"?><testsuite tests="1">'
+            b'<testcase classname="t" name="from_attempt_2"/></testsuite>'
+        ),
+        ("junit-backend-02", "unit.xml"): (
+            b'<?xml version="1.0"?><testsuite tests="1">'
+            b'<testcase classname="t" name="non_canonical"/></testsuite>'
+        ),
+        ("junit-backend-3", "unit.xml"): (
+            b'<?xml version="1.0"?><testsuite tests="1">'
+            b'<testcase classname="t" name="above_job_attempt"/></testsuite>'
+        ),
+        ("junit-zero-1", "zero.xml"): b'<?xml version="1.0"?><testsuite tests="0"/>',
+        ("junit-skip-1", "skip.xml"): (
+            b'<?xml version="1.0"?><testsuite tests="1" skipped="1">'
+            b'<testcase classname="t" name="s"><skipped/></testcase></testsuite>'
+        ),
+        ("junit-mod-1", "mod.xml"): (
+            b'<?xml version="1.0"?><testsuite tests="1">'
+            b'<testcase classname="tests.test_other" name="ok"/></testsuite>'
+        ),
+        ("junit-bad-1", "bad.xml"): b"<testsuite><broken",
+    }
+    evidence = RunEvidence(
+        run_id=77,
+        source="github",
+        run_conclusion="success",
+        latest_attempt=2,
+        jobs={"Backend": JobFact(name="Backend", attempt=2, conclusion="success")},
+        artifact_status={
+            "junit-backend-1": "OK",
+            "junit-backend-2": "OK",
+            "junit-backend-02": "OK",
+            "junit-backend-3": "OK",
+            "junit-zero-1": "OK",
+            "junit-skip-1": "OK",
+            "junit-mod-1": "OK",
+            "junit-bad-1": "OK",
+            "junit-exp-1": "EXPIRED",
+        },
+        artifacts_expired=False,
+        read_file=lambda art, fn: store.get((art, fn)),
+    )
+    judged = judge(policy, evidence)
+    cases = used_check_cases(policy, evidence)
+
+    assert judged.verdict.verdict is Verdict.PASS
+    by_id = {c.check_id: c for c in judged.checks}
+    assert by_id["picked-attempt"].status is CheckStatus.PASS
+    for omitted in ("zero-cases", "all-skipped", "missing-req-mod", "bad-xml", "expired-art"):
+        assert by_id[omitted].status is CheckStatus.NOT_RUN
+        assert omitted not in cases
+    assert cases == {"picked-attempt": {"t::from_attempt_2": TestStatus.PASSED}}
+
+    # End-to-end with compare_runs: omitted optional NOT_RUN checks become base_check_unusable
+    target_cases = {
+        "picked-attempt": {"t::from_attempt_2": TestStatus.PASSED},
+        "zero-cases": {"z::t1": TestStatus.PASSED},
+    }
+    base_snap = RunSnapshot(
+        ref=RunRef(
+            run_id=77,
+            repo=REPO,
+            created_at=BASE_TS,
+            policy_version="p-b4",
+            verdict=judged.verdict.verdict,
+        ),
+        judged=judged,
+        cases_by_check=cases,
+    )
+    target_snap = _snapshot(
+        run_id=78,
+        created_at=TARGET_TS,
+        policy_version="p-b4",
+        cases_by_check=target_cases,
+        check_specs=(
+            ("picked-attempt", True, CheckStatus.PASS, None),
+            ("zero-cases", False, CheckStatus.PASS, None),
+            ("all-skipped", False, CheckStatus.NOT_RUN, "no_tests_executed"),
+            ("missing-req-mod", False, CheckStatus.NOT_RUN, "required_module_not_run"),
+            ("bad-xml", False, CheckStatus.NOT_RUN, "evidence_unreadable"),
+            ("expired-art", False, CheckStatus.NOT_RUN, "evidence_expired"),
+        ),
+        verdict=Verdict.PASS,
+    )
+    comp = compare_runs(base_snap, target_snap)
+    assert comp.comparison_verdict is ComparisonVerdict.INCOMPARABLE_PARTIAL
+    assert comp.counts[CaseChangeKind.ADDED] == 0
+    zero_cmp = {c.check_id: c for c in comp.checks}["zero-cases"]
+    assert zero_cmp.status is CheckComparisonStatus.BASE_CHECK_UNUSABLE
