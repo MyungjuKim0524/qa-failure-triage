@@ -55,6 +55,7 @@
 | SCAN-001 | T-404 보안 자동 검사(비밀·이력·추적 파일·의존성) | Main | L3 | 차단 0, AC-043 오너 확인 PASS | 최종 독립 검수에 묶음(DEC-048) |
 | REV-039 | 최종 독립 검수(DEC-048 3): T-209 결과(L3)·T-403 RESULTS·T-404 SCAN-001·T-402 README | M+R | L3 | REVISE(blocker 0, should-fix 3 문구만, nit 6), 수치 전부 재현 → 1회차 문구 수정 `b6d6863` → 좁힌 재검수 **PASS**(blocker 0, should-fix 0, 상태 nit 3) | PR #104·#105, `6319b68`, `b6d6863` |
 | MEAS-006 | T-402 실시간 데모 녹화(합성 run 1건, v0.2) | U + Main | L2 | 200 ACCEPTED, 판정 불변, 누출 패턴 0, `examples/demo/` 공개 | N/A(문서 기록) |
+| REV-040 | FU-016(Q01a) 읽기 시 증적 해시 검증(`raw_store.py`·`report/cli.py`, DEC-050) | A | L3 | **PASS**(blocker 0, should-fix 0, nit 3), 골든 20/20 동일·탐침 14/14, push CI 52824454898 success(POSIX symlink 통과), 오너 확인(2026-12-31) → 병합 | PR #114 |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
 
 ## 공통 조건 (REV-001~003)
@@ -2118,6 +2119,31 @@
 - **증거**: `D:\dev-tmp\review-final\REVIEW-report.md`와 탐침 파일들(저장소 밖)
 - **Main 처리(2026-12-28)**: SF-1~3과 N-1~N-5를 같은 브랜치 문구로 고쳤다(README·RESULTS·VERIFICATION MEAS-004·SCAN-001). N-6은 검수 지시 기대값 정정이라 HANDOFF에만 반영했다. AC-043은 오너가 2026-12-28 확인했다(SCAN-001). 좁힌 재검수는 문구 diff만 본다
 - **좁힌 재검수(2026-12-28, 같은 검수자)**: **PASS**. `6319b68..b6d6863`은 문서 5개뿐이고 코드 변경 0이다. SF-1~3·N-1~N-5가 의도대로 반영됐고 수치(0.10·0.10·0.07, 0.63, dev 27·test 165 ACCEPTED)가 맞다. REV-039 본문은 초안과 같다. 상태 nit 3(CURRENT_STATE 남은 일 중복·GT-REAL 0.11, MEAS-004·TASKS 행 상태, README 상태 줄)은 병합 때 Main이 고쳤다. 보고 `D:\dev-tmp\review-final\recheck\REVIEW-report.md`
+
+## REV-040 FU-016(Q01a) 읽기 시 증적 해시 검증 L3 독립 검수 (DEC-050)
+- **일자·세션**: 2026-12-31, REVIEW, Opus 5.5. 구현 세션과 분리된 새 세션이다. 대상 `06c970d..f6ff01d`(브랜치 `s-a/fu-016-rawstore-read-verify`)이고, 대상 커밋만 담은 검수 worktree `D:\QA_agent_wt\review-fu016`에서 `qa_agent.__file__`가 그 worktree를 가리키는지 확인한 뒤 돌렸다. 외부 LLM 호출 0, GitHub 쓰기 0. `evidence-archive/`는 읽기만 했다(`git status` 변경 0)
+- **판정**: **PASS**(blocker 0, should-fix 0, nit 3). 병합 조건: push CI 성공(POSIX symlink 테스트 2건이 Linux에서 skip 없이 통과)과 오너 확인
+- **CI 증거(2026-12-31)**: push CI run 52824454898 success(Linux, JUnit 3457건 failures 0·errors 0, 링크 테스트 4건 skip 없이 통과). `test_n3_file_symlink_inside_store_is_refused`·`test_n3_symlink_escaping_store_root_is_refused`·`test_n3_intermediate_dir_link_inside_store_is_refused_even_with_matching_bytes`·`test_store_opened_through_parent_link_still_reads_clean_files` 통과. 오너가 2026-12-31 병합을 확인했다(PR #114)
+- **원래 요구 대비(DEC-050 1·2, TASKS FU-016 ①~⑥)**
+  - ① `read_bytes`: `_path` 검사 → MANIFEST 미등재면 `RawStoreError("not in manifest: <rel>")` → 한 번 읽은 `data`의 SHA-256 비교(불일치 `TamperedFileError`) → 같은 `data` 반환. 옵션 없음. 실패한 읽기는 `read_digests`에 남지 않는다
+  - ② `_path`: `resolve()` 실패·root 밖·`root.resolve() / rel != path.resolve()`·구성요소별 `is_symlink`/`is_junction`이면 거부. `verify_manifest`도 같은 규칙으로 강화. `exists`는 존재 확인만(링크면 예외로 실패 닫힘)
+  - ③ `input_digest` = `render_manifest(read_digests)`의 SHA-256. 리포트 본문 불변(아래 골든)
+  - ④ `analyze`: `_load_run`(색인·합본/step 로그), Judge·Classifier 입력, PackBuilder 구간의 `RawStoreError`를 `AnalyzeError("evidence integrity failed: <rel>")`로 바꿔 exit 1, `report.md` 미생성. `rel`이 없는 오류(깨진 MANIFEST)는 예외 이름만 낸다. `db rebuild`는 `store/cli.py`가 `RawStoreError`를 run 단위 실패로 센다(exit 1). 평가 실행기는 `load_facts`의 `RunRefError` 변환과 케이스 단위 `except Exception`으로 기록하고 계속한다
+  - ⑤ 허용 경로: `raw_store.py`·`report/cli.py`·`tests/unit/collect|report|store`만 바뀌었다. Judge·Classifier·가드레일 코드 변경 0
+  - 판정 경로에서 store 바이트를 읽는 곳(`run_loader.read_file`, `read_index`, `_step_files`, 합본 로그, `eval/runs.py`, `store/repository.py`·`rebuild.py`)은 모두 `RawStore.read_bytes`를 거친다. Judge·Classifier·PackBuilder에 이 예외를 삼키는 넓은 `except`가 없다
+- **재실행 결과(검수자)**
+  - `ruff check .` 통과. `ruff format --check`의 6개 파일(`collector.py`·`github_client.py`와 그 테스트)은 이 diff 밖의 기존 상태이고 CI 게이트가 아니다
+  - pytest 전체(작업 트리 `D:\QA_agent`, Windows, Python 3.12.10, DB 없음): **3431 passed, 26 skipped**. 검수 worktree에서는 3426 passed, 5 failed, 26 skipped였다. 실패 5건은 모두 하위 프로세스 import 격리 테스트(`test_report_readonly.py` 4, `test_rules_imports.py` 1)이고, 자식 프로세스가 worktree 대신 venv editable 경로를 import해 `origin`이 `ROOT/src` 밖이라 난 환경 차이다(이 diff가 바꾸지 않은 파일, FOUNDATION B-2의 worktree 전용 venv를 만들지 않음)
+  - 새 테스트 2개 파일: 27 passed, 2 skipped(POSIX `os.symlink` 권한 WinError 1314 → Linux CI 대상)
+  - **골든 회귀(독립 재실행)**: 보관본 20 run을 `06c970d` 소스와 `f6ff01d` 소스로 `--llm none` analyze. `summary.json`은 `input_digest`(64자) 추가 외 모든 키·값이 같고 `report.md`가 바이트 단위로 같다(차이 0/20, 판정 PASS 12·FAIL 5·UNSTABLE 1·BLOCKED 1 등 그대로). 실행 시간은 다른 작업과 동시에 돌아 비교값으로 쓰지 않는다(구현 측정 `17.018s → 35.204s` 유지)
+  - `verify-archive evidence-archive`: 145 OK(UNLISTED `artifacts.log` 20은 설계상 manifest 밖)
+  - **우회 탐침 14/14 기대대로**(합성 store, `D:\dev-tmp\fu016-review\probes.py`): 같은 크기 바이트 변조, 같은 내용 디렉터리 junction, run 폴더 junction(`read_bytes`·`exists`), root 밖 `runs` junction(`path escapes`, `verify_manifest` 실패), root 자체가 junction(허용), 다른 내용 하드링크, NTFS ADS `:`·`..` rel(`UnsafeArchiveError`), 대문자 rel(미등재), 0바이트 절단, 실패한 읽기의 digest 미기록, 파일 없음 `exists=False`
+- **nit(차단 아님, 후속 후보)**
+  - N-1: `report/cli.py` `_peek_repo`(`--diff-source github`의 저장소 이름)와 `eval/runner.py` dev 적격 검사가 `collection.json`을 RawStore 밖에서 직접 읽는다. 판정 입력은 아니며 같은 실행의 `_load_run`·`load_facts`가 검증한다. 최악은 변조 색인이 GitHub 읽기 대상 저장소를 바꾼 뒤 analyze가 exit 1로 끝나는 것이다
+  - N-2: 읽기마다 구성요소별 `is_symlink`/`is_junction`과 전체 해시를 하므로 analyze 시간이 약 2배다(구현 측정). 목표값이 없어 기록만 한다
+  - N-3: 링크가 있는 rel에서 `exists()`가 False가 아니라 `TamperedFileError`를 낸다. 실패 닫힘이라 의도에 맞고 analyze는 exit 1이다. 문서(ARCHITECTURE "존재 확인만 유지")와 표현만 다르다
+- **미검증**: 평가 33 run 골든(로컬 lab store 없음), PostgreSQL 통합 24건(`QA_DATABASE_URL` 미설정), MANIFEST까지 다시 쓴 변조(설계상 한계, DEC-050)
+- **증거**: `D:\dev-tmp\fu016-review\`(골든 출력 `out-base`·`out-head`, `cmp.py`, `probes.py`, 저장소 밖)
 
 ## MEAS-006 T-402 실시간 데모 녹화 (합성 run 1건, v0.2, DEC-046)
 - **실행**: 오너가 2026-12-28 05:43 KST에 데모 블록(`D:\dev-tmp\demo\demo-owner-block.ps1`, DEPLOYMENT 10-3 기반, PS 5.1 파서 오류 0, `--llm fake` 리허설 통과)을 장면별로 붙여 넣으며 화면을 녹화했다. 실제 전송은 합성 run 9000001(ROLE SYNTHETIC) 1건이다. GT-REAL·보관본 run은 쓰지 않았다

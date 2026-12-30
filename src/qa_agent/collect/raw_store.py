@@ -34,6 +34,10 @@ _CHUNK = 1024 * 1024
 class RawStoreError(Exception):
     """Base error for RawStore."""
 
+    def __init__(self, message: str, *, rel: str | None = None) -> None:
+        super().__init__(message)
+        self.rel = rel
+
 
 class ImmutableConflictError(RawStoreError):
     """A different content was offered for a path that already holds evidence."""
@@ -83,6 +87,21 @@ def render_manifest(entries: Mapping[str, str]) -> str:
     return "".join(f"{entries[p]} *{p}\n" for p in sorted(entries))
 
 
+def input_digest(read_digests: Mapping[str, str]) -> str:
+    """SHA-256 of the sorted ``<sha256> *<rel>`` lines actually read from a store."""
+    return sha256_bytes(render_manifest(read_digests).encode("utf-8"))
+
+
+def _has_link(root: Path, rel: str) -> bool:
+    """True when any path component of ``rel`` under ``root`` is a symlink or junction."""
+    cur = root
+    for part in Path(rel).parts:
+        cur = cur / part
+        if cur.is_symlink() or (hasattr(cur, "is_junction") and cur.is_junction()):
+            return True
+    return False
+
+
 @dataclass
 class VerifyReport:
     checked: int = 0
@@ -116,7 +135,16 @@ def verify_manifest(root: Path, *, strict: bool = False) -> VerifyReport:
     for rel, expected in sorted(entries.items()):
         path = root / rel
         report.checked += 1
-        if path.is_symlink() or not path.resolve().is_relative_to(root_resolved):
+        try:
+            actual = path.resolve()
+        except (OSError, RuntimeError):
+            report.mismatched.append(rel)
+            continue
+        if (
+            _has_link(root, rel)
+            or not actual.is_relative_to(root_resolved)
+            or actual != root_resolved / rel
+        ):
             report.mismatched.append(rel)
         elif not path.is_file():
             report.missing.append(rel)
@@ -144,6 +172,7 @@ class RawStore:
         self.root = root
         self._manifest_path = root / MANIFEST_NAME
         self._entries: dict[str, str] = {}
+        self._read_digests: dict[str, str] = {}
         if self._manifest_path.is_file():
             entries, malformed = parse_manifest(self._manifest_path.read_text(encoding="utf-8"))
             if malformed:
@@ -154,11 +183,23 @@ class RawStore:
     def entries(self) -> dict[str, str]:
         return dict(self._entries)
 
+    def read_digests(self) -> dict[str, str]:
+        """Manifest-verified ``{rel: sha256}`` read through ``read_bytes`` on this instance."""
+        return dict(self._read_digests)
+
     def exists(self, rel: str) -> bool:
         return rel in self._entries and self._path(rel).is_file()
 
     def read_bytes(self, rel: str) -> bytes:
-        return self._path(rel).read_bytes()
+        path = self._path(rel)
+        expected = self._entries.get(rel)
+        if expected is None:
+            raise RawStoreError(f"not in manifest: {rel}", rel=rel)
+        data = path.read_bytes()
+        if sha256_bytes(data) != expected:
+            raise TamperedFileError(f"stored file differs from manifest: {rel}", rel=rel)
+        self._read_digests[rel] = expected
+        return data
 
     def list_prefix(self, prefix: str) -> list[str]:
         return sorted(p for p in self._entries if p.startswith(prefix))
@@ -231,8 +272,16 @@ class RawStore:
     def _path(self, rel: str) -> Path:
         safe_relpath(rel)
         path = self.root / rel
-        if not path.resolve().is_relative_to(self.root.resolve()):
-            raise RawStoreError(f"path escapes store root: {rel}")
+        root_resolved = self.root.resolve()
+        expected = root_resolved / rel
+        try:
+            actual = path.resolve()
+        except (OSError, RuntimeError):
+            raise TamperedFileError(f"link in store: {rel}", rel=rel) from None
+        if not actual.is_relative_to(root_resolved):
+            raise RawStoreError(f"path escapes store root: {rel}", rel=rel)
+        if _has_link(self.root, rel) or actual != expected:
+            raise TamperedFileError(f"link in store: {rel}", rel=rel)
         return path
 
     @staticmethod

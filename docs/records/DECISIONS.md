@@ -923,3 +923,20 @@
 - **결정**(오너 2026-12-28, Main 추천 채택): `pip-audit`을 저장소 밖 venv에만 설치해 프로젝트 venv의 고정 버전 목록을 한 번 검사한다. 프로젝트 의존성·CI는 바꾸지 않는다. 외부로는 패키지 이름·버전만 간다(PyPI·OSV 취약점 DB)
 - **대안**: (a) Dependabot 알림 켜기: 원격 저장소 설정 변경이고 결과 시점이 불확실 (b) 생략: AC-044 BLOCKED. (c) 이번 안
 - **영향**: CI 게이트(T-404a)는 여전히 하지 않는다. 재현 명령은 SCAN-001
+
+## DEC-050 Q01 증적 무결성 착수 및 변조 처리·가드레일 잔여 한계 시점(D1·D2) — 오너 결정
+- **연결**: BL-035(REV-034 PE-1), BL-034·BL-020·BL-005, PRD AC-002·AC-004, DEC-001, TASKS FU-016·FU-017, ARCHITECTURE `collect/raw_store.py`·`report/cli.py`
+- **문제**: `RawStore.read_bytes`가 MANIFEST 포함 여부와 내용 SHA-256을 검증하지 않고, `_path`가 store 내부의 다른 run을 가리키는 Windows junction을 허용한다(BL-035). 변경 전 코드(`06c970d`)에서 실패한 수집 run의 JUnit `<failure>`와 `collection.json`의 job·run 결론을 함께 바꾸면 `analyze`가 `PASS`로 판정함을 실증했다(N2b). 후속 Comparator(Q02)는 두 run을 읽으므로 읽기 무결성이 선행되어야 한다. 한편 가드레일 잔여 한계(BL-034·020·005)는 be-myagent 배포 중지·키 폐기 상태로 외부 전송이 0건이라 착수 시점을 분리해 정할 필요가 있다.
+- **결정**(오너 2026-12-31, 추천안 채택)
+  1. **Q01a(FU-016) 착수 승인(L3)**: `RawStore.read_bytes`가 항상 MANIFEST 항목 여부와 단일 읽기 바이트의 SHA-256을 검증하고(옵션 없음, 실패 닫힘), `_path`가 `root.resolve() / rel == path.resolve()` 비교로 경로 중간·끝의 junction·symlink를 거부한다. `exists`는 기존대로 존재 확인만 유지한다. `analyze`의 `summary.json`에 실제 읽은 파일들의 해시 묶음(`input_digest`: 정렬된 `<sha256> *<rel>` 줄들의 SHA-256)을 기록한다. 리포트 본문 형식(AC-026)은 바꾸지 않는다.
+  2. **D1 = (a) 변조 탐지 시 `analyze` 중단·exit 1·`report.md` 미생성**: `TamperedFileError`·`not in manifest`·링크 거부를 `AnalyzeError("evidence integrity failed: <rel>")`로 바꿔 exit 1로 중단하고 `report.md`를 쓰지 않는다. 백업 경로(`import_backup` 실패 → exit 1)와 같은 규칙이며, 변조는 CI 테스트 상태가 아니라 저장소 무결성 사고다. `rel`은 안전 경로만 출력하고 파일 내용은 출력하지 않는다. `db rebuild`는 해당 run만 실패로 세고 exit 1(일부 실패), 평가 실행기는 오류로 기록하고 계속한다.
+  3. **D2 = Q01b(FU-017)는 외부 LLM 호출 재개 직전으로 보류**: BL-034(PEM 개인키)·BL-020(출력 JSON 중복 키)·BL-005(`[MASKED:*]` 라벨 제한)는 `TASKS.md`에 `FU-017`(L3)로 기록만 해 두고 지금은 구현하지 않는다.
+  4. **설계 초안 폴더**: `qa-q01-q02-design-20261231/`는 로컬 참고용으로 유지하고 커밋하지 않는다.
+- **대안 비교**
+  - D1 (b) BLOCKED 리포트 생성(`evidence_tampered`): 변조를 CI 판정 사유와 섞어 버리고 백업 경로와 일관성이 깨진다.
+  - 읽기 검증 대안 (b) `analyze` 시작 때 `verify_manifest(strict=True)` 1회 실행: 검사-사용 간 TOCTOU가 남고 `rebuild`·`eval` 호출부를 따로 막아야 한다.
+  - 대안 (c) 현행 유지: 후속 Q02에서 미검증 표면이 두 배가 된다.
+- **영향 및 한계**
+  - Judge·Classifier·가드레일 코드는 건드리지 않는다. 기존 보관본 20 run 골든 출력(`verdict`·`checks`·`clusters`·`report_sha256`)이 유지되어야 하며 `summary.json`에 `input_digest`만 추가된다.
+  - **한계**: MANIFEST 자체를 파일과 함께 다시 쓰는 변조는 서명/외부 기준점이 없는 로컬 store 특성상 탐지할 수 없다(`input_digest`로 재실행 간 입력 비교만 완화).
+  - L3 Task이므로 완료 전 새 세션 독립 검수가 필수다.
