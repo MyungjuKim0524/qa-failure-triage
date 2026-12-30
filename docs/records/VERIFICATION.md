@@ -56,7 +56,8 @@
 | REV-039 | 최종 독립 검수(DEC-048 3): T-209 결과(L3)·T-403 RESULTS·T-404 SCAN-001·T-402 README | M+R | L3 | REVISE(blocker 0, should-fix 3 문구만, nit 6), 수치 전부 재현 → 1회차 문구 수정 `b6d6863` → 좁힌 재검수 **PASS**(blocker 0, should-fix 0, 상태 nit 3) | PR #104·#105, `6319b68`, `b6d6863` |
 | MEAS-006 | T-402 실시간 데모 녹화(합성 run 1건, v0.2) | U + Main | L2 | 200 ACCEPTED, 판정 불변, 누출 패턴 0, `examples/demo/` 공개 | N/A(문서 기록) |
 | REV-040 | FU-016(Q01a) 읽기 시 증적 해시 검증(`raw_store.py`·`report/cli.py`, DEC-050) | A | L3 | **PASS**(blocker 0, should-fix 0, nit 3), 골든 20/20 동일·탐침 14/14, push CI 52824454898 success(POSIX symlink 통과), 오너 확인(2026-12-31) → 병합 | PR #114 |
-| REV-041 | T-303(Q02) CI Run Comparator(`rules/compare.py`·`report/cli.py`, DEC-051) | A | L2 + 독립 검수 | **REVISE**(blocker 0, should-fix 1, nit 3) → 사용자 지시로 검수 세션이 같은 브랜치에 1회차 수정 → 새 세션 재검수(REV-042) 대기 | 미병합 |
+| REV-041 | T-303(Q02) CI Run Comparator(`rules/compare.py`·`report/cli.py`, DEC-051) | A | L2 + 독립 검수 | **REVISE**(blocker 0, should-fix 1, nit 3) → 사용자 지시로 검수 세션이 같은 브랜치에 1회차 수정 → REV-042 PASS | 미병합 |
+| REV-042 | T-303(Q02) REVISE 1회차 재검수(SF-1 AC-024 스냅숏·N-1~N-3, DEC-051) | A | L2 + 독립 검수 | **PASS**(blocker 0, should-fix 0, nit 1 [RN-1]), 탐침 5/5·변이 R1~R15·S1a KILLED, 골든 20/20 동일 | 미병합(push CI 대기) |
 | REV-050 | FU-018(BL-034) PEM 개인키 마스킹(`detectors.py`, DEC-052) | B | L3 | **REVISE**(blocker 0, should-fix 1, nit 3) → 1회차 수정 `c78f79b`(검수 세션, 사용자 지시) → 새 세션 L3 좁힌 재검수 REV-051 **PASS** | PR #117 |
 | REV-051 | FU-018 REV-050 1회차 수정(`c78f79b`) L3 좁힌 재검수 | B | L3 | **PASS**(blocker 0, should-fix 0, nit 1), 투포인터 동치 0/20000 불일치·선형 확인, pytest 3467 passed, push CI 52909884882 success(격리 5·POSIX symlink 2 통과) | PR #117 |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
@@ -2177,6 +2178,27 @@
 - **미검증**: 평가 33 run 골든(로컬 lab store 없음), PG 통합 24건(`QA_DATABASE_URL` 미설정), Linux CI(POSIX symlink 2건, 브랜치 미push), C14 실데이터(DEC-051 D6 a→c 폴백, lab 아티팩트 만료). C1 테스트는 `evidence-archive/`가 없는 CI에서 skip된다(로컬 CLI 재실행으로 확인)
 - **문서 정합성 메모(병합 전 Main)**: README에 `qa-agent compare`·`analyze --compare-base` 사용법이 없다(사용자 영향 변경). PASS 뒤 Main이 승인 범위에서 갱신한다. RESULTS "Comparator 사후 적용" 절(설계 §9)은 평가 33 run이 없어 수치를 낼 수 없으므로, 따로 정하기 전에는 추가하지 않는다
 - **증거**: `D:\dev-tmp\rev041\`(C1 `c1/`, 골든 `g-main`·`g-head`·`g-head2`·`g-cmp`·`g-cmp2`, `golden.sh`, `mutate.py`, `mutants.txt`, `probes/probe_snapshot.py`, 저장소 밖)
+
+## REV-042 T-303(Q02) REVISE 1회차 재검수 (DEC-051)
+- **일자·세션**: 2026-12-31, REVIEW, Gemini Pro 새 세션(구현 세션 및 REV-041 1회차 수정 세션과 분리). 코드·설정은 읽기 전용으로 검수했고 제품 코드·테스트는 수정하지 않았다. 외부 LLM 호출 0. `evidence-archive/`는 읽기만 했고 `git status` 변경 0이다
+- **대상**: 브랜치 `s-a/t-303-comparator`, 기준 `origin/main` `a74c501` → 제출본 `da94e86` → 1회차 수정 `1add346` + 기록 `6af5957`(총 16파일, 1회차 코드·테스트 변경은 `report/cli.py` +8/−3, `test_compare_cli.py` +39, `test_compare.py` +81로 모두 T-303 허용 경로). `rules/judge.py`는 `a74c501` 대비 `+33/−0` 추가 전용(`used_check_cases`만) 유지. `qa_agent.__file__`이 작업 트리 `D:\QA_agent\src\qa_agent\__init__.py`를 가리킴을 확인했다
+- **판정**: **PASS**(blocker 0, should-fix 0, nit 1 [RN-1]). 병합 조건: push CI 성공(Linux에서 POSIX symlink 테스트 포함), README `compare` 사용법 반영(Main), 오너 확인
+- **SF-1·N-1~N-3 해소 확인**
+  - **SF-1(AC-024 스냅숏 구간 복원)**: `analyze_run`에서 `decided = copy.deepcopy((judged, classification))`이 `judge`·`classify`·`used_check_cases` 직후, `PackBuilder`·`diff_source` **이전** 원래 위치로 복원됐다. 비교 결과는 계산 직후 `decided_comparison = copy.deepcopy(comparison)`으로 별도 스냅숏을 뜨고, LLM 단계 뒤 `(judged, classification) != decided or comparison != decided_comparison`으로 둘 다 검증한다. `test_ac024_verdict_change_during_pack_build_is_refused`는 `--compare-base` 없음·있음 양쪽에서 `AnalyzeError`와 출력 3종(`report.md`·`summary.json`·`comparison.json`) 미생성을 검증한다
+  - **N-1~N-3**: `test_compare.py`의 3개 테스트가 각각 `ERROR→PASSED`·`FAILED→SKIPPED` 순서(`R9`), `EXPIRED` 등재 + 파일 존재 시 생략(`R8`), `NOT_RUN`/`N/A` target에 cases 주입 시 미비교(`R12`)를 고정한다
+- **재실행 결과(독립 검수자, Windows, Python 3.12.10, DB 없음)**
+  - `ruff check .` 통과. 변경 Python 파일 10개 `ruff format --check` 통과
+  - `qa-agent verify-archive evidence-archive`: 145 OK(UNLISTED `artifacts.log` 20건은 설계상 manifest 밖)
+  - pytest 전체(`pytest -q -p no:cacheprovider tests`): **3502 passed, 31 skipped**(PG 통합 24 + 샌드박스 Windows 링크 권한 7; 총 3533건, 실패 0). 비교기·격리 묶음(`test_compare.py`·`test_compare_cli.py`·`test_rules_imports.py`·`test_report_readonly.py`): 211 passed, 1 skipped(`mklink /J` 권한 — Linux CI에서 POSIX symlink로 검증)
+  - **SF-1 / AC-024 탐침 5/5 DETECTED**(실제 보관본 `50028571454` + `50027604484`, `D:\dev-tmp\rev041\probes\probe_snapshot.py` 원문 확인 후 동등 탐침 `P1a`와 강화 탐침 4종을 격리 임시 폴더에서 재실행): `P1a`(PackBuilder 중 `verdict` 변조, 비교 없음), `P1b`(동일, `--compare-base` 있음), `P1c`(PackBuilder 중 `verdict.reasons` 리스트 변조), `P1d`(`compare_runs` 중 `judged` 변조), `P1e`(LLM 단계 중 `comparison.counts` dict 변조) 모두 `AnalyzeError` 발생 및 출력 파일 0건
+  - **C1(AC-016) CLI 재실행**: `qa-agent compare` `50027604484` → `50028571454` rc 0, `REGRESSION`, `NEW_FAILURE` 1건(Vitest `MessageOperationsPage > opens the class being worked on in another screen`), 나머지 분류 0, gate `FAIL`(judge `FAIL`)
+  - **변이 17종(격리 사본 `src` + `PYTHONPATH` 확인)**: **16/17 KILLED** — REV-041 `R1`~`R15` 전원(이전 생존 `R8`·`R9`·`R12` 포함) KILLED, SF-1 되돌림(`S1a`: `decided`를 PackBuilder 뒤로 이동) KILLED, `S1b`(`or comparison != decided_comparison` 제거) 1건만 SURVIVED(아래 RN-1)
+  - **골든 회귀(독립 재실행)**: `git archive a74c501 src`와 현재 `HEAD`로 보관본 20 run `--llm none` analyze 비교 — `report.md`·`summary.json` 바이트 차이 **0/40**
+  - **보안·개인정보 스캔(`a74c501..HEAD` 추가 줄)**: 토큰·API 키·PEM·이메일·Windows 사용자 경로·전화번호·Bearer·URL 자격증명 패턴 전부 0건, 4개 커밋 작성자 모두 GitHub noreply 확인
+- **nit(차단 아님)**
+  - **RN-1**: `report/cli.py`의 `or comparison != decided_comparison`을 지우는 변이(`S1b`)가 기존 테스트에서 살아남는다(`test_ac024_llm_cannot_alter_comparison_or_gate`는 정상 `FakeProvider`만 써서 `comparison`을 직접 변조하지 않는다). 다만 런타임 방어 자체는 `P1e` 탐침으로 검증했다(차단 사유 아님)
+- **미검증**: Linux CI(POSIX symlink 7건, push 후 확인), 평가 33 run 골든(로컬 lab store 부재), PG 통합 24건(`QA_DATABASE_URL` 미설정), C14 실데이터(DEC-051 D6 a→c 폴백)
+- **남은 작업(Main)**: push CI 확인 → `README.md` `compare`·`analyze --compare-base` 사용법 반영 → 오너 확인 후 `main` 병합
 
 ## REV-050 FU-018(BL-034) PEM 개인키 마스킹 L3 독립 검수 (DEC-052)
 - **일자·세션**: 2026-12-31, REVIEW, Gemini Pro 새 세션(구현 세션과 분리). 대상은 `origin/main`(`2062b14`)`..origin/s-b/fu-018-pem-mask`(`fcf86c1`, 9파일 +360/−7)이다. 원래 요구는 DEC-052 1~4, TASKS `FU-018` ①~③, PRD PRIV-001·PRIV-002·AC-034, SECURITY S7이다. `D:\QA_agent` 작업 트리(Q02 사용 중)는 건드리지 않고 별도 detached worktree `D:\QA_agent_wt\review-fu018`(`fcf86c1`)와 `D:\QA_agent_wt\review-fu018-base`(`2062b14`)에서 `qa_agent.__file__` 경로를 확인한 뒤 검수했다. 외부 LLM 호출 0, GitHub 쓰기 0, `evidence-archive/` 읽기 전용(`verify-archive` 145 OK), 합성 난수 본문·조합 머리줄만 사용했다(REV-041~049는 Q02용으로 비워 둠)
