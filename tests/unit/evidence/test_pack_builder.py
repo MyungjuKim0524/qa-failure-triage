@@ -1422,3 +1422,34 @@ def test_fu013_a_window_near_the_first_line_starts_at_line_1(total, at, window) 
     assert log.source.endswith(f"#L{window[0]}-L{window[1]}")
     assert assert_numbers_match_text(log, total, marks) == window
     assert log.text.splitlines()[0] == "output line 1"  # the first printed line is in the window
+
+
+# ============================================== FU-018 PEM key cut by the log window (DEC-052)
+def test_a_private_key_cut_by_the_log_window_does_not_reach_the_pack() -> None:
+    """The window is cut before masking: here it starts inside the key body, so the BEGIN line
+    is not in the pack. No body line may survive and the ``#L`` range must stay exact."""
+    import base64
+    import random
+
+    data = base64.b64encode(random.Random(7).randbytes(2350)).decode("ascii")
+    key_body = [
+        data[i : i + 64] for i in range(0, len(data), 64)
+    ]  # 49 lines, longer than the window
+    dash = "-" * 5
+    end = f"{dash}END RSA PRIVATE KEY{dash}"
+    ev, judged, clusters = step_cluster_run()
+    step = next(c for c in clusters if c.kind is ClusterKind.STEP)
+    lines = [f"line {i}" for i in range(1, 81)] + [f"{dash}BEGIN RSA PRIVATE KEY{dash}"]
+    lines += key_body + [end, "Error: exit 1"]  # the 30-line tail starts in the body
+    logs = {("Backend", step.test_key.split("::")[2]): lines}
+    built = builder(standard_diff()).build(
+        step, evidence=ev, judged=judged, change=CHANGE, step_logs=logs
+    )
+    (log,) = [e for e in built.pack.evidence if e.kind is EvidenceKind.LOG_EXCERPT]
+    assert log.source == f"log:Backend/Run integration tests#L{len(lines) - 29}-L{len(lines)}"
+    rows = log.text.split("\n")
+    assert len(rows) == 30 and rows[-1] == "Error: exit 1"
+    assert rows[:-1] == ["[MASKED:PRIVATE_KEY]"] * 29  # body tail + END, line by line
+    dumped = built.pack.model_dump_json()
+    assert not any(line in dumped for line in key_body)
+    assert SANITIZER.detect(dumped) == []

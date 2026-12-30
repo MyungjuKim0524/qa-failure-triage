@@ -40,6 +40,7 @@ class DetectorKind(StrEnum):
     RRN = "RRN"
     PHONE = "PHONE"
     SECRET_KV = "SECRET_KV"
+    PRIVATE_KEY = "PRIVATE_KEY"
 
 
 MARKER_RE = re.compile(r"\[MASKED:[A-Z_]+\]")
@@ -94,6 +95,9 @@ class Detector:
     # ``pattern`` is kept with them: one marker after merging, but as many residual
     # findings as overlap (two or more).
     extra: re.Pattern[str] | None = None
+    # Span finder for a rule one regex match cannot express (PEM blocks, FU-018). It returns
+    # sorted, disjoint ``(start, end)`` spans and replaces ``pattern`` scanning.
+    spans: Callable[[str], list[tuple[int, int]]] | None = None
 
     def _span(self, m: re.Match[str]) -> tuple[int, int]:
         if isinstance(self.group, int):
@@ -118,6 +122,12 @@ class Detector:
 
     def find(self, text: str) -> list[Finding]:
         markers = marker_spans(text)
+        if self.spans is not None:
+            return [
+                Finding(self.kind, start, end)
+                for start, end in self.spans(text)
+                if start < end and not _covered(start, end, markers)
+            ]
         found = self._scan(self.pattern, text, markers)
         if self.extra is None:
             return found
@@ -414,11 +424,83 @@ def secret_env_detector(values: Iterable[str]) -> Detector | None:
     return Detector(DetectorKind.SECRET_ENV_VALUE, re.compile(alternation))
 
 
+# ------------------------------------------------------------------ PEM private keys
+# FU-018, DEC-052. PackBuilder cuts a log window before masking, so a key can arrive without
+# its armor lines: body + END, or body only. Blocks, in order within one string:
+#   1. BEGIN .. the first END after it      2. BEGIN without END .. end of text
+#   3. END without an open BEGIN: end of the previous block (or text start) .. END
+#   4. outside blocks, 3+ consecutive base64 body lines (60-76 characters, not pure lowercase
+#      hex) and the short base64 line right after them (a cut or final body line)
+# Every line of a block is masked on its own, so line counts and ``#L`` ranges survive.
+_PEM_ARMOR = re.compile(r"-----(BEGIN|END) [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----")
+_PEM_QUOTE = r"[ \t\"']*+"
+_PEM_TRAIL = r"[ \t\"',]*+"
+_PEM_BODY_LINE = re.compile(
+    _PEM_QUOTE + r"(?![0-9a-f]++" + _PEM_TRAIL + r"$)[A-Za-z0-9+/]{60,76}={0,2}" + _PEM_TRAIL
+)
+_PEM_TAIL_LINE = re.compile(_PEM_QUOTE + r"[A-Za-z0-9+/]{1,76}={0,2}" + _PEM_TRAIL)
+PEM_MIN_BODY_LINES = 3
+
+
+def _pem_lines(text: str) -> list[tuple[int, int]]:
+    """``(start, end)`` of every line, without its newline and a trailing carriage return."""
+    out: list[tuple[int, int]] = []
+    start = 0
+    for line in text.split("\n"):
+        end = start + len(line)
+        out.append((start, end - 1 if line.endswith("\r") else end))
+        start = end + 1
+    return out
+
+
+def _pem_blocks(text: str) -> list[tuple[int, int]]:
+    """Rules 1-3: armor-delimited blocks, sorted and disjoint."""
+    blocks: list[tuple[int, int]] = []
+    open_at: int | None = None
+    for m in _PEM_ARMOR.finditer(text):
+        if m.group(1) == "BEGIN":
+            if open_at is None:
+                open_at = m.start()
+        elif open_at is not None:
+            blocks.append((open_at, m.end()))
+            open_at = None
+        else:
+            blocks.append((blocks[-1][1] if blocks else 0, m.end()))
+    if open_at is not None:
+        blocks.append((open_at, len(text)))
+    return blocks
+
+
+def pem_spans(text: str) -> list[tuple[int, int]]:
+    """Spans to mask for PEM private keys in ``text``: sorted, disjoint, at most one per line."""
+    blocks = _pem_blocks(text)
+    if not blocks and text.count("\n") < PEM_MIN_BODY_LINES - 1:
+        return []
+    spans: list[tuple[int, int]] = []
+    free: list[tuple[int, int] | None] = []
+    for start, end in _pem_lines(text):
+        inside = [(max(start, a), min(end, b)) for a, b in blocks if a <= end and b > start]
+        spans += [(a, b) for a, b in inside if a < b]
+        free.append(None if inside else (start, end))
+    run: list[tuple[int, int]] = []
+    for line in [*free, None]:
+        if line is not None and _PEM_BODY_LINE.fullmatch(text, *line):
+            run.append(line)
+            continue
+        if len(run) >= PEM_MIN_BODY_LINES:
+            spans += run
+            if line is not None and _PEM_TAIL_LINE.fullmatch(text, *line):
+                spans.append(line)
+        run = []
+    return sorted(s for s in spans if s[0] < s[1])
+
+
 # Every detector scans the original text and overlapping spans are masked once
 # (Sanitizer, FU-006). The order only names a merged span when two findings are equally
 # long: exact secrets first, then specific token formats, then structural patterns,
 # and the generic key=value rule last.
 BUILTIN_DETECTORS: tuple[Detector, ...] = (
+    Detector(DetectorKind.PRIVATE_KEY, _PEM_ARMOR, spans=pem_spans),
     Detector(DetectorKind.JWT, _JWT, group=1, extra=_JWT_AFTER_DASH),
     Detector(DetectorKind.GITHUB_TOKEN, _GITHUB_TOKEN),
     Detector(DetectorKind.API_TOKEN, _API_TOKEN),
