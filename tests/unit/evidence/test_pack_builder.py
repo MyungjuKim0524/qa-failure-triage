@@ -1453,3 +1453,37 @@ def test_a_private_key_cut_by_the_log_window_does_not_reach_the_pack() -> None:
     dumped = built.pack.model_dump_json()
     assert not any(line in dumped for line in key_body)
     assert SANITIZER.detect(dumped) == []
+
+
+@pytest.mark.parametrize(
+    ("position", "tail_slice", "expected_first_row"),
+    [
+        ("head-begin-without-end", 28, "line 1"),
+        ("middle-body-only", 45, "[MASKED:PRIVATE_KEY]"),
+    ],
+)
+def test_a_private_key_window_head_and_middle_do_not_reach_the_pack(
+    position: str, tail_slice: int, expected_first_row: str
+) -> None:
+    """DEC-052 window boundaries: BEGIN without END (rule 2) and body only (rule 4)."""
+    import base64
+    import random
+
+    data = base64.b64encode(random.Random(11).randbytes(2350)).decode("ascii")
+    key_body = [data[i : i + 64] for i in range(0, len(data), 64)]
+    dash = "-" * 5
+    ev, judged, clusters = step_cluster_run()
+    step = next(c for c in clusters if c.kind is ClusterKind.STEP)
+    lines = ["line 1", f"{dash}BEGIN RSA PRIVATE KEY{dash}", *key_body[:tail_slice]]
+    logs = {("Backend", step.test_key.split("::")[2]): lines}
+    built = builder(standard_diff()).build(
+        step, evidence=ev, judged=judged, change=CHANGE, step_logs=logs
+    )
+    (log,) = [e for e in built.pack.evidence if e.kind is EvidenceKind.LOG_EXCERPT]
+    assert log.source == f"log:Backend/Run integration tests#L{len(lines) - 29}-L{len(lines)}"
+    rows = log.text.split("\n")
+    assert len(rows) == 30, position
+    assert rows[0] == expected_first_row and rows[1:] == ["[MASKED:PRIVATE_KEY]"] * 29
+    dumped = built.pack.model_dump_json()
+    assert not any(line in dumped for line in key_body)
+    assert SANITIZER.detect(dumped) == []

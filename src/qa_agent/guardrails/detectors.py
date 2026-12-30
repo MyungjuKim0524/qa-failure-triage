@@ -472,14 +472,23 @@ def _pem_blocks(text: str) -> list[tuple[int, int]]:
 
 
 def pem_spans(text: str) -> list[tuple[int, int]]:
-    """Spans to mask for PEM private keys in ``text``: sorted, disjoint, at most one per line."""
+    """Spans to mask for PEM private keys in ``text``: sorted and disjoint, per line."""
     blocks = _pem_blocks(text)
     if not blocks and text.count("\n") < PEM_MIN_BODY_LINES - 1:
         return []
     spans: list[tuple[int, int]] = []
     free: list[tuple[int, int] | None] = []
+    bi = 0
+    n_blocks = len(blocks)
     for start, end in _pem_lines(text):
-        inside = [(max(start, a), min(end, b)) for a, b in blocks if a <= end and b > start]
+        while bi < n_blocks and blocks[bi][1] <= start:
+            bi += 1
+        inside: list[tuple[int, int]] = []
+        j = bi
+        while j < n_blocks and blocks[j][0] <= end:
+            a, b = blocks[j]
+            inside.append((max(start, a), min(end, b)))
+            j += 1
         spans += [(a, b) for a, b in inside if a < b]
         free.append(None if inside else (start, end))
     run: list[tuple[int, int]] = []

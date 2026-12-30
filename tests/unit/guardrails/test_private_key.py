@@ -193,6 +193,22 @@ def test_armor_words_alone_are_not_a_key() -> None:
     assert masked(text) == text
 
 
+def test_two_blocks_on_one_line_are_both_masked() -> None:
+    _, sa = key(nbytes=48, seed=1)
+    _, sb = key(nbytes=48, seed=2)
+    text = (
+        armor("BEGIN", "PRIVATE KEY")
+        + sa[0]
+        + armor("END", "PRIVATE KEY")
+        + " gap "
+        + armor("BEGIN", "PRIVATE KEY")
+        + sb[0]
+        + armor("END", "PRIVATE KEY")
+    )
+    out = assert_no_leak(text, sa + sb)
+    assert out == f"{MARK} gap {MARK}"
+
+
 @pytest.mark.parametrize(
     "hostile",
     [
@@ -200,8 +216,17 @@ def test_armor_words_alone_are_not_a_key() -> None:
         "A" * 200_000,
         ("A" * 64 + "\n") * 20_000,
         (DASH + "END " + "B " * 30 + "\n") * 2000,
+        (armor("END", "PRIVATE KEY") + "\n") * 8_000,
+        (armor("BEGIN", "PRIVATE KEY") + armor("END", "PRIVATE KEY") + "\n") * 4_000,
     ],
-    ids=["armor-prefixes", "one-long-line", "many-body-lines", "end-prefixes"],
+    ids=[
+        "armor-prefixes",
+        "one-long-line",
+        "many-body-lines",
+        "end-prefixes",
+        "many-orphan-end-blocks",
+        "many-paired-blocks",
+    ],
 )
 def test_hostile_input_is_linear(hostile: str) -> None:
     started = time.perf_counter()
