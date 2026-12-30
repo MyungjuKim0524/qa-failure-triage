@@ -941,6 +941,29 @@
   - **한계**: MANIFEST 자체를 파일과 함께 다시 쓰는 변조는 서명/외부 기준점이 없는 로컬 store 특성상 탐지할 수 없다(`input_digest`로 재실행 간 입력 비교만 완화).
   - L3 Task이므로 완료 전 새 세션 독립 검수가 필수다.
 
+## DEC-051 Q02 CI Run Comparator(T-303 재개) 착수 및 D0·D3~D7 결정 — 오너 결정
+- **연결**: PRD REQ-006·AC-016~018·AC-026, DEC-001, DEC-048, DEC-050, TASKS T-303·BL-039·BL-040, ARCHITECTURE `domain/comparison.py`·`rules/compare.py`·`report/markdown.py`·`report/cli.py`, RESULTS dev split INJ-N03 False PASS
+- **문제**: `INJ-N03`(PostgreSQL 테스트 13개 미수집)처럼 필수 모듈 목록 밖의 테스트가 빠져 CI가 통과하면 단일 run 증적만으로는 탐지할 수 없다. MVP 마감 시 미뤘던 T-303(DEC-048)을 오프라인 Comparator로 재개하려면 선행 Q01a(`FU-016`) 브랜치 관계, DB/웹 제외 여부, 판정/게이트 분리, 초안 내 §3-3·§4 충돌 해소, 기준 run 선택·실데이터 확인·허용 목록 정책을 확정해야 한다.
+- **결정**(오너 2026-12-31, 추천안 채택)
+  1. **D0 (선행 Q01a 브랜치 관계)**: `s-a/fu-016-rawstore-read-verify` 위에서 Q02 작업 브랜치 `s-a/t-303-comparator`를 분기해 바로 구현 착수한다. 단, `main` 병합은 `FU-016` 새 세션 L3 독립 검수 PASS·병합 이후 순차로 진행한다.
+  2. **D3 = (b) 순수 비교 함수 + CLI (DB·웹 제외)**: DEC-048의 재검토 순서(T-401 → T-303)를 바꿔 run 폴더 두 개를 직접 읽는 순수 함수(`rules/compare.py`, `rule_version="compare-1"`)와 CLI(`qa-agent compare`, `qa-agent analyze --compare-base`)로 T-303을 재개한다. DB 저장(T-302 표 추가)·API(T-304)·웹 화면(T-401)은 계속 MVP 이후로 둔다.
+  3. **D4 = (B) Judge `verdict` 불변 + `comparison_verdict`·`gate_verdict` 분리 및 §3-3·§4 충돌 해소**:
+     - Comparator는 `RunVerdict`를 쓰거나 수정하지 않는다(DEC-001·기존 골든·동결 평가 유지).
+     - 별도 `comparison_verdict`(`INCOMPARABLE` > `REGRESSION` > `INCOMPARABLE_PARTIAL` > `CHANGED` > `SAME`)와 합산 필드 `gate_verdict`(Judge `FAIL`/`BLOCKED` 유지, Judge `PASS`/`UNSTABLE` + `REGRESSION` → `BLOCKED`, Judge `PASS`/`UNSTABLE` + `INCOMPARABLE*` → Judge 유지 + 경고, 나머지 Judge 유지)를 둔다. `--compare-base`가 없으면 `gate_verdict`를 추가하지 않고 기존 리포트 바이트를 그대로 유지한다.
+     - **§3-3·§4 충돌 해소**: run 단위 비교 가능성(§4)의 `base Judge verdict == PASS` 실패 닫힘을 엄격 유지한다(필수 검사가 `NOT_RUN`인 `BLOCKED` base는 `INCOMPARABLE(base_not_pass)`로 거부). 검사 단위 `base_check_unusable` → `INCOMPARABLE_PARTIAL`(§3-3)은 `PASS` base에서 비필수(`required=false`) 검사가 `NOT_RUN`/`N/A`인 경우에만 적용한다.
+  4. **D5 = 명시 기준 run 지정만**: `--base-dir` / `--compare-base`로 사용자가 기준 run 폴더를 명시한다. 같은 브랜치 최근 PASS 자동 선택은 백로그(`BL-039`)로 둔다.
+  5. **D6 = (a→c 폴백) N03 실데이터 확인(C14)**: lab `main` `7b9beaa` run의 GitHub 읽기 전용 수집을 시도하되, 7일 아티팩트 보존 만료 또는 로컬 lab store 미존재 시 합성 fixture(C2) + 보관본(C1) 검증으로 대체하고 만료·미확보 사유를 검증 기록에 남긴다. `EVALUATION_PLAN` v1.0 동결은 변경하지 않는다.
+  6. **D7 = 의도된 테스트 삭제 허용 목록 백로그**: 허용 목록은 만들지 않고 백로그(`BL-040`)로 둔다. 의도된 테스트 삭제는 새 PASS 기준 run을 지정해 해소한다.
+- **대안 비교**
+  - D3 (a) DB·웹 위 구현: PG와 미구현 T-401에 묶여 복잡도·지연이 크다. 현행 유지 시 AC-016~018 미구현과 N03형 False PASS 방어 부재가 남는다.
+  - D4 (A) 경고만: 자동 게이트에서 N03형 False PASS를 막지 못한다. (C) `RunVerdict` 변경: DEC-001과 기존 골든·동결 평가 계약을 흔든다.
+  - D5 자동 선택: 오프라인 로컬 store에 커밋 조상 그래프가 없어 잘못된 기준을 고를 위험이 크다.
+  - D6 (b) `INJ-N01` 재사용: 필수 검사 `playwright`가 `NOT_RUN`이라 Judge가 `BLOCKED`이므로 §4의 `base == PASS` 규칙에 어긋난다.
+- **영향 및 한계**
+  - 임계값은 0(필수 검사에서 NEW_FAILURE·DISAPPEARED·NEW_SKIP 1건 이상이면 `REGRESSION`), 이름 변경 추론은 하지 않는다(DISAPPEARED + ADDED).
+  - 커밋 조상 관계는 오프라인에서 검사하지 않고 생성 시각(`base < target`)만 검사한다.
+  - L2 + 새 세션 독립 검수 대상이며, 외부 LLM 호출은 0이다.
+
 ## DEC-052 BL-034(PEM 개인키 마스킹)를 FU-017에서 떼어 지금 착수, 탐지 규칙 B안 — 오너 결정
 - **연결**: BL-034(REV-033 O-1), DEC-050 D2, DEC-021·031·032·036, DEC-038 F, DEC-018(녹화 재생 키), PRD PRIV-001·PRIV-002·AC-034, TASKS FU-017·FU-018, ARCHITECTURE 입력 가드레일 마스킹 규칙
 - **문제**: 입력 가드레일에 PEM 개인키 탐지기가 없어 합성 `BEGIN … PRIVATE KEY` 블록이 마스킹 없이 provider까지 갔다(REV-033 O-1). 공개 README가 실시간 호출(`--llm bemyagent`) 방법을 안내하므로, 다른 사용자가 이 저장소로 호출하면 CI 로그 속 개인키가 외부로 나갈 수 있다. DEC-050 D2는 FU-017(BL-034·020·005)을 외부 LLM 호출 재개 직전으로 보류했다.

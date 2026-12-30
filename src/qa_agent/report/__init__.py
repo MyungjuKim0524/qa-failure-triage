@@ -5,19 +5,23 @@ writes the report; it is not imported here, so importing the report loads no ada
 """
 
 from qa_agent.report.markdown import (
+    COMPARISON_SECTION_TITLE,
     REPORT_FORMAT,
     SECTION_TITLES,
     ClusterAnalysisLike,
     SourceLinks,
+    render_comparison,
     render_report,
     source_url,
 )
 
 __all__ = [
+    "COMPARISON_SECTION_TITLE",
     "REPORT_FORMAT",
     "SECTION_TITLES",
     "ClusterAnalysisLike",
     "SourceLinks",
+    "render_comparison",
     "render_report",
     "source_url",
 ]

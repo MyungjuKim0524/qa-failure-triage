@@ -36,6 +36,12 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Protocol
 
+from qa_agent.domain.comparison import (
+    CaseChange,
+    CaseChangeKind,
+    CheckComparisonStatus,
+    RunComparison,
+)
 from qa_agent.domain.models import (
     AnalysisOutcome,
     AttemptFact,
@@ -45,6 +51,7 @@ from qa_agent.domain.models import (
     EvidenceItem,
     EvidencePack,
     TriageOutput,
+    Verdict,
 )
 from qa_agent.report.text import code
 from qa_agent.rules import judge as judge_rules
@@ -59,6 +66,16 @@ SECTION_TITLES = (
     "3. 사실 (결정적)",
     "4. 원인 후보 (LLM)",
     "5. 판단 보류·미검증",
+)
+COMPARISON_SECTION_TITLE = "기준 run 비교"
+
+_CHANGE_KIND_ORDER = (
+    (CaseChangeKind.NEW_FAILURE, "신규 실패 (NEW_FAILURE)"),
+    (CaseChangeKind.DISAPPEARED, "사라진 테스트 (DISAPPEARED)"),
+    (CaseChangeKind.NEW_SKIP, "신규 건너뜀 (NEW_SKIP)"),
+    (CaseChangeKind.PERSISTENT_FAILURE, "지속 실패 (PERSISTENT_FAILURE)"),
+    (CaseChangeKind.RESOLVED, "해결됨 (RESOLVED)"),
+    (CaseChangeKind.ADDED, "신규 추가 (ADDED)"),
 )
 
 _REF = re.compile(r"E([0-9]+)", re.ASCII)
@@ -549,7 +566,113 @@ def _hold_section(
     return lines
 
 
+def _comparison_lines(comparison: RunComparison) -> list[str]:
+    """Render the base-run comparison block (AC-016..018, DEC-051). Read-only."""
+    lines: list[str] = []
+    disappeared = comparison.counts.get(CaseChangeKind.DISAPPEARED, 0)
+    if disappeared > 0:
+        lines.append(
+            f"> 경고: 기준 run 대비 사라진 테스트(DISAPPEARED) {_num(disappeared)}건이 검출됐다."
+        )
+    if (
+        comparison.gate.gate_verdict is Verdict.BLOCKED
+        and comparison.gate.judge_verdict is not Verdict.BLOCKED
+    ):
+        lines.append(
+            "> 경고: 필수 검사 회귀(REGRESSION)로 인해 `gate_verdict`가 **BLOCKED**로 전환됐다"
+            " (단일 run Judge 판정은 변경되지 않는다)."
+        )
+    if comparison.gate.warning:
+        lines.append(f"> 경고: {code(comparison.gate.warning)}")
+    if lines:
+        lines.append("")
+
+    base = comparison.base
+    target = comparison.target
+    lines += [
+        f"- 비교 판정(`comparison_verdict`): **{_name(comparison.comparison_verdict)}**"
+        f" · 게이트 판정(`gate_verdict`): **{_name(comparison.gate.gate_verdict)}**"
+        f" (Judge 판정: **{_name(comparison.gate.judge_verdict)}**)",
+        f"- 비교 규칙: {code(comparison.rule_version)} · 정책: {code(target.policy_version)}",
+        f"- 기준 run(base): `{_num(base.run_id)}`"
+        f" · repo {code(base.repo or '없음')}"
+        f" · head SHA {code(base.head_sha or '없음')}"
+        f" · 생성 시각 {code(base.created_at or '없음')}"
+        f" · Judge {_name(base.verdict)}"
+        f" · input_digest {code(base.input_digest or '없음')}",
+        f"- 대상 run(target): `{_num(target.run_id)}`"
+        f" · head SHA {code(target.head_sha or '없음')}"
+        f" · 생성 시각 {code(target.created_at or '없음')}"
+        f" · input_digest {code(target.input_digest or '없음')}",
+    ]
+    if comparison.reasons:
+        lines.append("- 비교 사유:")
+        for reason in list(comparison.reasons)[:_MAX_ITEMS]:
+            lines.append(f"  - {code(reason)}")
+        more_reasons = len(comparison.reasons) - _MAX_ITEMS
+        if more_reasons > 0:
+            lines.append(f"  - (외 {_num(more_reasons)}건 생략)")
+
+    summary_parts = [
+        f"{kind.value} {_num(comparison.counts.get(kind, 0))}" for kind, _ in _CHANGE_KIND_ORDER
+    ]
+    lines.append(
+        f"- 변경 요약: {' · '.join(summary_parts)} · unchanged {_num(comparison.unchanged)}"
+    )
+
+    if comparison.checks:
+        lines.append("- 검사별 비교:")
+        for chk in comparison.checks:
+            req = "필수" if chk.required else "선택"
+            if chk.status is CheckComparisonStatus.COMPARED:
+                chk_counts = " · ".join(
+                    f"{k.value} {_num(chk.counts.get(k, 0))}"
+                    for k, _ in _CHANGE_KIND_ORDER
+                    if chk.counts.get(k, 0) > 0
+                )
+                detail = chk_counts or "변화 없음"
+                lines.append(
+                    f"  - {code(chk.check_id)} ({req}):"
+                    f" {_name(chk.base_status)} → {_name(chk.target_status)}"
+                    f" · 케이스 {_num(chk.base_case_count)} → {_num(chk.target_case_count)}"
+                    f" · {detail}"
+                )
+            else:
+                lines.append(
+                    f"  - {code(chk.check_id)} ({req}):"
+                    f" {_name(chk.base_status)} → {_name(chk.target_status)}"
+                    f" · {code(chk.note or chk.status.value)}"
+                )
+
+    for kind, label in _CHANGE_KIND_ORDER:
+        items: list[CaseChange] = [
+            change for chk in comparison.checks for change in chk.changes if change.kind is kind
+        ]
+        if not items:
+            continue
+        lines.append(f"- **{label} ({_num(len(items))}건)**")
+        for item in items[:_MAX_ITEMS]:
+            absent = " (`base_absent`)" if item.base_absent else ""
+            lines.append(f"  - {code(item.check_id)} · {code(item.test_key)}{absent}")
+        more_items = len(items) - _MAX_ITEMS
+        if more_items > 0:
+            lines.append(f"  - (외 {_num(more_items)}건 생략 — 전체 목록은 `comparison.json` 참조)")
+    return lines
+
+
 # --------------------------------------------------------------------------- public
+def render_comparison(comparison: RunComparison) -> str:
+    """Standalone Markdown document for ``qa-agent compare`` (always ends with a newline)."""
+    lines = [
+        "# QA Run 비교 리포트",
+        "",
+        f"## {COMPARISON_SECTION_TITLE}",
+        "",
+        *_comparison_lines(comparison),
+    ]
+    return "\n".join(lines) + "\n"
+
+
 def render_report(
     judged: JudgeResult,
     classification: Classification,
@@ -560,6 +683,7 @@ def render_report(
     source_links: SourceLinks | None = None,
     pack_notes: Mapping[str, Sequence[str]] | None = None,
     classify_version: str | None = None,
+    comparison: RunComparison | None = None,
 ) -> str:
     """The Markdown report of one run (always ends with a newline).
 
@@ -569,10 +693,11 @@ def render_report(
     shown as "no result". Results for clusters the rules already decided are not shown
     (AC-015). Nothing is modified.
 
-    Optional (T-112; when absent the output is the same, byte for byte): ``source_links`` is
-    the trusted repository and head SHA of the run, used only for ``git:`` evidence URLs
+    Optional (T-112, T-303; when absent the output is the same, byte for byte): ``source_links``
+    is the trusted repository and head SHA of the run, used only for ``git:`` evidence URLs
     (DEC-034); ``pack_notes`` (by ``cluster_key``) are the PackBuilder notes shown with the
-    cluster's facts; ``classify_version`` is the Classifier rule version.
+    cluster's facts; ``classify_version`` is the Classifier rule version; ``comparison`` adds
+    the base-run comparison block directly before section 1 (AC-017, DEC-051).
     """
     packs = packs or {}
     analyses = analyses or {}
@@ -584,6 +709,8 @@ def render_report(
         _hold_section(classification, packs, analyses),
     )
     lines = ["# QA 실패 분석 리포트", "", f"리포트 형식: {code(REPORT_FORMAT)}"]
+    if comparison is not None:
+        lines += ["", f"## {COMPARISON_SECTION_TITLE}", "", *_comparison_lines(comparison)]
     for title, body in zip(SECTION_TITLES, sections, strict=True):
         lines += ["", f"## {title}", "", *body]
     return "\n".join(lines) + "\n"

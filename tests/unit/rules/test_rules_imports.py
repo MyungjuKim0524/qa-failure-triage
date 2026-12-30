@@ -78,7 +78,14 @@ def _modules() -> list[Path]:
 
 def test_rules_modules_are_the_known_ones() -> None:
     names = [p.name for p in _modules()]
-    assert names == ["__init__.py", "classify.py", "judge.py", "normalize.py", "policy.py"]
+    assert names == [
+        "__init__.py",
+        "classify.py",
+        "compare.py",
+        "judge.py",
+        "normalize.py",
+        "policy.py",
+    ]
 
 
 @pytest.mark.parametrize("path", _modules(), ids=lambda p: p.name)
@@ -97,6 +104,7 @@ def test_rules_import_no_adapter(path: Path) -> None:
         ("from qa_agent.evidence.pack_builder import PackBuilder", "judge.py"),
         ("import httpx", "normalize.py"),
         ("from qa_agent.parsers import junit_pytest", "classify.py"),  # BL-014 is judge only
+        ("from qa_agent.parsers import junit_pytest", "compare.py"),  # BL-014 is judge only
         ("from ..parsers.safe_xml import parse", "policy.py"),
     ],
 )
