@@ -85,7 +85,13 @@ from qa_agent.collect.collector import (
 from qa_agent.collect.diff_source import DiffSource, GitHubDiffSource
 from qa_agent.collect.github_client import GitHubClient, GitHubError
 from qa_agent.collect.importer import BackupImportError, import_backup
-from qa_agent.collect.raw_store import MANIFEST_NAME, RUNS_DIR, RawStore, RawStoreError
+from qa_agent.collect.raw_store import (
+    MANIFEST_NAME,
+    RUNS_DIR,
+    RawStore,
+    RawStoreError,
+    input_digest,
+)
 from qa_agent.collect.safe_zip import UnsafeArchiveError, safe_relpath
 from qa_agent.domain.models import AnalysisOutcome, EvidencePack
 from qa_agent.evidence.pack_builder import BuiltPack, ChangeRange, PackBuilder, PackBuildError
@@ -393,6 +399,13 @@ def _run_id_of(run_dir: Path) -> int:
     return int(run_dir.name)
 
 
+def _raw_store_error(exc: RawStoreError, fallback: str) -> AnalyzeError:
+    """DEC-050 D1-(a): integrity failures name only the safe manifest path, never content."""
+    if exc.rel is not None:
+        return AnalyzeError(f"evidence integrity failed: {exc.rel}")
+    return AnalyzeError(f"{fallback} ({type(exc).__name__})")
+
+
 def _load_run(run_dir: Path, work: Path) -> _LoadedRun:
     run_id = _run_id_of(run_dir)
     root = run_dir.parent.parent
@@ -410,7 +423,9 @@ def _load_run(run_dir: Path, work: Path) -> _LoadedRun:
         index = read_index(store, run_id)
     except BackupImportError as exc:
         raise AnalyzeError(f"backup import failed: {exc}") from None
-    except (RawStoreError, OSError, ValueError) as exc:
+    except RawStoreError as exc:
+        raise _raw_store_error(exc, "run index unreadable") from None
+    except (OSError, ValueError) as exc:
         raise AnalyzeError(f"run index unreadable ({type(exc).__name__})") from None
     if not index.attempts:
         raise AnalyzeError("run index lists no attempt")
@@ -418,18 +433,20 @@ def _load_run(run_dir: Path, work: Path) -> _LoadedRun:
     latest = max(index.attempts, key=lambda a: a.attempt)
     log = f"{run_prefix(run_id)}/log-attempt{latest.attempt}.txt"
     logs: Mapping[tuple[str, str], tuple[str, ...]]
-    if store.exists(log):
-        text = store.read_bytes(log).decode("utf-8", errors="replace")
-        logs = parse_combined_log(text)
-    else:
-        # A collected run keeps GitHub's per-step zip members instead (FU-012).
-        try:
+    try:
+        if store.exists(log):
+            text = store.read_bytes(log).decode("utf-8", errors="replace")
+            logs = parse_combined_log(text)
+        else:
+            # A collected run keeps GitHub's per-step zip members instead (FU-012).
             texts = _step_files(store, run_id, latest)
-        except (RawStoreError, OSError, ValueError) as exc:
-            raise AnalyzeError(f"step log unreadable ({type(exc).__name__})") from None
-        logs = parse_step_logs(texts)
-        if not texts:
-            notes.append("step_logs_unavailable")
+            logs = parse_step_logs(texts)
+            if not texts:
+                notes.append("step_logs_unavailable")
+    except RawStoreError as exc:
+        raise _raw_store_error(exc, "step log unreadable") from None
+    except (OSError, ValueError) as exc:
+        raise AnalyzeError(f"step log unreadable ({type(exc).__name__})") from None
     return _LoadedRun(run_id, index, store, logs, tuple(notes))
 
 
@@ -630,9 +647,14 @@ def analyze_run(
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out, prefix=".import-") as work:
         loaded = _load_run(run_dir, Path(work))
-        evidence = evidence_from_index(loaded.store, loaded.index)
-        judged = judge(policy, evidence)
-        classification = classify(policy, evidence, judged, step_logs=loaded.step_logs)
+        try:
+            evidence = evidence_from_index(loaded.store, loaded.index)
+            judged = judge(policy, evidence)
+            classification = classify(policy, evidence, judged, step_logs=loaded.step_logs)
+        except RawStoreError as exc:
+            raise _raw_store_error(exc, "evidence unreadable") from None
+        except OSError as exc:
+            raise AnalyzeError(f"evidence unreadable ({type(exc).__name__})") from None
         # Snapshot of everything the verdict path decided; the LLM stage must not change it.
         decided = copy.deepcopy((judged, classification))
 
@@ -652,6 +674,9 @@ def analyze_run(
                 )
             except PackBuildError as exc:
                 raise AnalyzeError(f"pack for C{numbers[cluster.cluster_key]}: {exc}") from None
+            except RawStoreError as exc:
+                raise _raw_store_error(exc, "evidence unreadable") from None
+        digest = input_digest(loaded.store.read_digests())
 
     log_dir = out / LOG_DIR
     pack_records = []
@@ -733,6 +758,7 @@ def analyze_run(
             for k, a in analyses.items()
         },
         "notes": list(loaded.notes),
+        "input_digest": digest,
         "report_sha256": _sha256(report),
     }
     (out / SUMMARY_FILE).write_bytes(

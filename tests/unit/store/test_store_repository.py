@@ -15,6 +15,7 @@ import store_runs as sr
 from store_runs import rf
 
 from qa_agent.cli import build_parser, main
+from qa_agent.collect.raw_store import TamperedFileError
 from qa_agent.domain.models import AnalysisOutcome, Category
 from qa_agent.evidence.run_loader import load_run_evidence
 from qa_agent.rules.judge import judge
@@ -296,9 +297,10 @@ def test_artifact_rows_trace_to_manifest(failing_store):
 
 
 def test_tampered_artifact_file_is_refused(failing_store):
+    """FU-016: RawStore.read_bytes catches tampered JUnit before Judge parses it."""
     rel = next(p for p in failing_store.entries() if p.endswith("vitest.xml"))
     (failing_store.root / rel).write_bytes(b"<testsuites/>")
-    with pytest.raises(LoadError, match="differs from manifest"):
+    with pytest.raises(TamperedFileError, match="differs from manifest"):
         sr.rows_for(failing_store)
 
 
