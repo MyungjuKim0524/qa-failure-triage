@@ -1,6 +1,6 @@
 # 현재 상태
 
-상태: **후속 진행(2026-12-31, FU-016 DONE · PR #114 `main` 병합 · Q02 `T-303` 진행 중)**. DEC-048 MVP 마감(2026-12-28, REV-039 PASS) 이후 오너 승인(DEC-050)으로 Q01a(`FU-016`, 읽기 시 증적 해시 검증, L3)를 브랜치 `s-a/fu-016-rawstore-read-verify`에서 구현·자체 검증했고, 새 세션 L3 독립 검수가 PASS로 판정했다(REV-040, blocker 0·should-fix 0·nit 3). push CI run 52824454898 success(Linux, JUnit 3457건 failures 0·errors 0, 링크 테스트 4건 skip 없이 통과). 오너 확인 후 PR #114로 `main`에 병합했다(DONE). Q02(`T-303`, DEC-051)는 `s-a/t-303-comparator`에서 진행 중이며 `main` rebase가 필요하다. Q01b(`FU-017`)는 LLM 재개 직전으로 보류(DEC-050 D2). be-myagent 배포 중지·API 키 폐기 상태 유지(외부 호출 0) | 버전: 0.3 | 담당/승인: 프로젝트 오너
+상태: **후속 진행(2026-12-31, FU-016 DONE · PR #114 `main` 병합 · Q02 `T-303` 진행 중)**. DEC-048 MVP 마감(2026-12-28, REV-039 PASS) 이후 오너 승인(DEC-050)으로 Q01a(`FU-016`, 읽기 시 증적 해시 검증, L3)를 브랜치 `s-a/fu-016-rawstore-read-verify`에서 구현·자체 검증했고, 새 세션 L3 독립 검수가 PASS로 판정했다(REV-040, blocker 0·should-fix 0·nit 3). push CI run 52824454898 success(Linux, JUnit 3457건 failures 0·errors 0, 링크 테스트 4건 skip 없이 통과). 오너 확인 후 PR #114로 `main`에 병합했다(DONE). Q02(`T-303` Comparator)는 오너 결정 후 `s-a/t-303-comparator`에서 진행 중이다(결정 기록은 그 브랜치 PR에 포함, `main` rebase 필요). Q01b(`FU-017`)는 LLM 재개 직전으로 보류(DEC-050 D2). be-myagent 배포 중지·API 키 폐기 상태 유지(외부 호출 0) | 버전: 0.3 | 담당/승인: 프로젝트 오너
 
 ## 프로젝트 목적 / 대상 / 제약 / 비목표
 - **목적**: CI 테스트 증적을 보존하고 결정적으로 판정한다. 실패 원인 후보는 근거가 검증된 LLM 분석으로 제시하는 Evidence-driven QA Agent(`qa-failure-triage`)다. 1인 개발 공개 프로젝트다.
@@ -39,7 +39,7 @@
 - 선택 템플릿 `templates/optional/API_SPEC.md`, `DB_SCHEMA.md`는 복사하지 않았다. API·DB 요약은 ARCHITECTURE에 두고, API 계약은 P3에서 `docs/api/openapi.json`으로 생성한다.
 
 ## 실행 모드 / 추천 등급 / 실제 모델
-- 현재: **FU-016(Q01a, L3) L3 독립 검수 REV-040 PASS·push CI 성공·PR #114 병합(DONE). 다음은 Q02 `T-303`(DEC-051, L2 + 새 세션 독립 검수)**. 작업할 때 기준: 추천 M2, L3 Task(T-106, T-109a, T-110, T-112, T-209, FU-016, FU-017)와 줄기 B·E, T-108a는 M3(Opus), 독립 검수 세션도 M3 새 세션.
+- 현재: **FU-016(Q01a, L3) L3 독립 검수 REV-040 PASS·push CI 성공·PR #114 병합(DONE). 다음은 Q02 `T-303`(L2 + 새 세션 독립 검수)**. 작업할 때 기준: 추천 M2, L3 Task(T-106, T-109a, T-110, T-112, T-209, FU-016, FU-017)와 줄기 B·E, T-108a는 M3(Opus), 독립 검수 세션도 M3 새 세션.
 - Main 세션 모델: Claude Opus 5.5로 설계 → Sonnet 5.5로 전환(2026-12-21, 사용자 지정). 줄기별 모델은 TASKS §병렬 실행 묶음.
 
 ## 현재 Task / 상태 / 승인 범위
@@ -101,7 +101,7 @@
 - 동료 인터뷰: 하지 않는다. 본인 사용 기록(dogfooding)과 교차 에이전트 검토로 대체한다.
 
 ## 다음 Task / 읽을 문서 / 다음 행동
-- **현재 대기**: `FU-016`(Q01a, `s-a/fu-016-rawstore-read-verify`) L3 독립 검수 **REV-040 PASS** → push CI 성공(run 52824454898) → 오너 확인 → PR #114 `main` 병합 **완료(DONE)**. 이어서 Q02 `T-303`(`s-a/t-303-comparator`, DEC-051)을 `main` 위로 rebase해 구현·검증한다. 다음 후보는 Q02(`T-303` Comparator, D3~D7 오너 결정 후 착수). `FU-017`(Q01b)는 외부 LLM 호출 재개 직전까지 보류(DEC-050).
+- **현재 대기**: `FU-016`(Q01a, `s-a/fu-016-rawstore-read-verify`) L3 독립 검수 **REV-040 PASS** → push CI 성공(run 52824454898) → 오너 확인 → PR #114 `main` 병합 **완료(DONE)**. 이어서 Q02 `T-303`(`s-a/t-303-comparator`)을 `main` 위로 rebase해 구현·검증한다. `FU-017`(Q01b)는 외부 LLM 호출 재개 직전까지 보류(DEC-050).
 - 읽을 문서: AGENTS.md, 이 문서, TASKS.md `FU-016`·`FU-017`, DECISIONS.md `DEC-050`, ARCHITECTURE.md `collect/raw_store.py`·`report/cli.py`
 
 ## 마지막 갱신 시점
