@@ -55,7 +55,7 @@
 | SCAN-001 | T-404 보안 자동 검사(비밀·이력·추적 파일·의존성) | Main | L3 | 차단 0, AC-043 오너 확인 PASS | 최종 독립 검수에 묶음(DEC-048) |
 | REV-039 | 최종 독립 검수(DEC-048 3): T-209 결과(L3)·T-403 RESULTS·T-404 SCAN-001·T-402 README | M+R | L3 | REVISE(blocker 0, should-fix 3 문구만, nit 6), 수치 전부 재현 → 1회차 문구 수정 `b6d6863` → 좁힌 재검수 **PASS**(blocker 0, should-fix 0, 상태 nit 3) | PR #104·#105, `6319b68`, `b6d6863` |
 | MEAS-006 | T-402 실시간 데모 녹화(합성 run 1건, v0.2) | U + Main | L2 | 200 ACCEPTED, 판정 불변, 누출 패턴 0, `examples/demo/` 공개 | N/A(문서 기록) |
-| REV-040 | FU-016(Q01a) 읽기 시 증적 해시 검증(`raw_store.py`·`report/cli.py`, DEC-050) | A | L3 | **PASS**(blocker 0, should-fix 0, nit 3), 골든 20/20 동일·탐침 14/14, push CI 52824454898 success(POSIX symlink 통과), 오너 확인 대기 | (병합 전) |
+| REV-040 | FU-016(Q01a) 읽기 시 증적 해시 검증(`raw_store.py`·`report/cli.py`, DEC-050) | A | L3 | **PASS**(blocker 0, should-fix 0, nit 3), 골든 20/20 동일·탐침 14/14, push CI 52824454898 success(POSIX symlink 통과), 오너 확인(2026-12-31) → 병합 | PR #114 |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
 
 ## 공통 조건 (REV-001~003)
@@ -2123,7 +2123,7 @@
 ## REV-040 FU-016(Q01a) 읽기 시 증적 해시 검증 L3 독립 검수 (DEC-050)
 - **일자·세션**: 2026-12-31, REVIEW, Opus 5.5. 구현 세션과 분리된 새 세션이다. 대상 `06c970d..f6ff01d`(브랜치 `s-a/fu-016-rawstore-read-verify`)이고, 대상 커밋만 담은 검수 worktree `D:\QA_agent_wt\review-fu016`에서 `qa_agent.__file__`가 그 worktree를 가리키는지 확인한 뒤 돌렸다. 외부 LLM 호출 0, GitHub 쓰기 0. `evidence-archive/`는 읽기만 했다(`git status` 변경 0)
 - **판정**: **PASS**(blocker 0, should-fix 0, nit 3). 병합 조건: push CI 성공(POSIX symlink 테스트 2건이 Linux에서 skip 없이 통과)과 오너 확인
-- **CI 증거(2026-12-31)**: push CI run 52824454898 success(Linux, JUnit 3457건 failures 0·errors 0, 링크 테스트 4건 skip 없이 통과). `test_n3_file_symlink_inside_store_is_refused`·`test_n3_symlink_escaping_store_root_is_refused`·`test_n3_intermediate_dir_link_inside_store_is_refused_even_with_matching_bytes`·`test_store_opened_through_parent_link_still_reads_clean_files` 통과. 남은 병합 조건은 오너 확인뿐
+- **CI 증거(2026-12-31)**: push CI run 52824454898 success(Linux, JUnit 3457건 failures 0·errors 0, 링크 테스트 4건 skip 없이 통과). `test_n3_file_symlink_inside_store_is_refused`·`test_n3_symlink_escaping_store_root_is_refused`·`test_n3_intermediate_dir_link_inside_store_is_refused_even_with_matching_bytes`·`test_store_opened_through_parent_link_still_reads_clean_files` 통과. 오너가 2026-12-31 병합을 확인했다(PR #114)
 - **원래 요구 대비(DEC-050 1·2, TASKS FU-016 ①~⑥)**
   - ① `read_bytes`: `_path` 검사 → MANIFEST 미등재면 `RawStoreError("not in manifest: <rel>")` → 한 번 읽은 `data`의 SHA-256 비교(불일치 `TamperedFileError`) → 같은 `data` 반환. 옵션 없음. 실패한 읽기는 `read_digests`에 남지 않는다
   - ② `_path`: `resolve()` 실패·root 밖·`root.resolve() / rel != path.resolve()`·구성요소별 `is_symlink`/`is_junction`이면 거부. `verify_manifest`도 같은 규칙으로 강화. `exists`는 존재 확인만(링크면 예외로 실패 닫힘)
