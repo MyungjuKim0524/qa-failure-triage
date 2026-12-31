@@ -56,8 +56,8 @@
 | REV-039 | 최종 독립 검수(DEC-048 3): T-209 결과(L3)·T-403 RESULTS·T-404 SCAN-001·T-402 README | M+R | L3 | REVISE(blocker 0, should-fix 3 문구만, nit 6), 수치 전부 재현 → 1회차 문구 수정 `b6d6863` → 좁힌 재검수 **PASS**(blocker 0, should-fix 0, 상태 nit 3) | PR #104·#105, `6319b68`, `b6d6863` |
 | MEAS-006 | T-402 실시간 데모 녹화(합성 run 1건, v0.2) | U + Main | L2 | 200 ACCEPTED, 판정 불변, 누출 패턴 0, `examples/demo/` 공개 | N/A(문서 기록) |
 | REV-040 | FU-016(Q01a) 읽기 시 증적 해시 검증(`raw_store.py`·`report/cli.py`, DEC-050) | A | L3 | **PASS**(blocker 0, should-fix 0, nit 3), 골든 20/20 동일·탐침 14/14, push CI 52824454898 success(POSIX symlink 통과), 오너 확인(2026-12-31) → 병합 | PR #114 |
-| REV-050 | FU-018(BL-034) PEM 개인키 마스킹(`detectors.py`, DEC-052) | B | L3 | **REVISE**(blocker 0, should-fix 1, nit 3) → 1회차 수정 `c78f79b`(검수 세션, 사용자 지시) → 새 세션 L3 좁힌 재검수 REV-051 **PASS** | (미병합) |
-| REV-051 | FU-018 REV-050 1회차 수정(`c78f79b`) L3 좁힌 재검수 | B | L3 | **PASS**(blocker 0, should-fix 0, nit 1), 투포인터 동치 0/20000 불일치·선형 확인, pytest 3467 passed, push CI 52909884882 success(격리 5·POSIX symlink 2 통과) | (미병합) |
+| REV-050 | FU-018(BL-034) PEM 개인키 마스킹(`detectors.py`, DEC-052) | B | L3 | **REVISE**(blocker 0, should-fix 1, nit 3) → 1회차 수정 `c78f79b`(검수 세션, 사용자 지시) → 새 세션 L3 좁힌 재검수 REV-051 **PASS** | PR #117 |
+| REV-051 | FU-018 REV-050 1회차 수정(`c78f79b`) L3 좁힌 재검수 | B | L3 | **PASS**(blocker 0, should-fix 0, nit 1), 투포인터 동치 0/20000 불일치·선형 확인, pytest 3467 passed, push CI 52909884882 success(격리 5·POSIX symlink 2 통과) | PR #117 |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
 
 ## 공통 조건 (REV-001~003)
