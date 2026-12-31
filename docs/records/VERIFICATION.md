@@ -56,6 +56,8 @@
 | REV-039 | 최종 독립 검수(DEC-048 3): T-209 결과(L3)·T-403 RESULTS·T-404 SCAN-001·T-402 README | M+R | L3 | REVISE(blocker 0, should-fix 3 문구만, nit 6), 수치 전부 재현 → 1회차 문구 수정 `b6d6863` → 좁힌 재검수 **PASS**(blocker 0, should-fix 0, 상태 nit 3) | PR #104·#105, `6319b68`, `b6d6863` |
 | MEAS-006 | T-402 실시간 데모 녹화(합성 run 1건, v0.2) | U + Main | L2 | 200 ACCEPTED, 판정 불변, 누출 패턴 0, `examples/demo/` 공개 | N/A(문서 기록) |
 | REV-040 | FU-016(Q01a) 읽기 시 증적 해시 검증(`raw_store.py`·`report/cli.py`, DEC-050) | A | L3 | **PASS**(blocker 0, should-fix 0, nit 3), 골든 20/20 동일·탐침 14/14, push CI 52824454898 success(POSIX symlink 통과), 오너 확인(2026-12-31) → 병합 | PR #114 |
+| REV-050 | FU-018(BL-034) PEM 개인키 마스킹(`detectors.py`, DEC-052) | B | L3 | **REVISE**(blocker 0, should-fix 1, nit 3) → 1회차 수정 `c78f79b`(검수 세션, 사용자 지시) → 새 세션 L3 좁힌 재검수 REV-051 **PASS** | PR #117 |
+| REV-051 | FU-018 REV-050 1회차 수정(`c78f79b`) L3 좁힌 재검수 | B | L3 | **PASS**(blocker 0, should-fix 0, nit 1), 투포인터 동치 0/20000 불일치·선형 확인, pytest 3467 passed, push CI 52909884882 success(격리 5·POSIX symlink 2 통과) | PR #117 |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
 
 ## 공통 조건 (REV-001~003)
@@ -2144,6 +2146,60 @@
   - N-3: 링크가 있는 rel에서 `exists()`가 False가 아니라 `TamperedFileError`를 낸다. 실패 닫힘이라 의도에 맞고 analyze는 exit 1이다. 문서(ARCHITECTURE "존재 확인만 유지")와 표현만 다르다
 - **미검증**: 평가 33 run 골든(로컬 lab store 없음), PostgreSQL 통합 24건(`QA_DATABASE_URL` 미설정), MANIFEST까지 다시 쓴 변조(설계상 한계, DEC-050)
 - **증거**: `D:\dev-tmp\fu016-review\`(골든 출력 `out-base`·`out-head`, `cmp.py`, `probes.py`, 저장소 밖)
+
+## REV-050 FU-018(BL-034) PEM 개인키 마스킹 L3 독립 검수 (DEC-052)
+- **일자·세션**: 2026-12-31, REVIEW, Gemini Pro 새 세션(구현 세션과 분리). 대상은 `origin/main`(`2062b14`)`..origin/s-b/fu-018-pem-mask`(`fcf86c1`, 9파일 +360/−7)이다. 원래 요구는 DEC-052 1~4, TASKS `FU-018` ①~③, PRD PRIV-001·PRIV-002·AC-034, SECURITY S7이다. `D:\QA_agent` 작업 트리(Q02 사용 중)는 건드리지 않고 별도 detached worktree `D:\QA_agent_wt\review-fu018`(`fcf86c1`)와 `D:\QA_agent_wt\review-fu018-base`(`2062b14`)에서 `qa_agent.__file__` 경로를 확인한 뒤 검수했다. 외부 LLM 호출 0, GitHub 쓰기 0, `evidence-archive/` 읽기 전용(`verify-archive` 145 OK), 합성 난수 본문·조합 머리줄만 사용했다(REV-041~049는 Q02용으로 비워 둠)
+- **판정**: **REVISE**(blocker 0, should-fix 1, nit 3). 사용자 지시("문제가 있으면 수정하고 PASS면 push")로 검수 세션이 브랜치 `s-b/fu-018-pem-mask`에 1회차 수정 커밋 `c78f79b`을 작성했다(선례: REV-008, REV-041). L3 독립 검수 규칙에 따라 이 세션은 수정본을 자체 PASS 처리하거나 push하지 않는다. **새 세션 L3 좁힌 재검수(REV-051)** 가 `c78f79b` diff·성능 선형성·회귀를 확인해 PASS를 판정한 뒤 push·Linux CI·오너 확인을 거친다
+- **원래 요구 대비(DEC-052 1~4)**
+  - ① 범위 분리: BL-034만 FU-017에서 떼어 FU-018로 옮겼고, BL-020·BL-005는 FU-017에 남아 보류 상태다(`TASKS.md`, `DECISIONS.md` DEC-052)
+  - ② 탐지 규칙 ①~④: `DetectorKind.PRIVATE_KEY`와 `_PEM_ARMOR`(`BEGIN`/`END`, `[A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?`, 5대시), `_pem_blocks`(① `BEGIN`~첫 `END`, ② `END` 없는 `BEGIN`~끝, ③ 앞선 `BEGIN` 없는 `END`는 앞 블록 끝 또는 텍스트 시작~`END`), `pem_spans`의 ④(블록 밖 60~76자 base64 줄 3줄 이상 연속, 순수 소문자 hex 제외, 앞뒤 공백·따옴표·쉼표 허용 + 뒤의 짧은 줄 1개)가 DEC-052 정의와 일치한다. `BUILTIN_DETECTORS` 맨 앞에 위치한다
+  - ③ 줄 단위 마스킹: 블록 안의 줄마다 줄바꿈(`\n`, `\r\n`의 `\r` 포함)을 제외하고 마스킹해 줄 수와 `LOG_EXCERPT` `#L` 범위가 보존된다. JSON `\n` 이스케이프 한 줄 키도 해당 블록 구간만 가린다
+  - ④ 허용 경로 및 기준 보존: `src/qa_agent/guardrails/detectors.py`(+82/−0), `tests/fixtures/guardrails/corpus.json`(기존 사례 삭제·완화 0, `PRIVATE_KEY` normal 1·variant 2 추가), `tests/unit/guardrails/test_private_key.py`(+209), `tests/unit/evidence/test_pack_builder.py`(+31/−0)와 문서 5개만 변경됐다. PackBuilder·B2·validator·Judge·Classifier 코드 diff 0이다. `src/`·`tests/` 추가 줄에 실제 키나 완성된 PEM 리터럴 0건이다
+- **재실행 결과(제출본 `fcf86c1`, 검수자 직접 산출, Windows, Python 3.12.10, DB 없음)**
+  - `ruff check .` 통과
+  - `pytest tests/unit/guardrails tests/unit/evidence`: **1676 passed**(64.12s)
+  - `pytest tests` 전체(검수 worktree): **3462 passed, 26 skipped, 5 failed**(실패 5건은 모두 하위 프로세스 import 격리 테스트 `test_report_readonly.py` 4 + `test_rules_imports.py` 1 — worktree에서 venv editable 경로를 import하는 REV-040과 동일한 환경 차이, Linux CI 확인 대상)
+  - **골든 회귀(독립 재실행)**: `2062b14` vs `fcf86c1`로 보관본 20 run `--llm none` analyze 비교 — `summary.json`·`report.md` 바이트 및 `logs/pack-build.jsonl` 5개 pack의 `pack_sha256`·`mask_counts` **차이 0/20**
+  - **퍼징 4×20,000(독립 재실행, `2062b14` 사본 대비)**: `fu005`(20261223·2718)·`gen2`(9119·2718) 3패스 입력(`in`)·1패스 출력(`out1`) 모두 결과 다른 텍스트 0, 누출 악화 0, 신규 차단 0
+  - **기록·픽스처 텍스트 스캔**: `data/`, `examples/`, `tests/fixtures/`, `evidence-archive/runs/` 1,630파일·38,510문자열에서 `PRIVATE_KEY` 새 탐지 **0건**
+  - **PackBuilder·B2 종단 탐침**: 앞(`BEGIN`만)·가운데(본문만)·뒤(본문+`END`) 3개 창 위치와 `build_b2_pack` 모두 누출 0·잔여 0·`#L` 범위 정확
+  - **push CI(`fcf86c1`)**: run `52834442050`은 2026-12-31 GitHub Actions 성능 저하로 검수 종료 시점까지 `queued` 상태 유지(Linux 결과 미도착)
+- **우회·성능 탐침 결과(`D:\dev-tmp\review-fu018\probes.py`, 합성 45+종)**
+  - **막혀야 하는 경로**: 7종 키·RFC 1421 암호화 PEM·6대시·`BEGIN  `(공백 2개)·불일치 `END CERTIFICATE`·CRLF·JSON 이스케이프·한 줄 2블록·`password=`/`email`/`ghp_`/Windows 경로/환경변수 비밀 겹침·출력 검증기(`hypothesis` 600자·`next_check` 300자·길이 초과 시 `OUTPUT_PII_UNMASKABLE` 거부) 전부 누출 0
+  - **DEC-052 한계·수용 과잉 마스킹(결함 아님)**: 소문자 armor/4대시/탭/41자 이상 라벨/`PRIVATE  KEY`/RFC 4716 4대시(본문 3줄 이상이면 ④가 본문을 가림), 48자·80자 재줄바꿈 본문, 2줄 이하 본문 조각, 줄바꿈 없는 JSON 이스케이프 본문만, 공개키·인증서 본문 및 대문자 64-hex·④ 뒤 1줄 과잉 마스킹, 앞뒤 공백·따옴표·쉼표 외 접두/접미(타임스탬프·`| `·diff `-`·줄 끝 `\`, 단 `step_logs.py`는 GitHub 타임스탬프를 제거하고 `BEGIN`/`END`가 있으면 ①~③이 전부 가림), `[MASKED:PRIVATE_KEY]: <text>`의 출력 1패스 `OUTPUT_PII_RESIDUAL` 실패 닫힘 거부(DEC-032 `[MASKED:SECRET_KV]:`와 동일)
+- **should-fix**
+  - **SF-1 `pem_spans`의 블록×줄 교차 탐색이 $O(L \times B)$ 이차 시간이다**(`src/qa_agent/guardrails/detectors.py:481-484`, `tests/unit/guardrails/test_private_key.py:196-209`): 이미 정렬·서로소인 `blocks`를 매 줄마다 처음부터 끝까지 순회한다(`for start, end in _pem_lines(text): ... for a, b in blocks ...`). 실측(`probes.py` F5~F8): 고아 `END` 줄 반복(`* N`)에서 N=500(13KB) 13.3ms → N=1000(26KB) 55.6ms(4.19×) → N=2000(52KB) 230.3ms(4.14×) → N=4000(104KB) 813.2ms(3.53×) → **N=8000(208KB) 2,958.7ms**(테스트 한도 2.0초 초과), `BEGIN..END` 줄 반복 `* 4000`(212KB) **730.3ms**(4.01×), `10,000줄 + 1,000블록`(213KB) **528.5ms**. `detectors.py`의 기존 탐지기들은 비신뢰 원문 로그(`b2.py`·`Sanitizer`)에 대해 선형 시간을 불변식으로 유지한다(REV-003 `_covered` 이분 탐색 등). `test_hostile_input_is_linear`의 4개 입력은 모두 `_PEM_ARMOR`에 매칭되지 않아 `blocks == []` 경로만 실행되어 이차 시간을 놓쳤다
+- **nit(차단 아님)**
+  - N-1: `pem_spans` docstring이 `at most one per line`이라 적지만 같은 줄에 블록이 2개 있으면 서로소 구간 2개가 나온다(동작은 안전)
+  - N-2: `test_pack_builder.py`가 창 경계 3종(앞·가운데·뒤) 중 꼬리(`END`만 있음) 1종만 검증한다
+  - N-3: 극단 합성 경계 관찰 — 머리·꼬리 없는 본문 3줄 뒤 꼬리 줄과 두 번째 키의 `BEGIN`이 같은 줄에 붙은 경우(C6)와 단독 `\r` 줄바꿈 본문만(B9, PackBuilder `clean_text`는 `\r`→`\n` 정규화)
+- **REVISE 1회차 수정(`c78f79b`, 사용자 지시, 검수 세션 작성, 브랜치 `s-b/fu-018-pem-mask`)**
+  - SF-1: `pem_spans`의 블록-줄 교차를 정렬·서로소 구간에 대한 $O(L + B)$ 투포인터 탐색으로 교체했다(`detectors.py` +11/−2). `test_hostile_input_is_linear`에 실제 블록을 만드는 적대 입력 2종(고아 `END` × 8,000, `BEGIN..END` × 4,000)을 추가했다
+  - N-1·N-2: `pem_spans` docstring을 `sorted and disjoint, per line`으로 정정하고 한 줄 2블록 테스트를 추가했으며, `test_pack_builder.py`에 앞(`BEGIN`만)·가운데(본문만) 창 경계 회귀 테스트 2건을 추가했다
+  - **수정본 재검증(`D:\QA_agent_wt\fu-018`)**:
+    - 기존 `pem_spans`(`fcf86c1`)와 무작위 5,000건(시드 20261231) 비교 **불일치 0/5000**
+    - 성능(단독 측정 / 부하 측정): 고아 `END` × 8,000(208KB) **2,958.7ms → 14.67ms**(202× 단축, `× 16,000` 32.13ms로 선형 확인), `BEGIN..END` × 4,000(212KB) **730.3ms → 8.50ms**(86× 단축), `10,000줄 + 1,000블록` **528.5ms → 9.43ms**(56× 단축)
+    - `ruff check .` 통과, 변경 파일 3개 `ruff format --check` 통과
+    - `pytest tests/unit/guardrails tests/unit/evidence`: **1681 passed**(32.43s)
+    - `pytest tests` 전체: **3467 passed, 26 skipped, 5 failed**(동일 worktree 격리 5건)
+    - 퍼징 4×20,000(`2062b14` 대비): 결과 다른 텍스트 0, 악화 0; 골든 20 run(pack 5개): 차이 0; 기록·픽스처 스캔 1,630파일·38,510문자열: 새 탐지 0; `src/`·`tests/` 추가 줄 비밀·PEM 리터럴 0
+- **미검증**: Linux CI(수정본 미push, 격리 테스트 5건·POSIX symlink 2건), PostgreSQL 통합 24건(`QA_DATABASE_URL` 미설정), 새 세션 L3 좁힌 재검수(REV-051)
+- **증거**: `D:\dev-tmp\review-fu018\`(`probes.py`, `probes_postfix.py`, `probes_postfix.out`, `recorded_scan.py`, `run_golden.py`, `run_golden_postfix.py`, `run_fuzz.py`, `run_fuzz_postfix.py`, 저장소 밖)
+
+## REV-051 FU-018(BL-034) REV-050 1회차 수정 L3 좁힌 재검수 (DEC-052)
+- **일자·세션**: 2026-12-31, REVIEW, Claude Opus 5.5 새 세션(구현 세션·REV-050 검수·수정 세션과 분리). 대상은 `fcf86c1..39ce210`(핵심 `c78f79b` 코드 3파일 +71/−3, `39ce210` 문서 3파일)이다. 원래 요구는 REV-050 SF-1·N-1·N-2, DEC-052, TASKS `FU-018` ②(허용 경로)이다. 별도 detached worktree `D:\QA_agent_wt\review-fu018-r2`(`39ce210`)에서 `qa_agent.__file__`이 그 worktree `src`인 것을 확인하고 실행했다. 외부 LLM 호출 0, `evidence-archive/` 접근 0, 합성 입력만 사용했다
+- **판정**: **PASS**(blocker 0, should-fix 0, nit 1)
+- **투포인터 동치(코드 읽기)**: `_pem_blocks`의 블록은 시작 순으로 정렬되고 서로 겹치지 않으며(규칙 ③ 블록은 앞 블록 끝에서 시작해 맞닿기만 함) 각 블록은 `a < b`이므로 끝 `b`도 단조 증가한다. 줄 시작은 단조 증가하므로 `b <= start`로 건너뛴 블록은 뒤 줄에서도 교차하지 않는다. `bi`부터 `a <= end`까지 모은 집합은 옛 조건 `a <= end and b > start`와 같다(`j >= bi`이면 `b_j >= b_bi > start`, 첫 `a_j > end` 뒤는 모두 `a > end`). 순서도 같고, 블록이 줄 끝 위치에서 시작해 빈 구간 `(end, end)`이 생기는 경우의 `free=None` 처리까지 같다
+- **동치(실행)**: 옛 `pem_spans`(`git show fcf86c1:…/detectors.py`)와 새 구현을 REV-050과 다른 생성기(armor 6종·인증서·base64 조각·`\n`/`\r\n`/단독 `\r`·따옴표·쉼표·hex·`\\n` 이스케이프 조합, 시드 51051)로 20,000건 비교: **불일치 0/20000**(구간이 나온 입력 18,034건, 블록 2개 이상 13,181건)
+- **선형성(새 코드, 3회 최솟값, 입력 2배씩)**: 고아 `END` 줄 2k→16k 4.45→36.27ms(배율 1.72·2.27·2.08), `BEGIN..END` 줄 6.42→38.08ms, 한 줄 2블록 7.21→61.78ms, 긴 블록 1개 2.17→18.47ms, 본문 10줄+`END` 반복 2.64→23.74ms, 한 줄 다블록 2.87→23.26ms. 모두 배율 약 2(선형). 같은 입력 n=8,000에서 옛 코드는 2,557ms·2,443ms·5,012ms·242ms였다. 종단 `Sanitizer.sanitize_text`(적대 3종, 2k→8k)도 선형 범위(최대 1.26s/537KB)이고 누출 0·잔여 탐지 0·줄 수 보존
+- **추가 테스트 확인**: `test_two_blocks_on_one_line_are_both_masked`(N-1, 기대값 `{MARK} gap {MARK}`), PackBuilder 앞(`BEGIN`만, 규칙 ②)·가운데(본문만, 규칙 ④) 창 경계 2건(N-2, 30줄·`#L` 범위·누출 0·잔여 0 단언)이 의도대로 경계를 덮는다. docstring 정정(N-1) 확인. 변경 경로는 `detectors.py`·`tests/unit/guardrails/**`·`tests/unit/evidence/**`뿐이다(허용 경로 안, PackBuilder·B2·검증기·Judge·Classifier diff 0). 기존 테스트 삭제·완화 0
+- **재실행 결과(Windows, Python 3.12.10, DB 없음)**: `ruff check .` 통과, 변경 3파일 `ruff format --check` 통과. `pytest tests` 전체 **3467 passed, 26 skipped, 5 failed**(286s). 실패 5건은 `test_report_readonly.py` 4 + `test_rules_imports.py` 1로, `-I` 하위 프로세스가 venv editable 경로 `D:\QA_agent\src`를 import해 테스트 자체의 출처 검사(`is_relative_to(ROOT/src)`)에서 멈추는 worktree 환경 차이다(REV-040·REV-050과 동일, Linux CI 확인 대상)
+- **비밀 스캔**: `fcf86c1..39ce210` 추가 줄에 완성된 PEM 리터럴·토큰·메일 0건. 내장 탐지기로 추가 줄을 검사하면 `SECRET_KV` 4건이 나오는데 모두 VERIFICATION 산문(`password=` 탐침 범주 이름, `[MASKED:…]:` 표기, `파일.py:` 경로)이며 비밀값이 아니다. 코드·테스트 추가 줄 탐지 0건
+- **nit(차단 아님)**
+  - RN-1: `test_hostile_input_is_linear`는 절대 시간(2.0s) 한도라서 회귀 탐지력이 기계 속도에 기댄다. 옛 이차 코드에 대해 `many-orphan-end-blocks`는 4,047ms로 잡히지만 `many-paired-blocks`는 1,025ms로 통과한다. 동치·선형성은 위 탐침으로 따로 확인했다. 배율 기반 검사나 더 큰 입력은 후속 개선 후보다
+- **Linux CI**: push CI run 52909884882 success(`caa1539`, Linux, JUnit 3498건 failures 0·errors 0·skipped 70[`evidence-archive/` 부재 46·PG 24], 격리 테스트 5건·POSIX symlink 2건 skip 없이 통과). 새 테스트(적대 6종·한 줄 2블록·PackBuilder 앞/가운데 창)도 통과
+- **미검증**: PostgreSQL 통합(`QA_DATABASE_URL` 미설정, CI도 skip)
+- **증거**: `D:\dev-tmp\review-fu018-r2\`(`probe.py`·`probe.out`, `e2e.py`·`e2e.out`, `kill.py`·`kill.out`, `old_detectors.py`, 저장소 밖)
 
 ## MEAS-006 T-402 실시간 데모 녹화 (합성 run 1건, v0.2, DEC-046)
 - **실행**: 오너가 2026-12-28 05:43 KST에 데모 블록(`D:\dev-tmp\demo\demo-owner-block.ps1`, DEPLOYMENT 10-3 기반, PS 5.1 파서 오류 0, `--llm fake` 리허설 통과)을 장면별로 붙여 넣으며 화면을 녹화했다. 실제 전송은 합성 run 9000001(ROLE SYNTHETIC) 1건이다. GT-REAL·보관본 run은 쓰지 않았다
