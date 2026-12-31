@@ -57,7 +57,7 @@
 | MEAS-006 | T-402 실시간 데모 녹화(합성 run 1건, v0.2) | U + Main | L2 | 200 ACCEPTED, 판정 불변, 누출 패턴 0, `examples/demo/` 공개 | N/A(문서 기록) |
 | REV-040 | FU-016(Q01a) 읽기 시 증적 해시 검증(`raw_store.py`·`report/cli.py`, DEC-050) | A | L3 | **PASS**(blocker 0, should-fix 0, nit 3), 골든 20/20 동일·탐침 14/14, push CI 52824454898 success(POSIX symlink 통과), 오너 확인(2026-12-31) → 병합 | PR #114 |
 | REV-050 | FU-018(BL-034) PEM 개인키 마스킹(`detectors.py`, DEC-052) | B | L3 | **REVISE**(blocker 0, should-fix 1, nit 3) → 1회차 수정 `c78f79b`(검수 세션, 사용자 지시) → 새 세션 L3 좁힌 재검수 REV-051 **PASS** | (미병합) |
-| REV-051 | FU-018 REV-050 1회차 수정(`c78f79b`) L3 좁힌 재검수 | B | L3 | **PASS**(blocker 0, should-fix 0, nit 1), 투포인터 동치 0/20000 불일치·선형 확인, pytest 3467 passed(격리 5건 Linux CI 대상) | (미병합) |
+| REV-051 | FU-018 REV-050 1회차 수정(`c78f79b`) L3 좁힌 재검수 | B | L3 | **PASS**(blocker 0, should-fix 0, nit 1), 투포인터 동치 0/20000 불일치·선형 확인, pytest 3467 passed, push CI 52909884882 success(격리 5·POSIX symlink 2 통과) | (미병합) |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
 
 ## 공통 조건 (REV-001~003)
@@ -2197,7 +2197,8 @@
 - **비밀 스캔**: `fcf86c1..39ce210` 추가 줄에 완성된 PEM 리터럴·토큰·메일 0건. 내장 탐지기로 추가 줄을 검사하면 `SECRET_KV` 4건이 나오는데 모두 VERIFICATION 산문(`password=` 탐침 범주 이름, `[MASKED:…]:` 표기, `파일.py:` 경로)이며 비밀값이 아니다. 코드·테스트 추가 줄 탐지 0건
 - **nit(차단 아님)**
   - RN-1: `test_hostile_input_is_linear`는 절대 시간(2.0s) 한도라서 회귀 탐지력이 기계 속도에 기댄다. 옛 이차 코드에 대해 `many-orphan-end-blocks`는 4,047ms로 잡히지만 `many-paired-blocks`는 1,025ms로 통과한다. 동치·선형성은 위 탐침으로 따로 확인했다. 배율 기반 검사나 더 큰 입력은 후속 개선 후보다
-- **미검증**: Linux CI(push 후 격리 테스트 5건·POSIX symlink 2건), PostgreSQL 통합(`QA_DATABASE_URL` 미설정)
+- **Linux CI**: push CI run 52909884882 success(`caa1539`, Linux, JUnit 3498건 failures 0·errors 0·skipped 70[`evidence-archive/` 부재 46·PG 24], 격리 테스트 5건·POSIX symlink 2건 skip 없이 통과). 새 테스트(적대 6종·한 줄 2블록·PackBuilder 앞/가운데 창)도 통과
+- **미검증**: PostgreSQL 통합(`QA_DATABASE_URL` 미설정, CI도 skip)
 - **증거**: `D:\dev-tmp\review-fu018-r2\`(`probe.py`·`probe.out`, `e2e.py`·`e2e.out`, `kill.py`·`kill.out`, `old_detectors.py`, 저장소 밖)
 
 ## MEAS-006 T-402 실시간 데모 녹화 (합성 run 1건, v0.2, DEC-046)
