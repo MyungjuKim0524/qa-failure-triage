@@ -2,7 +2,7 @@
 
 > CI 테스트 증적을 보존하고 결정적으로 판정하며, 실패 원인 후보를 **근거가 검증된 LLM 분석**으로 제시하는 Evidence-driven QA Agent
 
-**상태: MVP 평가 완료, 결과 문서 독립 검수 통과 (2026-12-28)** · Python 3.12 · 로컬 CLI · 1인 개발 공개 프로젝트
+**상태: MVP 평가 완료(2026-12-28) · 후속 증적 무결성 검증·오프라인 run 비교기 추가(2026-12-31)** · Python 3.12 · 로컬 CLI · 1인 개발 공개 프로젝트
 
 ## 시연 영상 (62초)
 https://github.com/user-attachments/assets/8844e8d9-e331-465e-a7ff-540c0598eb82
@@ -69,7 +69,7 @@ SUT 1개(오너 소유 웹 서비스)의 CI에서 **결함 주입 18건 + 실제
   - 미실행(NOT_RUN)을 그 원인의 분류(TEST·ENV)로 답함 2건
   - 날짜에 기대는 테스트 결함을 FLAKY로 답함 2건(원인 파일은 맞힘)
   - 정답 원인 파일이 그 run의 변경 파일이 아니라 pack에 없었음 1건
-- dev split에서는 테스트 파일 이름 변경으로 테스트 13개가 수집되지 않은 run을 **PASS로 판정**했다(False PASS 1). 기준 run과 비교해야 드러나는데 그 비교 기능은 이번 범위에서 뺐다.
+- dev split에서는 테스트 파일 이름 변경으로 테스트 13개가 수집되지 않은 run을 **PASS로 판정**했다(False PASS 1). 기준 run과 비교해야 드러나는데 당시 평가 범위에서는 뺐다(이후 오프라인 비교기로 추가, 아래 실행 방법 참조).
 - 오너가 같은 6건을 GitHub 화면만 보고 분류한 결과(B0)도 4/6으로 B3과 같았고, 분석 시간 차이는 측정 오차 안이었다(참고치: 측정자가 정답을 안다). 규칙으로 분류된 리포트 3건은 "근거가 부실해 납득되지 않는다"는 평가를 받았다.
 
 ### v1.1 규칙 시뮬레이션 (독립 평가 아님)
@@ -78,7 +78,7 @@ SUT 1개(오너 소유 웹 서비스)의 CI에서 **결함 주입 18건 + 실제
 ### 한계
 - 단일 SUT, 단일 모델(다른 후보 릴리즈가 플랫폼 검수에서 반려되어 모델 비교 없음, AC-050 BLOCKED(외부)), test 24건. 신뢰구간 없이 n을 적고 일반화하지 않는다.
 - 프롬프트 튜닝 0회(튜닝 전 성능). 평가 계획은 라벨 동결 뒤, 첫 실제 LLM 실행 전에 동결했다.
-- **미구현(범위 축소)**: run 간 비교(신규 실패·사라진 테스트·새 skip, AC-016~018), 읽기 전용 API(AC-029), 웹 화면(AC-030), run 단위 삭제 명령(AC-038). 화면 대신 Markdown 리포트를 낸다.
+- **미구현(범위 축소)**: 읽기 전용 API(AC-029), 웹 화면(AC-030), run 단위 삭제 명령(AC-038). 화면 대신 Markdown 리포트를 낸다. (run 간 비교 AC-016~018은 2026-12-27 MVP 평가 이후 오프라인 순수 비교기·CLI로 추가했다, [DEC-051](docs/records/DECISIONS.md).)
 - 토큰 사용량과 리포트 주장 정확도는 측정하지 않았다.
 - 평가 입력인 원본 CI 로그는 공개하지 않았고 GitHub artifact도 만료되어, 외부에서 수치를 처음부터 다시 계산할 수는 없다. 코드·라벨·split·주입 카탈로그·출력 해시는 공개했다.
 
@@ -104,6 +104,16 @@ $env:QA_GITHUB_TOKEN = "<읽기 전용 토큰>"
 
 - GitHub artifact는 보존 기간이 지나면 사라진다. 이 run의 JUnit artifact도 이미 GitHub에서 만료되어, 지금은 보관본으로만 다시 분석할 수 있다.
 - 보관본(`evidence-archive/`, 원본 CI 로그)과 평가 원시 출력(`data/`)은 공개 저장소에 올리지 않는다. 평가 결과의 해시는 [결과 문서](docs/records/RESULTS.md)에 있다.
+
+**기준 run 비교(오프라인, AC-016~018)**: 두 run 폴더의 JUnit 결과를 비교해 신규 실패(`NEW_FAILURE`), 사라진 테스트(`DISAPPEARED`), 새 skip(`NEW_SKIP`) 등을 찾는다. Judge `verdict`는 바꾸지 않고(DEC-001) 별도 `comparison_verdict`와 합산 `gate_verdict`를 낸다. 기준 run은 명시 지정만 지원하며, 기준 run 판정이 `PASS`이고 같은 저장소·정책·시간 순서(`base < target`)일 때만 비교한다(아니면 `INCOMPARABLE`). 두 run 모두 읽기 시 `MANIFEST.sha256` 무결성 검증을 거친다.
+```powershell
+# 단독 비교: comparison.json · comparison.md 생성
+.venv\Scripts\qa-agent.exe compare --base-dir $env:TEMP\qa-raw\runs\<base run id> --target-dir $env:TEMP\qa-raw\runs\<target run id> --out $env:TEMP\qa-compare
+
+# 분석 + 기준 run 비교: report.md 상단("기준 run 비교" 블록) · summary.json(gate_verdict) · comparison.json 생성
+.venv\Scripts\qa-agent.exe analyze --run-dir $env:TEMP\qa-raw\runs\<target run id> --compare-base $env:TEMP\qa-raw\runs\<base run id> --out $env:TEMP\qa-out
+```
+예: 보관본에서 base `50027604484` → target `50028571454`를 비교하면 `comparison REGRESSION`, Vitest `NEW_FAILURE` 1건(`MessageOperationsPage > opens the class being worked on in another screen`), `gate FAIL`(Judge `FAIL` 유지)이 나온다. 필수 검사에서 `NEW_FAILURE`·`DISAPPEARED`·`NEW_SKIP`이 1건 이상이면 Judge `PASS`/`UNSTABLE`도 `gate_verdict`는 `BLOCKED`가 된다. `--compare-base`를 생략하면 기존 `report.md`·`summary.json` 출력과 바이트 단위로 같다.
 
 ## 재생 데모 (REPLAY, 실시간 호출 아님)
 API 키와 네트워크 없이 LLM 단계를 재현한다. `examples/replay/`에는 **합성 pack**에 대해 2026-12-22에 실제로 받은 응답이 녹화되어 있다(릴리즈 v0.2, `claude-opus-5-5`, `triage-v1`).
