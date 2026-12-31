@@ -2199,7 +2199,7 @@
 - **nit(차단 아님)**
   - **RN-1**: `report/cli.py`의 `or comparison != decided_comparison`을 지우는 변이(`S1b`)가 기존 테스트에서 살아남는다(`test_ac024_llm_cannot_alter_comparison_or_gate`는 정상 `FakeProvider`만 써서 `comparison`을 직접 변조하지 않는다). 다만 런타임 방어 자체는 `P1e` 탐침으로 검증했다(차단 사유 아님)
 - **미검증**: 평가 33 run 골든(로컬 lab store 부재), PG 통합 24건(`QA_DATABASE_URL` 미설정), C14 실데이터(DEC-051 D6 a→c 폴백). (Linux CI POSIX symlink 검증은 위 push CI run 52838112353으로 해소)
-- **병합 완료(2026-12-31)**: `origin/main`(`2062b14`, PR #115) 병합(`TASKS.md` BL-039~041 정리, `ci.yml` 15분 타임아웃 반영), `README.md` `compare`·`analyze --compare-base` 사용법 및 미구현 목록 갱신, PR #116 CI 통과 및 오너 확인 후 `main` 병합(DONE)
+- **병합 완료(2026-12-31)**: `origin/main`(`665800d`, PR #115 `BL-018`·PR #117 `FU-018` 포함) 위로 rebase(`TASKS.md` BL-039~041 정리, `ci.yml` 15분 타임아웃·`FU-018` PEM 마스킹 보존), `README.md` `compare`·`analyze --compare-base` 사용법 및 미구현 목록 갱신, PR #116 CI 통과 및 오너 확인 후 `main` 병합(DONE)
 
 ## REV-050 FU-018(BL-034) PEM 개인키 마스킹 L3 독립 검수 (DEC-052)
 - **일자·세션**: 2026-12-31, REVIEW, Gemini Pro 새 세션(구현 세션과 분리). 대상은 `origin/main`(`2062b14`)`..origin/s-b/fu-018-pem-mask`(`fcf86c1`, 9파일 +360/−7)이다. 원래 요구는 DEC-052 1~4, TASKS `FU-018` ①~③, PRD PRIV-001·PRIV-002·AC-034, SECURITY S7이다. `D:\QA_agent` 작업 트리(Q02 사용 중)는 건드리지 않고 별도 detached worktree `D:\QA_agent_wt\review-fu018`(`fcf86c1`)와 `D:\QA_agent_wt\review-fu018-base`(`2062b14`)에서 `qa_agent.__file__` 경로를 확인한 뒤 검수했다. 외부 LLM 호출 0, GitHub 쓰기 0, `evidence-archive/` 읽기 전용(`verify-archive` 145 OK), 합성 난수 본문·조합 머리줄만 사용했다(REV-041~049는 Q02용으로 비워 둠)
