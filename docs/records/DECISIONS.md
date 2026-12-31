@@ -952,7 +952,7 @@
      - 별도 `comparison_verdict`(`INCOMPARABLE` > `REGRESSION` > `INCOMPARABLE_PARTIAL` > `CHANGED` > `SAME`)와 합산 필드 `gate_verdict`(Judge `FAIL`/`BLOCKED` 유지, Judge `PASS`/`UNSTABLE` + `REGRESSION` → `BLOCKED`, Judge `PASS`/`UNSTABLE` + `INCOMPARABLE*` → Judge 유지 + 경고, 나머지 Judge 유지)를 둔다. `--compare-base`가 없으면 `gate_verdict`를 추가하지 않고 기존 리포트 바이트를 그대로 유지한다.
      - **§3-3·§4 충돌 해소**: run 단위 비교 가능성(§4)의 `base Judge verdict == PASS` 실패 닫힘을 엄격 유지한다(필수 검사가 `NOT_RUN`인 `BLOCKED` base는 `INCOMPARABLE(base_not_pass)`로 거부). 검사 단위 `base_check_unusable` → `INCOMPARABLE_PARTIAL`(§3-3)은 `PASS` base에서 비필수(`required=false`) 검사가 `NOT_RUN`/`N/A`인 경우에만 적용한다.
   4. **D5 = 명시 기준 run 지정만**: `--base-dir` / `--compare-base`로 사용자가 기준 run 폴더를 명시한다. 같은 브랜치 최근 PASS 자동 선택은 백로그(`BL-039`)로 둔다.
-  5. **D6 = (a→c 폴백) N03 실데이터 확인(C14)**: lab `main` `7b9beaa` run의 GitHub 읽기 전용 수집을 시도하되, 7일 아티팩트 보존 만료 또는 로컬 lab store 미존재 시 합성 fixture(C2) + 보관본(C1) 검증으로 대체하고 만료·미확보 사유를 검증 기록에 남긴다. `EVALUATION_PLAN` v1.0 동결은 변경하지 않는다.
+  5. **D6 = (a→c 폴백) N03 실데이터 확인(C14)**: lab `main` `7b9beaa` run의 GitHub 읽기 전용 수집을 시도하되, 7일 아티팩트 보존 만료 또는 로컬 lab store 미존재 시 합성 fixture(C2) + 보관본(C1) 검증으로 대체하고 만료·미확보 사유를 검증 기록에 남긴다. `EVALUATION_PLAN` v1.0 동결은 변경하지 않는다. **후속(2026-12-31, MEAS-007)**: 만료된 원래 run 대신 lab `main` 빈 커밋 `8f9000f` push run과 PR #5 재오픈 run(둘 다 attempt 1)으로 (a)를 수행해 REGRESSION·gate BLOCKED를 확인했다
   6. **D7 = 의도된 테스트 삭제 허용 목록 백로그**: 허용 목록은 만들지 않고 백로그(`BL-040`)로 둔다. 의도된 테스트 삭제는 새 PASS 기준 run을 지정해 해소한다.
 - **대안 비교**
   - D3 (a) DB·웹 위 구현: PG와 미구현 T-401에 묶여 복잡도·지연이 크다. 현행 유지 시 AC-016~018 미구현과 N03형 False PASS 방어 부재가 남는다.

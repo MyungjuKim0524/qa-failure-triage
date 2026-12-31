@@ -12,23 +12,26 @@ https://github.com/user-attachments/assets/8844e8d9-e331-465e-a7ff-540c0598eb82
 ## 해결하려는 문제
 - 실행되지 않은 검증이 "완료"로 기록된다. E2E job이 skip돼도 CI는 초록색이다.
 - 재시도로 통과한 flaky 테스트가 CI 화면에서 사라진다.
+- 테스트 파일 이름 변경 등으로 테스트가 수집되지 않아 실행 수가 줄어도 CI는 초록색이다.
 - CI 테스트 증적(JUnit artifact)이 보존 기간이 지나면 사라진다.
 - 실패 원인을 찾으려면 노이즈가 많은 로그를 반복해서 읽어야 하고, LLM에 로그를 통째로 붙이면 비밀값이 새고 근거 없는 답이 나온다.
 
 근거와 사례: [`docs/planning/IDEA.md`](docs/planning/IDEA.md)
 
 ## 설계 원칙
-- **Evidence-first**: 판정은 실제 테스트 결과에서만 나온다. 실행되지 않은 필수 검사는 통과가 아니다(`NOT_RUN` → `BLOCKED`). 이전 attempt에서 실패하고 재시도로 통과하면 `UNSTABLE`이다.
+- **Evidence-first**: 판정은 실제 테스트 결과에서만 나온다. 실행되지 않은 필수 검사는 통과가 아니다(`NOT_RUN` → `BLOCKED`). 이전 attempt에서 실패하고 재시도로 통과하면 `UNSTABLE`이다. 증적 파일은 읽을 때마다 `MANIFEST.sha256`과 대조하고, 변조·미등재·링크가 있으면 분석을 멈춘다(exit 1, 리포트 미생성).
 - **Deterministic-first**: 파싱, 집계, 판정, 규칙 분류는 코드로 한다. LLM은 규칙으로 분류되지 않은 실패의 **원인 후보만** 제시하며 판정을 바꿀 수 없다(판정 필드가 LLM 출력 계약에 없다).
 - **근거 검증**: LLM 답은 스키마, 근거 ref 실존, 의심 파일이 pack 안에 있는지를 통과해야 리포트에 실린다. 통과한 답도 "후보"로 표시한다.
 
 ## 구조
 ```mermaid
 flowchart LR
-  GH["GitHub Actions run<br/>(읽기 전용 토큰)"] --> C["collect<br/>RawStore: 파일 + sha256, 덮어쓰지 않음"]
+  GH["GitHub Actions run<br/>(읽기 전용 토큰)"] --> C["collect<br/>RawStore: 파일 + sha256, 덮어쓰지 않음<br/>읽을 때마다 해시 재검증"]
   C --> P["parsers<br/>JUnit(pytest·vitest·playwright), step 로그"]
   P --> J["rules: Judge<br/>검사 상태·run 판정 확정"]
   J --> K["rules: Classifier<br/>ENV·FLAKY·NOT_RUN 규칙"]
+  J -->|기준 run 지정 시| CMP["rules: Comparator<br/>사라진·새 실패·새 skip 테스트<br/>gate_verdict"]
+  CMP --> R
   K -->|규칙으로 분류됨| R["report<br/>Markdown 리포트"]
   K -->|미분류 클러스터만| E["evidence: PackBuilder<br/>허용 필드·크기 상한"]
   E --> G1["① 입력 가드레일<br/>마스킹·잔여 탐지 시 차단"]
@@ -38,7 +41,7 @@ flowchart LR
   J -. 판정은 이후 단계에서 바뀌지 않음 .-> R
 ```
 
-처리 순서는 `collect → parse → judge(판정 확정) → classify → (미분류만) pack → sanitize → LLM → validate → report`다. 자세한 설계는 [ARCHITECTURE](docs/engineering/ARCHITECTURE.md)에 있다.
+처리 순서는 `collect → parse → judge(판정 확정) → classify → (미분류만) pack → sanitize → LLM → validate → report`다. 기준 run을 지정하면 judge 뒤에 `compare`가 Judge 판정과 별개인 `comparison_verdict`·`gate_verdict`를 낸다. 자세한 설계는 [ARCHITECTURE](docs/engineering/ARCHITECTURE.md)에 있다.
 
 ## 가드레일 4계층
 | 계층 | 막는 것 | 방법 |
@@ -69,7 +72,7 @@ SUT 1개(오너 소유 웹 서비스)의 CI에서 **결함 주입 18건 + 실제
   - 미실행(NOT_RUN)을 그 원인의 분류(TEST·ENV)로 답함 2건
   - 날짜에 기대는 테스트 결함을 FLAKY로 답함 2건(원인 파일은 맞힘)
   - 정답 원인 파일이 그 run의 변경 파일이 아니라 pack에 없었음 1건
-- dev split에서는 테스트 파일 이름 변경으로 테스트 13개가 수집되지 않은 run을 **PASS로 판정**했다(False PASS 1). 기준 run과 비교해야 드러나는데 당시 평가 범위에서는 뺐다(이후 오프라인 비교기로 추가, 아래 실행 방법 참조).
+- dev split에서는 테스트 파일 이름 변경으로 테스트 13개가 수집되지 않은 run을 **PASS로 판정**했다(False PASS 1). 기준 run과 비교해야 드러나는데 당시 평가 범위에서는 뺐다(이후 오프라인 비교기를 추가했고, 같은 결함을 다시 실행한 실제 run에서 `gate BLOCKED`로 잡히는 것을 확인했다. 아래 "기준 run 비교" 참조).
 - 오너가 같은 6건을 GitHub 화면만 보고 분류한 결과(B0)도 4/6으로 B3과 같았고, 분석 시간 차이는 측정 오차 안이었다(참고치: 측정자가 정답을 안다). 규칙으로 분류된 리포트 3건은 "근거가 부실해 납득되지 않는다"는 평가를 받았다.
 
 ### v1.1 규칙 시뮬레이션 (독립 평가 아님)
@@ -79,10 +82,11 @@ SUT 1개(오너 소유 웹 서비스)의 CI에서 **결함 주입 18건 + 실제
 - 단일 SUT, 단일 모델(다른 후보 릴리즈가 플랫폼 검수에서 반려되어 모델 비교 없음, AC-050 BLOCKED(외부)), test 24건. 신뢰구간 없이 n을 적고 일반화하지 않는다.
 - 프롬프트 튜닝 0회(튜닝 전 성능). 평가 계획은 라벨 동결 뒤, 첫 실제 LLM 실행 전에 동결했다.
 - **미구현(범위 축소)**: 읽기 전용 API(AC-029), 웹 화면(AC-030), run 단위 삭제 명령(AC-038). 화면 대신 Markdown 리포트를 낸다. (run 간 비교 AC-016~018은 2026-12-27 MVP 평가 이후 오프라인 순수 비교기·CLI로 추가했다, [DEC-051](docs/records/DECISIONS.md).)
+- 비교기는 기준 run을 명시 지정해야 하고(자동 선택 없음, BL-039), 의도한 테스트 삭제도 `DISAPPEARED`로 본다(허용 목록 없음, BL-040).
 - 토큰 사용량과 리포트 주장 정확도는 측정하지 않았다.
 - 평가 입력인 원본 CI 로그는 공개하지 않았고 GitHub artifact도 만료되어, 외부에서 수치를 처음부터 다시 계산할 수는 없다. 코드·라벨·split·주입 카탈로그·출력 해시는 공개했다.
 
-전체 표(클래스별·케이스별·설계자별), 오류 분석, 계획과 달라진 점: **[결과 문서](docs/records/RESULTS.md)**. 측정 원본: [VERIFICATION](docs/records/VERIFICATION.md) MEAS-003·004·005, SIM-001.
+전체 표(클래스별·케이스별·설계자별), 오류 분석, 계획과 달라진 점: **[결과 문서](docs/records/RESULTS.md)**. 측정 원본: [VERIFICATION](docs/records/VERIFICATION.md) MEAS-003·004·005, SIM-001(비교기 실데이터 확인은 MEAS-007).
 
 ## 실행 방법
 Windows 11 + PowerShell 기준이다(CI는 Ubuntu에서 같은 테스트를 돌린다).
@@ -102,6 +106,7 @@ $env:QA_GITHUB_TOKEN = "<읽기 전용 토큰>"
 ```
 예: 보관본의 run 50027729111은 CI가 success였지만 `verdict UNSTABLE`로 나온다(attempt 1에서 실패한 테스트가 attempt 2에서 통과). `report.md`의 섹션은 판정 → 미실행·불안정 → 결정적 사실 → LLM 원인 후보 → 판단 보류·미검증 순서다. 출력 폴더는 매번 새로 지정한다(덮어쓰지 않음).
 
+- 분석은 읽는 파일마다 `MANIFEST.sha256`의 해시를 확인한다. 변조·미등재 파일이나 경로 중간의 링크(junction·symlink)가 있으면 `evidence integrity failed: <파일>`로 exit 1이 되고 `report.md`를 만들지 않는다. `summary.json`의 `input_digest`는 이번 판정에 실제로 읽은 파일들의 해시 묶음이다.
 - GitHub artifact는 보존 기간이 지나면 사라진다. 이 run의 JUnit artifact도 이미 GitHub에서 만료되어, 지금은 보관본으로만 다시 분석할 수 있다.
 - 보관본(`evidence-archive/`, 원본 CI 로그)과 평가 원시 출력(`data/`)은 공개 저장소에 올리지 않는다. 평가 결과의 해시는 [결과 문서](docs/records/RESULTS.md)에 있다.
 
@@ -114,6 +119,8 @@ $env:QA_GITHUB_TOKEN = "<읽기 전용 토큰>"
 .venv\Scripts\qa-agent.exe analyze --run-dir $env:TEMP\qa-raw\runs\<target run id> --compare-base $env:TEMP\qa-raw\runs\<base run id> --out $env:TEMP\qa-out
 ```
 예: 보관본에서 base `50027604484` → target `50028571454`를 비교하면 `comparison REGRESSION`, Vitest `NEW_FAILURE` 1건(`MessageOperationsPage > opens the class being worked on in another screen`), `gate FAIL`(Judge `FAIL` 유지)이 나온다. 필수 검사에서 `NEW_FAILURE`·`DISAPPEARED`·`NEW_SKIP`이 1건 이상이면 Judge `PASS`/`UNSTABLE`도 `gate_verdict`는 `BLOCKED`가 된다. `--compare-base`를 생략하면 기존 `report.md`·`summary.json` 출력과 바이트 단위로 같다.
+
+실데이터 예(MEAS-007): lab 저장소에서 테스트 모듈 이름을 바꿔 PostgreSQL 테스트 13개가 수집되지 않는 결함(INJ-N03)을 다시 실행한 run은 CI success, Judge `PASS`다. 같은 날 실행한 기준 run과 비교하면 `pytest-postgres`(필수) 141 → 128, `DISAPPEARED` 13건으로 `comparison REGRESSION`·`gate BLOCKED`가 나온다(LLM 호출 없음).
 
 ## 재생 데모 (REPLAY, 실시간 호출 아님)
 API 키와 네트워크 없이 LLM 단계를 재현한다. `examples/replay/`에는 **합성 pack**에 대해 2026-12-22에 실제로 받은 응답이 녹화되어 있다(릴리즈 v0.2, `claude-opus-5-5`, `triage-v1`).

@@ -60,6 +60,7 @@
 | REV-042 | T-303(Q02) REVISE 1회차 재검수(SF-1 AC-024 스냅숏·N-1~N-3, DEC-051) | A | L2 + 독립 검수 | **PASS**(blocker 0, should-fix 0, nit 1 [RN-1]), 탐침 5/5·변이 R1~R15·S1a KILLED, 골든 20/20 동일, push/PR CI 52838112353·52909731108·52909843989 success(POSIX 링크 통과), 오너 확인(2026-12-31) → 병합 | PR #116 |
 | REV-050 | FU-018(BL-034) PEM 개인키 마스킹(`detectors.py`, DEC-052) | B | L3 | **REVISE**(blocker 0, should-fix 1, nit 3) → 1회차 수정 `c78f79b`(검수 세션, 사용자 지시) → 새 세션 L3 좁힌 재검수 REV-051 **PASS** | PR #117 |
 | REV-051 | FU-018 REV-050 1회차 수정(`c78f79b`) L3 좁힌 재검수 | B | L3 | **PASS**(blocker 0, should-fix 0, nit 1), 투포인터 동치 0/20000 불일치·선형 확인, pytest 3467 passed, push CI 52909884882 success(격리 5·POSIX symlink 2 통과) | PR #117 |
+| MEAS-007 | INJ-N03 실데이터 비교 재현(T-303 C14, lab 새 run 2개) | Main | L1 | `compare` REGRESSION · gate BLOCKED(Judge PASS), `pytest-postgres` 141→128 DISAPPEARED 13, LLM 호출 0 | N/A(문서 기록) |
 | INC-001 | T-108 스파이크 스크립트의 요청 본문 메타데이터 전송 | M | S10 | 영향 낮음, 재발 방지 완료 | N/A(문서 기록) |
 
 ## 공통 조건 (REV-001~003)
@@ -2254,6 +2255,22 @@
 - **Linux CI**: push CI run 52909884882 success(`caa1539`, Linux, JUnit 3498건 failures 0·errors 0·skipped 70[`evidence-archive/` 부재 46·PG 24], 격리 테스트 5건·POSIX symlink 2건 skip 없이 통과). 새 테스트(적대 6종·한 줄 2블록·PackBuilder 앞/가운데 창)도 통과
 - **미검증**: PostgreSQL 통합(`QA_DATABASE_URL` 미설정, CI도 skip)
 - **증거**: `D:\dev-tmp\review-fu018-r2\`(`probe.py`·`probe.out`, `e2e.py`·`e2e.out`, `kill.py`·`kill.out`, `old_detectors.py`, 저장소 밖)
+
+## MEAS-007 INJ-N03 실데이터 비교 재현 (T-303 C14, DEC-051 D6)
+- **일자·실행**: 2026-12-31, Main(오너 승인). 대상은 dev split의 False PASS 사례 `INJ-N03`(lab PR #5, 테스트 모듈 이름 변경으로 PostgreSQL 테스트 13개 미수집, CI success, MEAS-003)이다. T-303 C14는 원래 run `51087827217`(lab `main`)·`51296983527`(`inj/INJ-N03`)의 아티팩트 만료(`total_count=0`)로 합성 fixture·보관본 검증으로 대체했었다(D6 a→c 폴백)
+- **절차**
+  - re-run 대신 attempt 1인 새 run 2개를 만들었다. re-run은 attempt 2가 되고 attempt 1 아티팩트가 목록에 없어 Judge가 `check:<id>:attempt_history_unavailable:1`로 기준 run을 `UNSTABLE`로 판정하므로, `base == PASS` 조건에서 `INCOMPARABLE(base_not_pass)`가 된다(DEC-004 설계 동작). lab CI 트리거는 `push`(main)·`pull_request`뿐이다(`workflow_dispatch` 없음)
+  - ① lab `main`에 빈 커밋 `8f9000f`(tree는 `7b9beaa`와 동일, GitHub API로 작성)를 push → run `52918491435`(push, `2026-12-31T06:48:10Z`) ② 닫혀 있던 PR #5 재오픈 → run `52918548498`(pull_request, head `c6fc05e`, `06:48:38Z`) ③ 두 run 완료(둘 다 attempt 1, Backend·Frontend·E2E success, JUnit 아티팩트 3개씩) 후 PR #5를 병합 없이 다시 닫음
+  - 수집은 오너가 fine-grained 읽기 전용 토큰으로 `qa-agent collect --repo MyungjuKim0524/AcademyMessageManager-lab --run-id <id>`를 실행했다(두 run 모두 `attempts=[1] created=53`, 아티팩트 3개 `OK`). 토큰은 이 세션·문서·로그에 들어오지 않았다. 외부 LLM 호출 0, be-myagent 배포 없음
+- **결과(Windows, Python 3.12.10, 오프라인)**
+  - `verify-archive data/raw/MyungjuKim0524/AcademyMessageManager-lab --strict`: 106 files OK
+  - `analyze --llm none`: base `52918491435` `PASS`, target `52918548498` `PASS`(clusters 0). 단일 run Judge의 False PASS가 그대로 재현됐다
+  - `compare`: **`comparison_verdict` REGRESSION · `gate_verdict` BLOCKED(Judge PASS 유지)**, 사유 `compare:pytest-postgres:DISAPPEARED:13`. `pytest-postgres`(필수) 케이스 141 → 128, `DISAPPEARED` 13건(모두 `tests.test_phase10_analytics_integration`), `NEW_FAILURE`·`NEW_SKIP`·`ADDED`·`RESOLVED`·`PERSISTENT_FAILURE` 0, unchanged 484. `playwright` 5 → 5, `pytest-unit` 228 → 228, `vitest` 123 → 123
+  - `analyze --compare-base`: verdict `PASS` · gate `BLOCKED`, LLM targets 0 · provider calls 0
+  - `input_digest`: base `16d19588ceed1cf45851c10f21b5ceb2ddbe3d566b19ed40101e1eede254aa46`, target `8f84e7ec1db7ee4f5e5612104182b77f51396cf1fbd26ea45752031e70e5af0e`
+- **범위**: 비교기의 실데이터 확인이다. 평가 실행이 아니며 동결 평가(EVALUATION_PLAN v1.0, FRZ-001)와 MEAS-003·004 수치는 바뀌지 않는다
+- **lab 상태**: `main` `8f9000f`(`7b9beaa` + 빈 커밋 1), PR #5 closed(not merged), 새 아티팩트 만료 2027-01-07
+- **증거**: `data/raw/MyungjuKim0524/AcademyMessageManager-lab/runs/52918491435`·`52918548498`(Git 제외), `D:\dev-tmp\n03-real\`(`compare/comparison.json`·`comparison.md`, `analyze-52918491435`, `analyze-52918548498`, `analyze-gate`, 저장소 밖)
 
 ## MEAS-006 T-402 실시간 데모 녹화 (합성 run 1건, v0.2, DEC-046)
 - **실행**: 오너가 2026-12-28 05:43 KST에 데모 블록(`D:\dev-tmp\demo\demo-owner-block.ps1`, DEPLOYMENT 10-3 기반, PS 5.1 파서 오류 0, `--llm fake` 리허설 통과)을 장면별로 붙여 넣으며 화면을 녹화했다. 실제 전송은 합성 run 9000001(ROLE SYNTHETIC) 1건이다. GT-REAL·보관본 run은 쓰지 않았다
