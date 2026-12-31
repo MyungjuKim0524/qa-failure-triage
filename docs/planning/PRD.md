@@ -51,7 +51,7 @@
   - LLM은 도구와 권한이 없다.
 
 ## AC (Given-When-Then) / 검증 구분
-> **범위 축소(DEC-048, 2026-12-27) 및 부분 재개(DEC-051, 2026-12-31)**: AC-029(API), AC-030(웹 화면), AC-038(PRIV-005 삭제 명령)은 MVP 이후로 미뤘다. 삭제는 DEC-048 5의 임시 절차를 쓴다. AC-016~018(Comparator)은 DEC-051에 따라 DB·웹 없이 순수 함수 + CLI로 재개한다.
+> **범위 축소(DEC-048, 2026-12-27) 및 부분 재개 완료(DEC-051, 2026-12-31)**: AC-029(API), AC-030(웹 화면), AC-038(PRIV-005 삭제 명령)은 MVP 이후로 미뤘다. 삭제는 DEC-048 5의 임시 절차를 쓴다. AC-016~018(Comparator)은 DEC-051에 따라 DB·웹 없이 순수 함수 + CLI로 구현·병합했다(T-303, REV-042 PASS, PR #116).
 
 수집·보관 (REQ-001, REQ-002)
 - **AC-001** [자동] Given run 50027729111, When 수집하면, Then attempt 2개와 artifact `junit-frontend-1`, `junit-frontend-2`가 모두 저장된다.

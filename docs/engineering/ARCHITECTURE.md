@@ -227,6 +227,8 @@ analysis        (id, analysis_id, failure_cluster_id, attempt, provider, release
 | HTTP 200인데 답이 아닌 응답(세션 제한 안내, `guardrail.blocked=true` 등) | `PROVIDER_INVALID` (AC-022) |
 | be-myagent 그 밖의 4xx(본문이 없을 수 있음. 실측: 인젝션 pack에 본문 없는 403) | 재시도 없음 → `PROVIDER_ERROR`, 오류 본문을 JSON으로 가정하지 않음 |
 | 입력 가드레일 잔여 탐지 | 전송 안 함 → `BLOCKED_BY_GUARDRAIL` (AC-035) |
+| RawStore 읽기 무결성 위반(변조·미등재·링크) | `AnalyzeError("evidence integrity failed: <rel>")` exit 1, `report.md`·`comparison.json` 미생성(FU-016·DEC-050) |
+| run 비교 불가(`base != PASS`·저장소/정책/시각 불일치) | `comparison_verdict=INCOMPARABLE`, Judge 판정 불변 + 경고(T-303·DEC-051) |
 | DB 오류 | run 단위 트랜잭션 롤백 |
 
 - **관측성**

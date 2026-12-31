@@ -22,7 +22,7 @@
 | **평가 계획** | `docs/planning/EVALUATION_PLAN.md` | **v1.0 동결**(2026-12-27, FRZ-001) |
 | 기술 설계 | `docs/engineering/ARCHITECTURE.md` | v0.1 APPROVED |
 | 기반 | `docs/engineering/FOUNDATION.md` | A 확인 / B 실행(T-002) / B-2 병렬 작업 공간 절차 추가 |
-| 작업 | `docs/engineering/TASKS.md` | v0.5(병렬 실행 묶음, DEC-048 범위 축소 표시) |
+| 작업 | `docs/engineering/TASKS.md` | v0.5(병렬 실행 묶음, DEC-048 범위 축소 · DEC-050~052 후속 완료 반영) |
 | 결정 | `docs/records/DECISIONS.md` | DEC-001~052 (DEC-020 SafeXml 상한, DEC-021 입력 가드레일 해석, DEC-022 릴리즈 검수 지연 대응, DEC-023 T-202 준비·lab 저장소, DEC-024 T-104 판정 해석·카탈로그 중복, DEC-025 모델 후보 결원 규칙, DEC-026 출력 가드레일 해석, DEC-027 attempt 이력 판정·분류 해석, DEC-028 FU-005 병합과 S-1 처리 순서, DEC-029 T-107 PackBuilder 해석, DEC-030 FU-006 검수 처리·외부 전송 조건, DEC-031 마스킹 합성 규칙, DEC-032 SECRET_KV bare 값 정지 규칙, DEC-033 FU-010·T-111 병렬과 전송 조건, DEC-034 리포트 근거 링크 대상(AC-027), DEC-035 비신뢰 문자열 표시 규칙, DEC-036 토큰 앞 경계, DEC-037 GT-REAL 실제 LLM 실행 시점, DEC-038 T-112 선택지 A~G(pack base·빈 변경 수·러너 경로·리포트 값 표시·BL-014·`log:` 줄 기준·GT-REAL 실호출 방지), DEC-039 T-112 구현 해석, DEC-040~049, DEC-050 Q01 증적 무결성 착수 및 D1·D2 결정, DEC-051 Q02 Comparator 재개 및 D0·D3~D7 결정, DEC-052 BL-034 PEM 개인키 마스킹 FU-018 결정) |
 | 배포 | `docs/engineering/DEPLOYMENT.md` | 종료(2026-12-28, §11-1): v0.2(Opus) 배포 중지·API 키 폐기. Sonnet 계열 v0.1·v0.3은 검수 반려 |
 | 결과 문서 | `docs/records/RESULTS.md` | 확정(T-403, REV-039 PASS) |
@@ -121,4 +121,4 @@
 - 가드레일 Task(T-106, T-109, T-110)는 L3 독립 검수가 필수다.
 
 ## 선택 운영 상태
-- CI: 구성·성공 확인(T-003). lab 저장소: https://github.com/MyungjuKim0524/AcademyMessageManager-lab (공개 복사본, `main` `9170637`, DEC-023).
+- CI: 구성·성공 확인(T-003, BL-018 PR #115 `timeout-minutes: 15`). lab 저장소: https://github.com/MyungjuKim0524/AcademyMessageManager-lab (공개 복사본, `main` `9170637`, DEC-023).
