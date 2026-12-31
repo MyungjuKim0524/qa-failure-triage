@@ -17,6 +17,8 @@
 | **BLOCKED** | 필수 검사가 NOT_RUN이거나 증적이 부족해서 판정할 수 없음 |
 | **실패 분류** (category) | `PRODUCT_DEFECT`(앱 결함), `TEST_DEFECT`(테스트 코드 결함), `ENVIRONMENT`(환경·인프라), `FLAKY`(비결정적), `NOT_RUN`(미실행·증적 누락), `TO_INVESTIGATE`(판단 보류) |
 | **클러스터** | 같은 run 안에서 (테스트 키, 정규화된 실패 메시지 해시)가 같은 실패 묶음 |
+| **비교 판정** (`comparison_verdict`) | 두 run 비교 결과의 결정적 판정: `INCOMPARABLE` > `REGRESSION` > `INCOMPARABLE_PARTIAL` > `CHANGED` > `SAME` (DEC-051) |
+| **게이트 판정** (`gate_verdict`) | 단일 run의 Judge `verdict`(불변)와 `comparison_verdict`를 합산한 게이트 값. Judge `PASS`/`UNSTABLE` + `REGRESSION`이면 `BLOCKED`, Judge `FAIL`/`BLOCKED`나 `INCOMPARABLE*`는 Judge 값 유지(`INCOMPARABLE*`는 경고 동반). `--compare-base` 미지정 시 생성하지 않는다(DEC-051) |
 
 ## REQ / 연결 F·S / 우선순위 / 사전조건
 | REQ | 내용 | F | 우선 |
@@ -49,7 +51,7 @@
   - LLM은 도구와 권한이 없다.
 
 ## AC (Given-When-Then) / 검증 구분
-> **범위 축소(DEC-048, 2026-12-27)**: AC-016~018(Comparator), AC-029(API), AC-030(웹 화면), AC-038(PRIV-005 삭제 명령)은 MVP 이후로 미뤘다. 이번 결과에서는 미구현으로 적는다. 삭제는 DEC-048 5의 임시 절차를 쓴다.
+> **범위 축소(DEC-048, 2026-12-27) 및 부분 재개 완료(DEC-051, 2026-12-31)**: AC-029(API), AC-030(웹 화면), AC-038(PRIV-005 삭제 명령)은 MVP 이후로 미뤘다. 삭제는 DEC-048 5의 임시 절차를 쓴다. AC-016~018(Comparator)은 DEC-051에 따라 DB·웹 없이 순수 함수 + CLI로 구현·병합했다(T-303, REV-042 PASS, PR #116).
 
 수집·보관 (REQ-001, REQ-002)
 - **AC-001** [자동] Given run 50027729111, When 수집하면, Then attempt 2개와 artifact `junit-frontend-1`, `junit-frontend-2`가 모두 저장된다.
@@ -78,8 +80,8 @@
 
 비교 (REQ-006)
 - **AC-016** [자동] Given base 50027604484, target 50028571454, When 비교하면, Then 신규 실패는 Vitest `MessageOperationsPage > opens the class being worked on…` 1건뿐이다.
-- **AC-017** [자동] Given base에 있고 target에 없는 테스트 키, When 비교하면, Then `DISAPPEARED`로 나열되고 리포트 상단에 경고가 붙는다.
-- **AC-018** [자동] Given base에서 실행되고 target에서 skip된 테스트, When 비교하면, Then `NEW_SKIP`으로 나열된다.
+- **AC-017** [자동] Given base에 있고 target에 없는 테스트 키, When 비교하면, Then `DISAPPEARED`로 나열되고 리포트 상단("기준 run 비교" 블록, `## 1. 판정` 앞)에 경고가 붙는다(DEC-051).
+- **AC-018** [자동] Given base에서 실행되고 target에서 skip된 테스트, When 비교하면, Then `NEW_SKIP`으로 나열된다(F→S 포함, DEC-051).
 
 Evidence Pack (REQ-007)
 - **AC-019** [자동] Given 임의의 실패 클러스터, When pack을 만들면, Then pack에는 ARCHITECTURE §LLM 계약의 허용 필드만 있고 직렬화 크기가 상한(기본 12,000자, 설정 가능) 이하다. 원본 로그 전체는 포함되지 않는다.
@@ -95,6 +97,7 @@ LLM 분석과 출력 가드레일 (REQ-008)
 
 리포트 (REQ-009)
 - **AC-026** [자동] Given 분석된 run, When 리포트를 만들면, Then 섹션이 "판정 / 미실행·불안정 / 사실(결정적) / 원인 후보(LLM, 근거 ref 표시) / 판단 보류·미검증" 순서이고, LLM 문장에는 "후보" 표기와 근거 링크가 있다.
+  - 예외(DEC-051): `analyze --compare-base`로 기준 run 비교를 켠 경우에만 `## 1. 판정` 바로 앞에 "기준 run 비교" 블록(AC-017 경고)을 둔다. `--compare-base`가 없으면 다섯 섹션과 바이트 출력이 기존과 같다.
 - **AC-027** [수동] 실제 실패 5건의 리포트를 사람이 읽고 근거 링크가 원본 위치로 이동하는지 확인한다. `git:` 근거는 커밋 고정 원본 URL로 이동하는지, `log:`·`junit:` 근거는 리포트 안 근거 목록과 `source` 위치 문자열로 원본(job 로그의 step·줄, junit 파일·케이스)을 찾을 수 있는지 본다(DEC-034).
 
 저장·API·화면 (REQ-010, REQ-011)

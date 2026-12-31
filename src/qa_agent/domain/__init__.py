@@ -1,5 +1,15 @@
 """Pure domain models and enums (no I/O)."""
 
+from qa_agent.domain.comparison import (
+    CaseChange,
+    CaseChangeKind,
+    CheckComparison,
+    CheckComparisonStatus,
+    ComparisonVerdict,
+    GateDecision,
+    RunComparison,
+    RunRef,
+)
 from qa_agent.domain.models import (
     AnalysisOutcome,
     AttemptFact,
@@ -24,16 +34,24 @@ from qa_agent.domain.models import (
 __all__ = [
     "AnalysisOutcome",
     "AttemptFact",
+    "CaseChange",
+    "CaseChangeKind",
     "Category",
+    "CheckComparison",
+    "CheckComparisonStatus",
     "CheckResult",
     "CheckStatus",
+    "ComparisonVerdict",
     "Confidence",
     "Counts",
     "DeterministicFacts",
     "EvidenceItem",
     "EvidenceKind",
     "EvidencePack",
+    "GateDecision",
     "PackCluster",
+    "RunComparison",
+    "RunRef",
     "RunVerdict",
     "TestCaseResult",
     "TestStatus",

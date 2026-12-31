@@ -384,6 +384,39 @@ def _evaluate_file(check: CheckPolicy, parsed: JUnitResult) -> _Outcome:
     return _Outcome(_result(check, CheckStatus.PASS, None, counts), [])
 
 
+def used_check_cases(policy: Policy, evidence: RunEvidence) -> dict[str, dict[str, TestStatus]]:
+    """Read-only: per-check ``test_key -> worst TestStatus`` from the artifact Judge uses.
+
+    Reuses ``_job_code``, ``_artifact_for``, ``_PARSERS``, ``_evaluate_file`` and ``_worst_by_key``
+    without touching any verdict rule (T-303, DEC-051). Earlier attempt artifacts are not read here
+    (flaky history is already handled by ``judge``). Any check that Judge treats as ``NOT_RUN`` or
+    ``N/A`` (missing/skipped job, missing/expired/unreadable artifact, 0 executed cases, missing
+    required module) is omitted (fail closed).
+    """
+    cases_by_check: dict[str, dict[str, TestStatus]] = {}
+    for check in policy.checks:
+        job = evidence.jobs.get(check.job)
+        if _job_code(job) is not None:
+            continue
+        assert job is not None
+        found = _artifact_for(check, job, evidence)
+        if found is None:
+            continue
+        _, name = found
+        if evidence.artifact_status[name] == "EXPIRED":
+            continue
+        data = evidence.read_file(name, check.file)
+        if data is None:
+            continue
+        parsed = _PARSERS[check.tool](data)
+        if _evaluate_file(check, parsed).result.status not in (CheckStatus.PASS, CheckStatus.FAIL):
+            continue
+        cases_by_check[check.id] = {
+            key: case.result.status for key, case in _worst_by_key(parsed.cases).items()
+        }
+    return cases_by_check
+
+
 def judge(policy: Policy, evidence: RunEvidence) -> JudgeResult:
     outcomes = [_evaluate(check, evidence) for check in policy.checks]
     reasons = [f"check:{o.result.check_id}:{f}" for o in outcomes for f in (*o.findings, *o.notes)]

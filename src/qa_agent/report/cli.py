@@ -93,6 +93,7 @@ from qa_agent.collect.raw_store import (
     input_digest,
 )
 from qa_agent.collect.safe_zip import UnsafeArchiveError, safe_relpath
+from qa_agent.domain.comparison import RunComparison, RunRef
 from qa_agent.domain.models import AnalysisOutcome, EvidencePack
 from qa_agent.evidence.pack_builder import BuiltPack, ChangeRange, PackBuilder, PackBuildError
 from qa_agent.evidence.run_loader import evidence_from_index
@@ -114,16 +115,24 @@ from qa_agent.llm import (
 )
 from qa_agent.llm.bemyagent import KEY_ENV
 from qa_agent.llm.fake import ok
-from qa_agent.report.markdown import REPORT_FORMAT, SourceLinks, render_report
+from qa_agent.report.markdown import (
+    REPORT_FORMAT,
+    SourceLinks,
+    render_comparison,
+    render_report,
+)
 from qa_agent.rules import classify as classify_rules
 from qa_agent.rules.classify import Classification, classify
-from qa_agent.rules.judge import JudgeResult, judge
-from qa_agent.rules.policy import PolicyError, load_policy
+from qa_agent.rules.compare import RunSnapshot, compare_runs
+from qa_agent.rules.judge import JudgeResult, judge, used_check_cases
+from qa_agent.rules.policy import Policy, PolicyError, load_policy
 
 LLM_MODES = ("none", "fake", "bemyagent")
 DIFF_SOURCES = ("none", "github")
 REPORT_FILE = "report.md"
 SUMMARY_FILE = "summary.json"
+COMPARISON_JSON_FILE = "comparison.json"
+COMPARISON_MD_FILE = "comparison.md"
 LOG_DIR = "logs"
 PACK_LOG_FILE = "pack-build.jsonl"
 DEFAULT_POLICY = Path("config/policy.academy.toml")
@@ -172,8 +181,26 @@ def register(subparsers: argparse._SubParsersAction) -> None:
         "(QA_GITHUB_TOKEN). Default none (offline)",
     )
     p.add_argument("--base", help="base commit SHA of the change (40 hex); default: no base")
+    p.add_argument(
+        "--compare-base",
+        type=Path,
+        default=None,
+        help="baseline run folder (<root>/runs/<run id>) to compare against (T-303, DEC-051)",
+    )
     p.add_argument("--release-version", help="be-myagent release (required with --llm bemyagent)")
     p.set_defaults(func=_cmd_analyze)
+
+    cp = subparsers.add_parser(
+        "compare",
+        help="compare a target run folder against an explicit baseline run folder (offline)",
+    )
+    cp.add_argument("--base-dir", required=True, type=Path, help="baseline <root>/runs/<run id>")
+    cp.add_argument("--target-dir", required=True, type=Path, help="target <root>/runs/<run id>")
+    cp.add_argument(
+        "--out", required=True, type=Path, help="output directory (outside Git or data/)"
+    )
+    cp.add_argument("--policy", type=Path, default=DEFAULT_POLICY)
+    cp.set_defaults(func=_cmd_compare)
 
 
 def _err(message: str) -> None:
@@ -204,7 +231,34 @@ def _analyze_command(args: argparse.Namespace) -> int:
                 provider=provider,
                 diff_source=diff,
                 base=args.base,
+                compare_base=args.compare_base,
             )
+    except UsageError as exc:
+        _err(str(exc))
+        return 2
+    except AnalyzeError as exc:
+        _err(str(exc))
+        return 1
+    _print_summary(result.summary_line())
+    return 0
+
+
+def _cmd_compare(args: argparse.Namespace) -> int:
+    try:
+        return _compare_command(args)
+    except Exception as exc:
+        _err(f"unexpected error ({type(exc).__name__})")
+        return 1
+
+
+def _compare_command(args: argparse.Namespace) -> int:
+    try:
+        result = compare_run_dirs(
+            args.base_dir,
+            args.target_dir,
+            args.out,
+            policy_path=args.policy,
+        )
     except UsageError as exc:
         _err(str(exc))
         return 2
@@ -506,6 +560,66 @@ def _head_sha(index: CollectionIndex) -> str | None:
     return sha if _SHA.fullmatch(sha) else None
 
 
+def _created_at(index: CollectionIndex) -> str | None:
+    latest = max(index.attempts, key=lambda a: a.attempt)
+    if latest.created_at:
+        return latest.created_at
+    for attempt in sorted(index.attempts, key=lambda a: a.attempt):
+        if attempt.created_at:
+            return attempt.created_at
+    return None
+
+
+def _load_run_index_only(run_dir: Path, work: Path) -> tuple[int, CollectionIndex, RawStore]:
+    """Load only the verified index/store of a run folder (used by comparator; no step logs)."""
+    run_id = _run_id_of(run_dir)
+    root = run_dir.parent.parent
+    try:
+        if (run_dir / INDEX_NAME).is_file():
+            store = RawStore(root)
+        elif (root / MANIFEST_NAME).is_file():
+            store = RawStore(work)
+            import_backup(root, store, run_ids=[run_id])
+        else:
+            raise UsageError(
+                f"not a run folder: no {INDEX_NAME} in it and no {MANIFEST_NAME} in its root"
+            )
+        index = read_index(store, run_id)
+    except BackupImportError as exc:
+        raise AnalyzeError(f"backup import failed: {exc}") from None
+    except RawStoreError as exc:
+        raise _raw_store_error(exc, "run index unreadable") from None
+    except (OSError, ValueError) as exc:
+        raise AnalyzeError(f"run index unreadable ({type(exc).__name__})") from None
+    if not index.attempts:
+        raise AnalyzeError("run index lists no attempt")
+    return run_id, index, store
+
+
+def _build_snapshot(
+    run_id: int, index: CollectionIndex, store: RawStore, policy: Policy
+) -> RunSnapshot:
+    try:
+        evidence = evidence_from_index(store, index)
+        judged = judge(policy, evidence)
+        cases = used_check_cases(policy, evidence)
+        digest = input_digest(store.read_digests())
+    except RawStoreError as exc:
+        raise _raw_store_error(exc, "evidence unreadable") from None
+    except OSError as exc:
+        raise AnalyzeError(f"evidence unreadable ({type(exc).__name__})") from None
+    ref = RunRef(
+        run_id=run_id,
+        repo=index.repo,
+        head_sha=_head_sha(index),
+        created_at=_created_at(index),
+        policy_version=judged.verdict.policy_version,
+        verdict=judged.verdict.verdict,
+        input_digest=digest,
+    )
+    return RunSnapshot(ref=ref, judged=judged, cases_by_check=cases)
+
+
 # ---------------------------------------------------------------------------- output
 def _within(path: Path, folder: Path) -> bool:
     return path == folder or folder in path.parents
@@ -526,6 +640,23 @@ def _protected(out: Path) -> str | None:
 
 
 @dataclass
+class CompareResult:
+    comparison: RunComparison
+    json_path: Path
+    markdown_path: Path
+
+    def summary_line(self) -> str:
+        c = self.comparison
+        return (
+            f"compare {c.base.run_id} -> {c.target.run_id}:"
+            f" comparison {c.comparison_verdict.value}"
+            f" · gate {c.gate.gate_verdict.value}"
+            f" (judge {c.gate.judge_verdict.value})"
+            f" · json {self.json_path}"
+        )
+
+
+@dataclass
 class AnalyzeResult:
     run_id: int
     judged: JudgeResult
@@ -535,11 +666,13 @@ class AnalyzeResult:
     provider_calls: int
     report_path: Path
     summary: dict[str, object] = field(default_factory=dict)
+    comparison: RunComparison | None = None
 
     def summary_line(self) -> str:
         s = self.summary
+        gate = f" · gate {s['gate_verdict']}" if "gate_verdict" in s else ""
         return (
-            f"run {self.run_id}: verdict {s['verdict']} · clusters {s['clusters']}"
+            f"run {self.run_id}: verdict {s['verdict']}{gate} · clusters {s['clusters']}"
             f" · LLM targets {s['llm_targets']} · provider calls {self.provider_calls}"
             f" · report {self.report_path}"
         )
@@ -590,6 +723,60 @@ def provider_call_count(analyses: Mapping[str, ClusterAnalysis]) -> int:
     )
 
 
+def _comparison_json_bytes(comparison: RunComparison) -> bytes:
+    return (
+        json.dumps(
+            comparison.model_dump(mode="json"),
+            ensure_ascii=False,
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n"
+    ).encode("utf-8")
+
+
+def compare_run_dirs(
+    base_dir: Path,
+    target_dir: Path,
+    out: Path,
+    *,
+    policy_path: Path = DEFAULT_POLICY,
+) -> CompareResult:
+    """Compare two run folders offline and write ``comparison.json`` and ``comparison.md``."""
+    reason = _protected(out)
+    if reason is not None:
+        raise UsageError(reason)
+    _run_id_of(base_dir)
+    _run_id_of(target_dir)
+    for run_dir in (base_dir, target_dir):
+        reason = _output_problem(out, run_dir)
+        if reason is not None:
+            raise UsageError(reason)
+    try:
+        policy = load_policy(policy_path)
+    except (PolicyError, OSError) as exc:
+        raise UsageError(str(exc)) from None
+
+    out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out, prefix=".compare-") as work:
+        work_path = Path(work)
+        base_work = work_path / "base"
+        target_work = work_path / "target"
+        base_work.mkdir()
+        target_work.mkdir()
+        b_id, b_idx, b_store = _load_run_index_only(base_dir, base_work)
+        t_id, t_idx, t_store = _load_run_index_only(target_dir, target_work)
+        base_snap = _build_snapshot(b_id, b_idx, b_store, policy)
+        target_snap = _build_snapshot(t_id, t_idx, t_store, policy)
+
+    comparison = compare_runs(base_snap, target_snap)
+    json_path = out / COMPARISON_JSON_FILE
+    md_path = out / COMPARISON_MD_FILE
+    json_path.write_bytes(_comparison_json_bytes(comparison))
+    md_path.write_bytes(render_comparison(comparison).encode("utf-8"))
+    return CompareResult(comparison=comparison, json_path=json_path, markdown_path=md_path)
+
+
 # ------------------------------------------------------------------------------ pipeline
 def analyze_run(
     run_dir: Path,
@@ -601,6 +788,7 @@ def analyze_run(
     provider: LLMProvider | None = None,
     diff_source: DiffSource | None = None,
     base: str | None = None,
+    compare_base: Path | None = None,
     environ: Mapping[str, str] | None = None,
     clock: Callable[[], str] = _now,
     allow_gt_real: bool = False,
@@ -631,11 +819,17 @@ def analyze_run(
     if reason is not None:
         raise UsageError(reason)
     _run_id_of(run_dir)  # usage errors before anything is written
+    if compare_base is not None:
+        _run_id_of(compare_base)
     if llm == "bemyagent" and not allow_gt_real:
         _refuse_gt_real(run_dir)
     reason = _output_problem(out, run_dir)
     if reason is not None:
         raise UsageError(reason)
+    if compare_base is not None:
+        reason = _output_problem(out, compare_base)
+        if reason is not None:
+            raise UsageError(reason)
     try:
         policy = load_policy(policy_path)
         sanitizer = Sanitizer.from_config(sanitizer_config, environ)
@@ -645,17 +839,24 @@ def analyze_run(
         _require_key_masking(sanitizer_config)
 
     out.mkdir(parents=True, exist_ok=True)
+    comparison: RunComparison | None = None
     with tempfile.TemporaryDirectory(dir=out, prefix=".import-") as work:
-        loaded = _load_run(run_dir, Path(work))
+        work_path = Path(work)
+        target_work = work_path / "target"
+        target_work.mkdir()
+        loaded = _load_run(run_dir, target_work)
         try:
             evidence = evidence_from_index(loaded.store, loaded.index)
             judged = judge(policy, evidence)
             classification = classify(policy, evidence, judged, step_logs=loaded.step_logs)
+            target_cases = used_check_cases(policy, evidence) if compare_base is not None else None
         except RawStoreError as exc:
             raise _raw_store_error(exc, "evidence unreadable") from None
         except OSError as exc:
             raise AnalyzeError(f"evidence unreadable ({type(exc).__name__})") from None
         # Snapshot of everything the verdict path decided; the LLM stage must not change it.
+        # Taken before pack building so the AC-024 check also covers PackBuilder and the diff
+        # source (REV-041 SF-1).
         decided = copy.deepcopy((judged, classification))
 
         head = _head_sha(loaded.index)
@@ -677,6 +878,29 @@ def analyze_run(
             except RawStoreError as exc:
                 raise _raw_store_error(exc, "evidence unreadable") from None
         digest = input_digest(loaded.store.read_digests())
+
+        if compare_base is not None:
+            assert target_cases is not None
+            base_work = work_path / ".compare-base"
+            base_work.mkdir()
+            b_id, b_idx, b_store = _load_run_index_only(compare_base, base_work)
+            base_snap = _build_snapshot(b_id, b_idx, b_store, policy)
+            target_ref = RunRef(
+                run_id=loaded.run_id,
+                repo=loaded.index.repo,
+                head_sha=head,
+                created_at=_created_at(loaded.index),
+                policy_version=judged.verdict.policy_version,
+                verdict=judged.verdict.verdict,
+                input_digest=digest,
+            )
+            target_snap = RunSnapshot(
+                ref=target_ref,
+                judged=judged,
+                cases_by_check=target_cases,
+            )
+            comparison = compare_runs(base_snap, target_snap)
+        decided_comparison = copy.deepcopy(comparison)
 
     log_dir = out / LOG_DIR
     pack_records = []
@@ -718,7 +942,8 @@ def analyze_run(
             )
         calls = provider_call_count(analyses)  # AC-015
 
-    if (judged, classification) != decided:  # AC-024: never reached by design
+    # AC-024: never reached by design
+    if (judged, classification) != decided or comparison != decided_comparison:
         raise AnalyzeError("the verdict path changed during the LLM stage; no report written")
 
     index = loaded.index
@@ -732,9 +957,12 @@ def analyze_run(
         source_links=links,
         pack_notes={k: b.notes for k, b in packs.items()},
         classify_version=classify_rules.RULE_VERSION,
+        comparison=comparison,
     )
     report_path = out / REPORT_FILE
     report_path.write_bytes(report.encode("utf-8"))
+    if comparison is not None:
+        (out / COMPARISON_JSON_FILE).write_bytes(_comparison_json_bytes(comparison))
 
     summary: dict[str, object] = {
         "run_id": loaded.run_id,
@@ -761,6 +989,16 @@ def analyze_run(
         "input_digest": digest,
         "report_sha256": _sha256(report),
     }
+    if comparison is not None:
+        summary["comparison_rule_version"] = comparison.rule_version
+        summary["comparison_verdict"] = comparison.comparison_verdict.value
+        summary["gate_verdict"] = comparison.gate.gate_verdict.value
+        summary["compare_base_run_id"] = comparison.base.run_id
+        summary["compare_base_input_digest"] = comparison.base.input_digest
+        summary["comparison_counts"] = {k.value: v for k, v in comparison.counts.items()}
+        summary["comparison_reasons"] = list(comparison.reasons)
+        summary["gate_reasons"] = list(comparison.gate.reasons)
+        summary["gate_warning"] = comparison.gate.warning
     (out / SUMMARY_FILE).write_bytes(
         (json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
     )
@@ -773,4 +1011,5 @@ def analyze_run(
         provider_calls=calls,
         report_path=report_path,
         summary=summary,
+        comparison=comparison,
     )
